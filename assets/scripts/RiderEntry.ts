@@ -1,18 +1,22 @@
-import {_decorator,Camera,Canvas,Color,Component,EventTouch,EventKeyboard,Game,game,Graphics,Input,input,KeyCode,Label,Layers,Node,resources,ResolutionPolicy,Sprite,SpriteFrame,Texture2D,UITransform,Vec3,view} from 'cc';
+import {_decorator,EffectAsset,Camera,Canvas,Color,Component,EventTouch,EventKeyboard,Game,game,Graphics,Input,input,KeyCode,Label,Layers,Node,resources,ResolutionPolicy,Sprite,SpriteFrame,Texture2D,UITransform,Vec3,view} from 'cc';
 import C from './RiderCore';
+import {gloss,drawIcon} from './ClayUI';
+import type {Tone,Icon} from './ClayUI';
 import {RideRun,EventMini} from './RideRun';
 import {RiderWorld} from './RiderWorld';
 import {DouyinRecorder} from './DouyinRecorder';
 import type {RecordResult} from './DouyinRecorder';
 import {RiderService} from './RiderService';
 const {ccclass}=_decorator;
-const W=740,H=1334,UI=Layers.Enum.UI_2D,INK='#294950',CREAM='#fff8e8',GREEN='#378d79',BLUE='#437f9d',YELLOW='#f6bb43';
+const W=740,H=1334,UI=Layers.Enum.UI_2D,INK='#5b3a27',CREAM='#fff8e8',GREEN='#378d79',BLUE='#437f9d',YELLOW='#f6bb43';
 type Page='loading'|'lobby'|'run'|'pause'|'event'|'reveal'|'settle'|'settings'|'history'|'gear';
 @ccclass('RiderEntry')
 export class RiderEntry extends Component {
+ @_decorator.property(EffectAsset)
+ private clay:EffectAsset|null=null;
  private canvas!:Node;private content!:Node;private modal!:Node;private world!:RiderWorld;
  private service=new RiderService();private recorder!:DouyinRecorder;private page:Page='loading';private run?:RideRun;private mini?:EventMini;private attempt='';private busy=false;private hidden=false;
- private hud?:Label;private tip?:Label;private bar?:Graphics;private meter?:Label;private pointer?:Graphics;private progressText?:Label;private shareLabel?:Label;private shareButton?:Node;private recordLabel?:Label;private down?:{id:number,x:number};private frames=new Map<string,SpriteFrame>();
+ private hud?:Label;private clock?:Label;private speed?:Label;private tip?:Label;private bar?:Graphics;private meter?:Label;private pointer?:Graphics;private progressText?:Label;private shareLabel?:Label;private shareButton?:Node;private recordLabel?:Label;private down?:{id:number,x:number};private frames=new Map<string,SpriteFrame>();
  private lastDay='';private settlingInput:any;private lastResult:any;
  private get s(){return this.service.state}
  private color(hex:string){return new Color().fromHEX(hex)}
@@ -25,23 +29,25 @@ export class RiderEntry extends Component {
   if(fn){n.on(Node.EventType.TOUCH_END,(e:EventTouch)=>{e.propagationStopped=true;fn()});n.on(Node.EventType.TOUCH_START,(e:EventTouch)=>{e.propagationStopped=true;n.setScale(.975,.975,1)});n.on(Node.EventType.TOUCH_CANCEL,()=>n.setScale(1,1,1));n.on(Node.EventType.TOUCH_END,()=>n.setScale(1,1,1))}
   return {n,l}
  }
-  private clear(){this.content.destroyAllChildren();this.modal.destroyAllChildren();this.hud=undefined;this.tip=undefined;this.bar=undefined;this.meter=undefined;this.pointer=undefined;this.progressText=undefined;this.shareLabel=undefined;this.shareButton=undefined;this.recordLabel=undefined;}
- private shade(){this.shareButton=undefined;this.shareLabel=undefined;this.recordLabel=undefined;this.modal.destroyAllChildren();this.panel(this.modal,0,-250,W,H+500,'#25434b',0,'');const n=this.modal.children[0];const g=n.getComponent(Graphics)!;g.clear();g.fillColor=new Color(29,49,53,205);g.rect(-W/2,-(H+500)/2,W,H+500);g.fill();n.on(Node.EventType.TOUCH_START,(e:EventTouch)=>e.propagationStopped=true)}
+  private clear(){this.content.active=true;this.content.destroyAllChildren();this.modal.destroyAllChildren();this.hud=undefined;this.clock=undefined;this.speed=undefined;this.tip=undefined;this.bar=undefined;this.meter=undefined;this.pointer=undefined;this.progressText=undefined;this.shareLabel=undefined;this.shareButton=undefined;this.recordLabel=undefined;}
+ private shade(){this.shareButton=undefined;this.shareLabel=undefined;this.recordLabel=undefined;this.modal.destroyAllChildren();this.content.active=false;const n=this.panel(this.modal,-W,-H,W*3,H*3,'#25202065',0,'');n.on(Node.EventType.TOUCH_START,(e:EventTouch)=>e.propagationStopped=true)}
  private async action(fn:()=>Promise<void>){if(this.busy)return;this.busy=true;try{await fn()}catch(e){this.notice(String((e as Error)?.message||e))}finally{this.busy=false}}
  private notice(msg:string){const n=this.panel(this.modal,48,110,644,88,INK,26,'');const l=this.text(this.modal,msg,62,117,616,74,26,'#ffffff');this.scheduleOnce(()=>{if(n.isValid)n.destroy();if(l.node.isValid)l.node.destroy()},2.5)}
  onLoad(){
   // SHOW_ALL keeps design coordinates consistent across portrait devices; 3D covers additional visible space.
   view.setDesignResolutionSize(W,H,ResolutionPolicy.SHOW_ALL);
-  this.world=new RiderWorld(this.node);
+  this.world=new RiderWorld(this.node,this.clay);
   this.canvas=new Node('RiderCanvas');this.canvas.layer=UI;this.node.addChild(this.canvas);this.canvas.addComponent(UITransform).setContentSize(W,H);
   const cameraNode=new Node('UICamera');cameraNode.layer=UI;this.canvas.addChild(cameraNode);cameraNode.setPosition(0,0,1000);const cam=cameraNode.addComponent(Camera);cam.projection=Camera.ProjectionType.ORTHO;cam.orthoHeight=H/2;cam.priority=10;cam.visibility=UI;cam.clearFlags=Camera.ClearFlag.DEPTH_ONLY;cam.near=1;cam.far=2000;const canvas=this.canvas.addComponent(Canvas);canvas.cameraComponent=cam;
   this.content=new Node('Content');this.modal=new Node('Modal');for(let n of [this.content,this.modal]){n.layer=UI;this.canvas.addChild(n);n.addComponent(UITransform).setContentSize(W,H)}
+  view.on('canvas-resize',this.reframe,this);
   this.recorder=new DouyinRecorder(undefined,(r)=>this.refreshRecording(r));
   input.on(Input.EventType.TOUCH_START,this.touchStart,this);input.on(Input.EventType.TOUCH_MOVE,this.touchMove,this);input.on(Input.EventType.TOUCH_END,this.touchEnd,this);input.on(Input.EventType.TOUCH_CANCEL,this.touchEnd,this);input.on(Input.EventType.KEY_DOWN,this.keyDown,this);input.on(Input.EventType.KEY_UP,this.keyUp,this);
   game.on(Game.EVENT_HIDE,this.onHide,this);game.on(Game.EVENT_SHOW,this.onShow,this);
   this.loading();void this.action(async()=>{await this.service.init();this.lobby()});
  }
- onDestroy(){input.off(Input.EventType.TOUCH_START,this.touchStart,this);input.off(Input.EventType.TOUCH_MOVE,this.touchMove,this);input.off(Input.EventType.TOUCH_END,this.touchEnd,this);input.off(Input.EventType.TOUCH_CANCEL,this.touchEnd,this);input.off(Input.EventType.KEY_DOWN,this.keyDown,this);input.off(Input.EventType.KEY_UP,this.keyUp,this);game.off(Game.EVENT_HIDE,this.onHide,this);game.off(Game.EVENT_SHOW,this.onShow,this);this.recorder.dispose();this.world.destroy()}
+ private reframe(){this.world.frame(!!this.run)}
+ onDestroy(){view.off('canvas-resize',this.reframe,this);input.off(Input.EventType.TOUCH_START,this.touchStart,this);input.off(Input.EventType.TOUCH_MOVE,this.touchMove,this);input.off(Input.EventType.TOUCH_END,this.touchEnd,this);input.off(Input.EventType.TOUCH_CANCEL,this.touchEnd,this);input.off(Input.EventType.KEY_DOWN,this.keyDown,this);input.off(Input.EventType.KEY_UP,this.keyUp,this);game.off(Game.EVENT_HIDE,this.onHide,this);game.off(Game.EVENT_SHOW,this.onShow,this);this.recorder.dispose();this.studioFrame?.destroy();this.world.destroy()}
  private onHide(){this.hidden=true;if(this.run)this.run.held=false;if(this.mini)this.mini.held=false;this.down=undefined;this.recorder.hide()}
  private onShow(){this.hidden=false;this.recorder.show();if(this.page==='lobby')this.lobby()}
  private touchStart(e:EventTouch){if(this.page==='run')this.down={id:e.getID(),x:e.getUILocation().x}}
@@ -50,35 +56,164 @@ export class RiderEntry extends Component {
  private keyDown(e:EventKeyboard){if(this.page==='run'){if(e.keyCode===KeyCode.ARROW_LEFT||e.keyCode===KeyCode.KEY_A)this.run?.shift(-1);if(e.keyCode===KeyCode.ARROW_RIGHT||e.keyCode===KeyCode.KEY_D)this.run?.shift(1);if(e.keyCode===KeyCode.SPACE&&this.run)this.run.held=true}else if(this.page==='event'&&this.mini&&e.keyCode===KeyCode.SPACE)this.mini.held=true}
  private keyUp(e:EventKeyboard){if(e.keyCode===KeyCode.SPACE){if(this.run)this.run.held=false;if(this.mini)this.mini.held=false}}
  private loading(){this.clear();this.page='loading';this.panel(this.content,65,485,610,340);this.text(this.content,'我送外卖很快',85,515,570,90,51,INK,true);this.text(this.content,'正在连接骑手系统',85,617,570,70,30);this.box(this.content,'重试',170,716,400,78,YELLOW,()=>void this.action(async()=>{await this.service.init();this.lobby()}))}
- private lobby(){
-  this.clear();this.page='lobby';const level=C.gearFor(this.s.xp),gear=C.GEAR[level],p=this.service.pick(),info=C.refusalInfo(this.s,this.service.now()),d=C.stats(this.s,C.dayKey(this.service.now()));
-  this.lastDay=C.dayKey(this.service.now());this.world.showLobby(level);
-  this.panel(this.content,24,30,310,70,CREAM,35);this.text(this.content,'今日  '+d.orders+' 单 · ¥'+d.income,37,38,284,54,29,INK,true);
-  this.text(this.content,'我送外卖很快',27,115,686,87,53,INK,true);this.text(this.content,'城南街区  ·  '+gear.name,80,193,580,49,27,INK,true);
-  this.panel(this.content,32,704,676,390,CREAM,40);this.text(this.content,p.accepted?'配送进行中':'系统派单',56,724,292,49,27,GREEN,true,Label.HorizontalAlign.LEFT);
-  this.text(this.content,'¥ '+p.order.fare,492,719,186,60,38,INK,true);this.text(this.content,p.order.food,58,786,624,66,44,INK,true,Label.HorizontalAlign.LEFT);
-  this.text(this.content,p.order.shop+'  →  '+p.order.place,58,858,624,48,27,INK,false,Label.HorizontalAlign.LEFT);this.text(this.content,p.order.distance+' 米  ·  '+p.order.note,58,913,624,48,25,INK,false,Label.HorizontalAlign.LEFT);
-  const width=level>0&&!p.accepted?474:612;
-  this.box(this.content,p.accepted?'继续本单':'接单出发',64,990,width,78,YELLOW,()=>void this.start());
-  if(level>0&&!p.accepted)this.box(this.content,'拒接 '+info.remaining,550,990,126,78,info.remaining?'#e4d8be':'#d5d8d2',info.remaining?()=>void this.action(async()=>{const r=await this.service.command('reject',{assignmentId:p.assignmentId});this.lobby();if(!r.ok)this.notice(r.message)}):undefined);
-  this.box(this.content,'装备成长',34,1120,218,82,'#b7e1bf',()=>this.gear());this.box(this.content,'骑手日志',264,1120,212,82,'#a8d7e4',()=>this.history());this.box(this.content,'接单设置',488,1120,218,82,'#f2dfab',()=>this.settings());
-  this.box(this.content,this.s.recording?'录屏：开启':'录屏：关闭',150,1230,440,60,'#fff4d9',()=>{this.service.recording(!this.s.recording);this.lobby()});
+ private icon(p:Node,kind:Icon,x:number,y:number,size:number){
+  const n=this.nodeAt(p,kind,x,y,50,50);
+  n.setScale(size/50,size/50,1);
+  drawIcon(n.addComponent(Graphics),kind);
+  return n;
  }
- private async start(){await this.action(async()=>{if(this.page!=='lobby')return;let p=this.service.pick();if(!p.accepted){const r=await this.service.command('accept',{assignmentId:p.assignmentId});if(!r.ok){this.notice(r.message);return}}
+ private press(n:Node,fn:()=>void){
+  n.on(Node.EventType.TOUCH_START,(e:EventTouch)=>{e.propagationStopped=true});
+  n.on(Node.EventType.TOUCH_END,(e:EventTouch)=>{e.propagationStopped=true;fn()});
+ }
+ private candy(p:Node,tone:Tone,x:number,y:number,w:number,h:number,fn?:()=>void,r=h/2){
+  const n=this.nodeAt(p,'Button',x+w/2,y+h/2,w,h);
+  gloss(n.addComponent(Graphics),w,h,tone,r);
+  if(fn)this.press(n,fn);
+  return n;
+ }
+ private raised(p:Node,txt:string,x:number,y:number,w:number,h:number,size:number,shade='#76432770',color='#fffdf0'){
+  this.text(p,txt,x,y+3,w,h,size,shade,true);
+  return this.text(p,txt,x,y,w,h,size,color,true);
+ }
+ private closeCard(y:number){
+  this.box(this.modal,'×',594,y,56,56,CREAM,()=>this.lobby());
+ }
+ private lobby(){
+  this.clear();this.page='lobby';
+  const level=C.gearFor(this.s.xp),p=this.service.pick(),today=C.dayKey(this.service.now());
+  this.lastDay=today;this.world.showLobby(level);
+  const root=this.content;
+  this.press(this.badge(34,63,204,58,23),()=>this.history(today));
+  this.icon(root,'calendar',63,92,33);
+  this.text(root,'今日 ¥'+C.stats(this.s,today).income,84,67,140,49,25,'#906846',true);
+  this.press(this.badge(253,63,57,58),()=>this.settings());
+  this.icon(root,'gear',281,92,31);
+  this.press(this.badge(325,63,57,58),()=>{
+   this.service.recording(!this.s.recording);this.lobby();
+   this.notice(this.s.recording?'已开启录屏设置':'已关闭录屏设置');
+  });
+  this.icon(root,'camera',354,92,31);
+  if(!this.s.recording)this.panel(root,340,90,28,4,'#ff6742',2,'').setRotationFromEuler(0,0,45);
+  this.candy(root,'gold',164,957,412,132,()=>this.dispatch());
+  this.icon(root,'bike',257,1024,78);
+  this.raised(root,p.accepted?'继续本单':'开始跑单',302,980,220,80,46);
+  this.candy(root,'mint',78,1133,280,132,()=>this.gear(),43);
+  this.icon(root,'arrow',143,1198,62);
+  this.raised(root,'Lv.'+(level+1),171,1150,152,50,34);
+  this.raised(root,'装备成长',170,1197,154,47,27);
+  this.candy(root,'blue',382,1133,280,132,()=>this.career(),43);
+  this.icon(root,'cup',444,1198,64);
+  this.raised(root,'¥'+C.stats(this.s).income,481,1150,148,50,34);
+  this.raised(root,'总战绩',478,1197,154,47,27);
+ }
+ private dispatch(){
+  const p=this.service.pick(),info=C.refusalInfo(this.s,this.service.now());
+  if(p.accepted){void this.acceptOrder();return}
+  this.shade();
+  const root=this.modal;
+  this.panel(root,57,414,626,508,CREAM,42);
+  this.candy(root,'gold',207,367,326,95);
+  this.raised(root,'系统派单',222,380,296,65,36);
+  this.closeCard(439);
+  this.text(root,p.order.food,89,480,560,65,41,INK,true);
+  this.text(root,p.order.shop+'  →  '+p.order.place,85,548,570,55,29,INK,true);
+  this.text(root,p.order.note,85,609,570,54,25,'#856349');
+  this.text(root,p.order.distance+' 米    ·    ¥'+p.order.fare,90,676,560,58,34,GREEN,true);
+  const refuse=C.gearFor(this.s.xp)>0;
+  this.candy(root,'gold',refuse?106:171,770,refuse?340:398,103,()=>void this.acceptOrder());
+  this.raised(root,'接单出发',refuse?106:171,786,refuse?340:398,65,35);
+  if(refuse)this.box(root,'拒接 '+info.remaining,470,783,162,74,CREAM,info.remaining?()=>void this.action(async()=>{
+   const r=await this.service.command('reject',{assignmentId:p.assignmentId});this.lobby();if(!r.ok)this.notice(r.message);
+  }):undefined);
+ }
+ private async acceptOrder(){await this.action(async()=>{if(this.page!=='lobby')return;let p=this.service.pick();if(!p.accepted){const r=await this.service.command('accept',{assignmentId:p.assignmentId});if(!r.ok){this.notice(r.message);return}}
   p=this.service.pick();if(!p.accepted)return;this.run=new RideRun(p,this.s.xp);this.attempt=p.assignmentId+'-'+Date.now();this.world.start(this.run);this.showRun();this.recorder.begin(this.attempt,this.s.recording)})}
- private showRun(){this.clear();this.page='run';this.box(this.content,'暂停',25,28,120,63,CREAM,()=>this.pause());this.recordLabel=this.text(this.content,'',165,33,270,53,24,INK,true);
-  this.panel(this.content,24,115,692,148,CREAM,30);this.hud=this.text(this.content,'',42,124,656,56,30,INK,true);this.bar=this.nodeAt(this.content,'Progress',370,190,642,18).addComponent(Graphics);this.meter=this.text(this.content,'',44,211,652,39,25);
-  this.tip=this.text(this.content,'左右滑动切道 · 松手稳餐',45,280,650,55,28,INK,true);
-  this.box(this.content,'‹',28,1154,110,100,CREAM,()=>this.run?.shift(-1));const b=this.box(this.content,'按住加速',158,1154,424,100,YELLOW);
-  b.n.on(Node.EventType.TOUCH_START,(e:EventTouch)=>{if(this.run)this.run.held=true;this.touchStart(e)});b.n.on(Node.EventType.TOUCH_MOVE,this.touchMove,this);b.n.on(Node.EventType.TOUCH_END,this.touchEnd,this);b.n.on(Node.EventType.TOUCH_CANCEL,this.touchEnd,this);
-  this.box(this.content,'›',602,1154,110,100,CREAM,()=>this.run?.shift(1));this.text(this.content,'游戏模拟 · 遵守现实交通规则',30,1280,680,32,20,'#fff8e8',true);
+ private badge(x:number,y:number,w:number,h:number,r=h/2){
+  for(let i=3;i>0;i--){
+   this.panel(this.content,x-i,y+i*2,w+i*2,h+i*2,'#60371417',r+i,'');
+  }
+  return this.panel(this.content,x,y,w,h,CREAM,r,'#fffdf2');
+ }
+ private symbol(kind:'clock'|'bolt'|'fire',x:number,y:number){
+  const g=this.nodeAt(this.content,kind,x,y,50,50).addComponent(Graphics);
+  const disk=(c:string,a:number,b:number,r:number)=>{g.fillColor=this.color(c);g.circle(a,b,r);g.fill()};
+  const line=(c:string,width:number,...points:number[])=>{
+   g.strokeColor=this.color(c);g.lineWidth=width;g.moveTo(points[0],points[1]);
+   for(let i=2;i<points.length;i+=2)g.lineTo(points[i],points[i+1]);g.stroke();
+  };
+  const poly=(c:string,...points:number[])=>{
+   g.fillColor=this.color(c);g.moveTo(points[0],points[1]);
+   for(let i=2;i<points.length;i+=2)g.lineTo(points[i],points[i+1]);g.close();g.fill();
+  };
+  if(kind==='clock'){
+   disk('#718499',0,-1,15);disk('#fffef6',0,-1,12);line('#718499',3,0,8,0,-1,7,-3);
+   line('#718499',4,-4,16,4,16);
+  }else if(kind==='bolt'){
+   poly('#db8324',4,18,-12,-3,-2,-3,-6,-18,13,5,3,5);
+   poly('#ffc530',3,16,-10,-2,0,-2,-4,-14,11,4,2,4);
+  }else{
+   disk('#e9531e',0,-5,18);
+   poly('#e9531e',-18,-5,-15,10,-9,5,-3,26,10,10,13,3,16,9,18,-5);
+   disk('#ffb529',0,-6,14);
+   poly('#ffb529',-14,-6,-12,4,-8,1,-3,19,6,8,10,-1,13,3,14,-6);
+   disk('#fff3a5',0,-10,8);poly('#fff3a5',-8,-10,2,4,8,-10);
+  }
+ }
+ private showRun(){
+  this.clear();this.page='run';
+  const root=this.content;
+  this.press(this.badge(34,60,57,57),()=>this.pause(true));
+  this.icon(root,'home',62,88,31);
+  this.box(root,'',107,60,57,57,CREAM,()=>this.pause());
+  for(const x of [125,139])this.panel(root,x,77,7,22,'#906645',3,'');
+  this.recordLabel=this.text(root,'',181,69,305,40,20,INK,true,Label.HorizontalAlign.LEFT);
+  this.badge(33,154,105,105);
+  this.panel(root,39,160,93,93,'#ff9260',46,'#ffddae');
+  this.icon(root,'bowl',86,191,55);
+  this.hud=this.text(root,'',43,208,86,38,24,'#fffcf1',true);
+  this.meter=this.text(root,'',151,147,208,42,29,INK,true,Label.HorizontalAlign.LEFT);
+  this.icon(root,'bike',381,168,45);
+  this.badge(151,193,308,20,10);
+  this.bar=this.nodeAt(root,'Progress',305,203,302,15).addComponent(Graphics);
+  this.badge(151,226,102,39);this.symbol('clock',172,246);
+  this.clock=this.text(root,'',189,227,61,37,19,INK,true);
+  this.badge(263,226,80,39);this.icon(root,'coin',282,246,24);
+  this.text(root,'¥'+this.run!.order.fare,294,227,45,37,19,INK,true);
+  this.badge(353,226,114,39);this.symbol('bolt',372,245);
+  this.speed=this.text(root,'',386,227,77,37,18,INK,true);
+  this.badge(382,306,323,54,19);
+  this.icon(root,'star',411,333,28);
+  this.tip=this.text(root,'左右滑动切道 · 松手稳餐',428,307,267,51,22,INK,true);
+  this.box(root,'‹',47,1162,80,80,CREAM,()=>this.run?.shift(-1));
+  this.box(root,'›',613,1162,80,80,CREAM,()=>this.run?.shift(1));
+  const b=this.candy(root,'coral',188,1144,364,116);
+  this.symbol('fire',264,1200);
+  this.raised(root,'按住加速',285,1167,196,66,37);
+  b.on(Node.EventType.TOUCH_START,(e:EventTouch)=>{if(this.run)this.run.held=true;this.touchStart(e)});
+  b.on(Node.EventType.TOUCH_MOVE,this.touchMove,this);b.on(Node.EventType.TOUCH_END,this.touchEnd,this);b.on(Node.EventType.TOUCH_CANCEL,this.touchEnd,this);
+  this.text(this.content,'游戏模拟 · 遵守现实交通规则',30,1280,680,32,20,'#fff8e8',true);
   this.refreshHUD();this.refreshRecording(this.recorder.state());
  }
- private refreshHUD(){const r=this.run;if(!r||!this.hud||!this.bar||!this.meter)return;this.hud.string='餐品 '+Math.round(r.quality)+'%   ·   '+Math.ceil(Math.max(0,r.time))+'秒';this.meter.string=Math.floor(r.distance)+' / '+r.order.distance+'m     '+Math.round(r.speed)+' km/h';
-  const g=this.bar;g.clear();g.fillColor=this.color('#e4ddc8');g.roundRect(-321,-9,642,18,9);g.fill();g.fillColor=this.color(GREEN);const width=Math.max(0,642*r.distance/r.order.distance);if(width>0){g.roundRect(-321,-9,width,18,Math.min(9,width/2));g.fill()}if(r.message&&this.tip)this.tip.string=r.message;
+ private refreshHUD(){
+  const r=this.run;if(!r||!this.hud||!this.bar||!this.meter||!this.clock||!this.speed)return;
+  this.hud.string=Math.round(r.quality)+'%';
+  this.clock.string=Math.max(0,r.time).toFixed(1)+'s';
+  this.speed.string=Math.round(r.speed)+' km/h';
+  this.meter.string=Math.floor(r.distance)+' / '+r.order.distance+' m';
+  const g=this.bar;g.clear();g.fillColor=this.color('#ebddc6');g.roundRect(-151,-7,302,14,7);g.fill();
+  const width=302*r.distance/r.order.distance;
+  if(width>0){
+   g.fillColor=this.color('#f5a32a');g.roundRect(-151,-7,width,14,Math.min(7,width/2));g.fill();
+   g.fillColor=this.color('#ffd765');g.roundRect(-151,-3,width,10,Math.min(5,width/2));g.fill();
+  }
+  if(this.tip){
+   const ahead=r.obstacles.find(o=>!o.hit&&o.lane===r.lane&&o.at>r.distance&&o.at-r.distance<38);
+   this.tip.string=ahead?(ahead.type==='bump'?'前方减速带 · 松手慢行':'前方有障碍 · 滑动切道'):r.message||'左右滑动切道 · 松手稳餐';
+  }
  }
- private pause(){if(!this.run)return;this.run.held=false;this.page='pause';this.shade();this.panel(this.modal,55,439,630,430);this.text(this.modal,'配送暂停',77,472,586,75,47,INK,true);this.text(this.modal,'返回大厅也会保留当前接单。',85,560,570,66,30);
-  this.box(this.modal,'继续配送',105,666,530,83,YELLOW,()=>this.showRun());this.box(this.modal,'返回大厅',105,774,530,67,CREAM,()=>{this.recorder.finish(this.attempt);this.run=undefined;this.lobby()});}
+ private pause(home=false){if(!this.run)return;this.run.held=false;this.page='pause';this.shade();this.panel(this.modal,55,439,630,430);this.text(this.modal,home?'返回大厅？':'配送暂停',77,472,586,75,47,INK,true);this.text(this.modal,'返回大厅也会保留当前接单。',85,560,570,66,30);
+  this.box(this.modal,'继续配送',105,666,530,83,home?CREAM:YELLOW,()=>this.showRun());this.box(this.modal,'返回大厅',105,774,530,67,home?YELLOW:CREAM,()=>{this.recorder.finish(this.attempt);this.run=undefined;this.lobby()});}
  private art(e:any,x:number,y:number,w:number,h:number){
   const n=this.nodeAt(this.modal,'EventIllustration',x+w/2,y+h/2,w,h),sp=n.addComponent(Sprite);sp.sizeMode=Sprite.SizeMode.CUSTOM;
   const apply=(f:SpriteFrame)=>{if(n.isValid){sp.spriteFrame=f;n.getComponent(UITransform)!.setContentSize(w,h)}};const cached=this.frames.get(e.id);if(cached)apply(cached);else resources.load('events/'+e.id+'/texture',Texture2D,(err,tex)=>{if(!err&&tex){const f=new SpriteFrame();f.texture=tex;this.frames.set(e.id,f);apply(f)}})
@@ -107,16 +242,97 @@ export class RiderEntry extends Component {
   this.box(this.modal,'再跑一单',84,1071,572,80,YELLOW,()=>{this.recorder.finish(this.attempt);this.run=undefined;this.lobby()});this.refreshRecording(this.recorder.state());
  }
  private refreshRecording(r:RecordResult){const valid=r.roundId===this.attempt;const ready=valid&&r.state==='ready';if(this.shareLabel&&this.page==='settle'){this.shareLabel.string=ready?'发布本单视频':r.state==='unsupported'?'抖音端录屏可用':'等待本单有效录屏';this.shareButton?.setScale(ready?1:.96,ready?1:.96,1)}
-  if(this.recordLabel)this.recordLabel.string=r.state==='unsupported'?'当前环境非抖音录屏端':valid?(r.message||({recording:'正在录屏',starting:'正在启动录屏',ready:'录屏就绪 · 由你主动发布',stopping:'正在保存',processing:'正在剪辑高光',sharing:'发布器已打开'} as any)[r.state]||''):'本单未录制'}
+  if(this.recordLabel)this.recordLabel.string=r.state==='unsupported'?(this.page==='run'?'':'当前环境非抖音录屏端'):valid?(r.message||({recording:'正在录屏',starting:'正在启动录屏',ready:'录屏就绪 · 由你主动发布',stopping:'正在保存',processing:'正在剪辑高光',sharing:'发布器已打开'} as any)[r.state]||''):'本单未录制'}
  private settings(){this.page='settings';this.shade();this.panel(this.modal,45,249,650,845);this.text(this.modal,'接单条件',70,274,600,72,46,INK,true);const level=C.gearFor(this.s.xp),info=C.refusalInfo(this.s,this.service.now()),draft={...C.dispatchState(this.s).settings};
   this.text(this.modal,'系统派单 · 每日拒接 '+info.remaining+'/'+info.limit,70,352,600,55,28,GREEN,true);
   const specs=[['distance','配送距离',['不限','短途','长途'],['any','near','far']],['food','餐品类型',['不限','稳妥餐品','汤饮'],['any','stable','liquid']],['reward','订单酬劳',['不限','高酬'],['any','high']]] as const;
   specs.forEach(([key,name,labels,values],i)=>{this.text(this.modal,name+(i>=level?' · '+C.GEAR[i+1].name+' 解锁':''),75,427+i*145,590,48,28,i>=level?'#89918a':INK,true,Label.HorizontalAlign.LEFT);labels.forEach((label,j)=>this.box(this.modal,label,75+j*196,481+i*145,187,69,draft[key]===values[j]?'#b7dfba':'#eee7d5',i<level?()=>void this.action(async()=>{draft[key]=values[j];const r=await this.service.command('preferences',{preferences:draft});this.settings();if(!r.ok)this.notice(r.message)}):undefined))});
   this.text(this.modal,'条件只影响下一单 · 凌晨5点刷新拒接次数',68,893,604,94,26);this.box(this.modal,'完成',95,1000,550,74,YELLOW,()=>this.lobby());
  }
- private gear(){this.page='gear';this.shade();this.panel(this.modal,40,220,660,914);const level=C.gearFor(this.s.xp);this.text(this.modal,'骑手成长',65,245,610,72,48,INK,true);this.text(this.modal,'累计 '+this.s.xp+' EXP · 经验升级，收入仅作战绩',70,325,600,75,28,GREEN,true);
-  C.GEAR.forEach((g:any,i:number)=>{this.panel(this.modal,70,414+i*143,600,126,i===level?'#d6e8c6':'#f4e9d5',22);this.text(this.modal,g.name+(i===level?' · 当前':i<level?' · 已解锁':' · '+g.xp+' EXP'),88,424+i*143,564,48,31,INK,true,Label.HorizontalAlign.LEFT);this.text(this.modal,g.model+' + '+g.bag,88,478+i*143,564,47,27,INK,false,Label.HorizontalAlign.LEFT)});
-  this.box(this.modal,'返回',95,1018,550,81,YELLOW,()=>this.lobby());
+ private studioFrame?:SpriteFrame;
+ private gear(selected=C.gearFor(this.s.xp)){
+  this.page='gear';this.shade();
+  const root=this.modal,level=C.gearFor(this.s.xp),g=C.GEAR[selected],next=C.GEAR[level+1];
+  this.panel(root,67,256,606,938,CREAM,48);
+  this.candy(root,'mint',186,177,368,143,undefined,43);
+  this.raised(root,'装备成长 · Lv.'+(selected+1),200,193,340,45,31,'#256c40','#fff4ad');
+  this.raised(root,g.name,195,235,350,65,46,'#256c40','#ffe98b');
+  this.icon(root,'star',173,251,58);this.icon(root,'star',565,209,38);
+  this.closeCard(276);
+  this.panel(root,104,347,532,318,'#eed6ae',36,'#f3e4c9');
+  this.panel(root,111,355,518,302,'#ffefd1',34,'');
+  const preview=this.nodeAt(root,'Studio',370,491,505,292);
+  const sp=preview.addComponent(Sprite);
+  sp.sizeMode=Sprite.SizeMode.CUSTOM;
+  const texture=this.world.inspect(selected);
+  if(!this.studioFrame){
+   this.studioFrame=new SpriteFrame();
+   this.studioFrame.texture=texture;
+  }
+  sp.spriteFrame=this.studioFrame;
+  preview.getComponent(UITransform)!.setContentSize(505,292);
+  if(selected>0)this.box(root,'‹',115,462,57,60,CREAM,()=>this.gear(selected-1));
+  if(selected<C.GEAR.length-1)this.box(root,'›',568,462,57,60,CREAM,()=>this.gear(selected+1));
+  this.panel(root,132,626,476,56,'#fffaf0',28,'#f4e1bf');
+  this.text(root,g.model+' · '+g.bag+(selected>level?'  '+g.xp+' XP 解锁':selected===level?'  已装备':'  已解锁'),140,629,460,48,23,INK,true);
+  const xp=this.s.xp,target=next?.xp;
+  this.panel(root,109,710,522,65,'#e8d3af',32,'#fffefa');
+  const width=508*(target?xp/target:1);
+  if(width>0)this.panel(root,116,717,width,51,'#50c572',Math.min(25,width/2),'');
+  this.text(root,target?'经验 '+xp+' / '+target+' · 下一级 '+next.name:'经验 '+xp+' · 已满级',116,714,508,55,24,INK,true);
+  for(let i=0;i<2;i++){
+   const x=106+272*i,c=i?'#ea8655':'#43b473';
+   this.panel(root,x,801,251,209,c,33,'');
+   this.panel(root,x+8,808,235,191,'#fffaf0',28);
+   this.icon(root,i?'coin':'parcel',x+126,850,69);
+   this.text(root,i?'扣减倍率':'餐损减免',x+9,889,233,42,26,INK,true);
+   this.text(root,i?g.risk+'×':Math.round(g.steady*100)+'%',x+8,931,235,56,43,c,true);
+  }
+  this.candy(root,'mint',167,1051,406,98,()=>this.lobby());
+  this.raised(root,'返回大厅',175,1065,390,65,35);
+  this.text(root,next?'经验达标后自动升级换装':'已解锁全部装备',128,1152,484,32,20,'#85644c');
+ }
+ private career(tab=0){
+  this.page='history';this.shade();
+  const root=this.modal,stats=C.stats(this.s);
+  this.panel(root,59,331,622,896,CREAM,47);
+  this.icon(root,'cup',370,211,148);
+  this.icon(root,'star',269,207,42);this.icon(root,'star',479,223,35);
+  this.candy(root,'blue',145,275,450,108,undefined,34);
+  this.raised(root,'生涯总战绩',158,293,424,67,40);
+  this.closeCard(353);
+  this.panel(root,89,419,562,176,'#fffdf6',26,'#f2dfbe');
+  const values=['¥'+stats.income,stats.orders+'单',(this.s.bestStreak||0)+'连单'];
+  for(let i=0;i<3;i++){
+   const x=91+i*186;
+   if(i)this.panel(root,x,443,2,125,'#eadac1',1,'');
+   this.icon(root,(['coin','parcel','bowl'] as const)[i],x+92,457,57);
+   this.text(root,['总战绩','累计完单','最长零洒'][i],x,489,184,41,23,'#936f4e',true);
+   this.text(root,values[i],x+3,526,179,53,32,INK,true);
+  }
+  const tabs=['单笔收入','送餐最稳','最远配送'];
+  tabs.forEach((t,i)=>{
+   const x=88+i*192;
+   if(tab===i){this.candy(root,'blue',x,627,179,67);this.raised(root,t,x,637,179,45,24)}
+   else this.box(root,t,x,629,179,60,CREAM,()=>this.career(i));
+  });
+  const key=['income','quality','distance'][tab];
+  const rows=this.s.ledger.filter((r:any)=>r.complete).sort((a:any,b:any)=>b[key]-a[key]||b.at-a.at).slice(0,3);
+  if(!rows.length){
+   this.icon(root,'parcel',370,811,100);
+   this.text(root,'完成第一单，留下你的配送纪录',102,885,536,64,27,'#946d49',true);
+  }
+  rows.forEach((r:any,i:number)=>{
+   const y=723+i*106;
+   this.panel(root,90,y,560,91,'#fffdf5',24,'#f3dfbf');
+   this.panel(root,110,y+17,55,55,['#ffca4f','#c8d3dd','#eaaa73'][i],27,'#ffefd6');
+   this.text(root,String(i+1),112,y+19,51,50,29,INK,true);
+   this.text(root,r.food,184,y+6,300,46,26,INK,true,Label.HorizontalAlign.LEFT);
+   this.text(root,r.day,185,y+48,296,34,20,'#9b785b',false,Label.HorizontalAlign.LEFT);
+   this.text(root,['¥'+r.income,r.quality+'%',r.distance+'m'][tab],480,y+12,148,67,28,INK,true,Label.HorizontalAlign.RIGHT);
+  });
+  this.candy(root,'gold',95,1062,550,106,()=>this.history());
+  this.raised(root,'骑手日志   ›',107,1080,526,65,33);
  }
  private history(day:string|null=C.dayKey(this.service.now()),index=0){this.page='history';this.shade();this.panel(this.modal,38,137,664,1050);const days=[...new Set([C.dayKey(this.service.now()),...this.s.ledger.map((r:any)=>r.day),...C.dispatchState(this.s).refusals.map((r:any)=>r.day)])].sort().reverse(),st=C.stats(this.s,day);this.text(this.modal,'骑手日志',68,165,604,75,48,INK,true);
   this.box(this.modal,'今日',70,250,290,68,day?'#b7dfba':'#eee7d5',()=>this.history(days[0] as string));this.box(this.modal,'生涯',380,250,290,68,day?'#eee7d5':'#b7dfba',()=>this.history(null));this.text(this.modal,day||'全部日期',65,330,610,54,30,INK,true);
