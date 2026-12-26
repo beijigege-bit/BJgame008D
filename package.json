@@ -1,0 +1,11 @@
+{
+  "name": "BJgame008D",
+  "uuid": "09a5169b-4993-423b-9d31-0a27dea4714d",
+  "creator": {
+    "version": "3.8.8"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "backend": "node --experimental-strip-types server/index.mjs"
+  }
+}
