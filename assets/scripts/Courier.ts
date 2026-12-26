@@ -53,6 +53,9 @@ function bicycle(m:ClayMesh) {
     m.box(steel,0,.984,.832,.55,.055,.64,.024);
     m.box(ink,0,.775,1.176,.165,.14,.085,.04);
     m.box(0xfe4e30,0,.79,1.217,.132,.094,.035,.017);
+}
+
+function bicycleCargo(m:ClayMesh){
     // Tied carry bag with a takeaway bowl and two loop handles.
     m.lathe(0xffe2a4,[[1,0,0,.84],[1.01,.247,.21,.84],[1.07,.296,.24,.84],
         [1.39,.321,.26,.83],[1.46,.29,.24,.83],[1.59,.095,.11,.85],[1.62,0,0,.85]]);
@@ -107,24 +110,18 @@ function scooter(m:ClayMesh,level:number) {
     m.box(ink,0,.415,1.177,.239,.203,.068,.033);
     m.box(cream,0,.439,1.212,.197,.099,.014,.007);
     m.box(steel,0,.439,1.222,.125,.023,.01);
+}
+
+function scooterCargo(m:ClayMesh,level:number){
     // Layered insulated case with a soup viewing panel on the yellow scooter.
+    const paint=[0,honey,0x4cbea5,0xfff4dc][level], trim=level===3?rubber:cream;
     const size=level===1?.86:.93, c=level===1?0xf08742:paint;
     m.box(steel,0,1.048,.925,size,.073,.714,.085);
 
     if(level===1){
         m.box(0xd75325,0,1.272,.925,.817,.382,.66,.084,4);
         m.box(0xff8833,0,1.461,.925,.823,.048,.666,.081,3);
-        const food=[0xffedb3,0xf78c37,0x81b64a,0xffbe50];
-        for(let i=0;i<22;i++){
-            const a=i*2.4;
-            m.ball(food[i%4],.334*Math.cos(a),1.479+.024*Math.sin(3*a),.925+.242*Math.sin(a),.113,.079,.099);
-        }
-        for(const side of sides) {
-            for(let i=0;i<6;i++) m.ball(food[i%4],side*.407,1.2+(i%3)*.071,.72+i*.082,.024,.042,.082);
-            m.box(0xffdfb7,side*.436,1.348,.925,.014,.032,.505,.006);
-        }
-        for(let i=0;i<9;i++)
-            m.ball(food[i%4],.31*Math.cos(i*2.4),1.201+.175*(i%4)/3,1.254,.077,.049,.023);
+        for(const side of sides) m.box(0xffdfb7,side*.436,1.348,.925,.014,.032,.505,.006);
         m.box(silver,0,1.084,.925,.863,.037,.704,.069);
         m.box(0xe4cdac,0,1.585,.925,.911,.038,.75,.073);
         m.box(0xb19f8c,0,1.564,1.3,.157,.092,.038,.016);
@@ -155,9 +152,10 @@ export function glass(){
     return g;
 }
 
-export function chassis(level:number) {
+export function chassis(level:number,withCargo=true) {
     const m=new ClayMesh();
     if(level===0) bicycle(m); else scooter(m,level);
+    if(withCargo){if(level===0)bicycleCargo(m);else scooterCargo(m,level);if(level===1)soupPieces(m);}
     m.gloss=.28;
     m.tube(steel,[[-.53,1.351,-.515],[-.29,1.35,-.552],[0,1.3,-.64],[.29,1.35,-.552],[.53,1.351,-.515]],.036);
     for(const s of sides) {
@@ -210,21 +208,14 @@ export function jacket() {
 export function helmet(panda:boolean) {
     const m=new ClayMesh(), shell=panda?cream:0xffbe15;
     m.ball(ink,0,1.994,-.083,.804,.429,.776,24);
-    // Recess the cheeks into a padded rim. The front portrait is visible in the lobby.
+    // Full-face opaque tinted shield: a silhouette and a soft studio reflection, never facial geometry.
     m.box(ink,0,2.047,-.423,.818,.618,.491,.231,6);
-    m.box(0xffc490,0,2.043,-.529,.715,.539,.354,.176,6);
-    for(const s of sides) {
-        m.ball(0x432320,s*.143,2.05,-.705,.086,.118,.041,20);
-        m.ball(0xfffcde,s*.143+.012,2.075,-.724,.023,.028,.013);
-        m.ball(0xf58d72,s*.218,1.977,-.686,.093,.042,.027,16);
-        m.tube(ink,[[s*.089,2.151,-.704],[s*.139,2.173,-.7],[s*.197,2.159,-.687]],.012);
-        m.ball(ink,s*.263,2.211,-.621,.202,.177,.166);
-    }
-    m.ball(0x932d23,0,1.95,-.699,.148,.088,.029,18);
-    for(const s of sides) m.tube(0x932d23,[[0,1.964,-.709],[s*.079,1.986,-.697]],[.023,.012]);
-    m.ball(0xf4735a,0,1.93,-.709,.087,.042,.019);
-    m.ball(cream,0,1.981,-.711,.106,.024,.016);
-    m.ball(ink,.043,2.237,-.68,.284,.126,.114,16);
+    m.gloss=.66;
+    m.box(0x546d75,0,2.057,-.55,.715,.513,.308,.175,6);
+    m.box(0x87a9a9,-.121,2.166,-.705,.319,.056,.027,.015,3);
+    m.box(0xa0c5c2,-.173,2.089,-.708,.185,.026,.015,.006,2);
+    m.gloss=.22;
+    for(const s of sides)m.ball(0x625956,s*.353,2.04,-.403,.10,.177,.165,14);
     m.gloss=.55;
     m.lathe(shell,[[1.936,0,0,-.089],[1.946,.398,.395,-.089],[2.028,.477,.46,-.096],
         [2.191,.504,.486,-.112],[2.348,.477,.463,-.121],[2.483,.415,.412,-.129],
@@ -283,3 +274,21 @@ export function sneaker(bike:boolean) {
     if(bike) m.box(ink,0,-.132,-.048,.21,.046,.146,.013);
     return m;
 }
+
+function soupPieces(m:ClayMesh){
+        const food=[0xffedb3,0xf78c37,0x81b64a,0xffbe50];
+        for(let i=0;i<22;i++){
+            const a=i*2.4;
+            m.ball(food[i%4],.334*Math.cos(a),1.479+.024*Math.sin(3*a),.925+.242*Math.sin(a),.113,.079,.099);
+        }
+        for(const side of sides) {
+            for(let i=0;i<6;i++) m.ball(food[i%4],side*.407,1.2+(i%3)*.071,.72+i*.082,.024,.042,.082);
+        }
+        for(let i=0;i<9;i++)
+            m.ball(food[i%4],.31*Math.cos(i*2.4),1.201+.175*(i%4)/3,1.254,.077,.049,.023);
+
+}
+export function cargo(level:number){const m=new ClayMesh();m.gloss=level ? .43 : .08;if(level===0)bicycleCargo(m);else scooterCargo(m,level);return m}
+export function soup(){const m=new ClayMesh();soupPieces(m);for(let i=0;i<m.positions.length;i+=3){m.positions[i+1]-=1.32;m.positions[i+2]-=.925}return m}
+export function propellerMount(){const m=new ClayMesh();m.ball(0xffc632,0,0,0,.215,.201,.265,16);m.ball(0xffd949,0,.117,-.064,.159,.16,.165,14);m.ball(0xf18c35,0,.095,-.154,.114,.049,.109,12);m.tube(steel,[[0,-.09,0],[0,-.215,0]],.027,9);return m}
+export function propeller(){const m=new ClayMesh();for(let i=0;i<3;i++){const a=i*Math.PI*2/3;m.ball(i%2===0?0xffdb6b:0xf3a044,.122*Math.cos(a),.122*Math.sin(a),0,.144,.144,.036,12)}m.ball(cream,0,0,-.024,.106,.106,.082,12);return m}

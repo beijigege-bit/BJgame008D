@@ -2,9 +2,16 @@ import {Camera,Color,EffectAsset,Layers,Material,Mesh,MeshRenderer,Node,RenderTe
 import type {RideRun,Obstacle} from './RideRun';
 import {ClayMesh} from './ClayMesh';
 import * as courier from './Courier';
-import {block,obstacle,parking,LANE,BLOCK,BLOCKS,route} from './Street';
+import {block,obstacle,parking,LANE,BLOCK,BLOCKS,route,trafficBody,trafficWheel} from './Street';
+import {CITY_ACTORS,actorPose} from './CityMotion';
+import type {StreetActor} from './CityMotion';
+import * as life from './CityActors';
+import {buildEventStage} from './EventStage';
+import type {EventActor} from './EventStage';
 
 type Leg={side:number, thigh:Node, shin:Node, boot:Node, crank?:Node};
+type Mobile={spec:StreetActor,node:Node,body:Node,wheels:Node[],limbs:Node[],tail?:Node,rotor?:Node};
+type EventMotion={spec:EventActor,node:Node};
 const DEG=180/Math.PI;
 const laneX=(lane:number)=>(lane-1)*LANE;
 
@@ -27,6 +34,20 @@ export class RiderWorld {
     private focus=new Vec3();
     private showcase?:Node;
     private preview?:RenderTexture;
+    private city:Mobile[]=[];
+    private elapsed=0;
+    private playerAt=0;
+    private riding=false;
+    private cargo?:Node;
+    private soup?:Node;
+    private duck?:Node;
+    private eventMotion:EventMotion[]=[];
+    private eventMeshes:string[]=[];
+    private showroomTurntable?:Node;
+    private showroomDuck?:Node;
+    private eventClock=0;
+    private lastLean=0;
+    private obstacleVisual=new Map<Obstacle,Node>();
 
     constructor(parent:Node,clay:EffectAsset|null) {
         this.root=this.part('ClayCity3D',parent);
@@ -56,6 +77,7 @@ export class RiderWorld {
             this.model(tile,'StreetShade'+i,()=>shade,true);
             this.distant.push(this.model(this.root,'Distant'+i,()=>block(i,true).m));
         }
+        this.buildCity();
         const decal=new ClayMesh();
         decal.shadow(.62,.023,-.16,2.28,2.86,.28,-.39);
         decal.shadow(1.29,.022,-.31,1.51,1.41,.24);
@@ -94,8 +116,24 @@ export class RiderWorld {
         this.legs=[];
         this.wheels=[];
         const bike=level===0;
-        this.model(this.rider,'Vehicle'+level,()=>courier.chassis(level));
-        if(level===1) this.model(this.rider,'Glass',courier.glass,true);
+        this.cargo=undefined;this.soup=undefined;this.duck=undefined;
+        this.model(this.rider,'VehicleBase'+level,()=>courier.chassis(level,false));
+        if(bike){
+            this.cargo=this.model(this.rider,'SwingBag',()=>{const m=courier.cargo(0);for(let i=0;i<m.positions.length;i+=3){m.positions[i+1]-=1;m.positions[i+2]-=.84}return m});
+            this.cargo.setPosition(0,1,.84);
+        }else{
+            this.model(this.rider,'Cargo'+level,()=>courier.cargo(level));
+            if(level===1){
+                this.soup=this.model(this.rider,'MovingSoup',courier.soup);this.soup.setPosition(0,1.32,.925);
+                this.model(this.rider,'Glass',courier.glass,true);
+            }
+        }
+        if(level===3){
+            const mount=this.model(this.rider,'DuckMount',courier.propellerMount);
+            mount.setPosition(.285,1.586,-.59);
+            this.duck=this.model(mount,'DuckPropeller',courier.propeller);
+            this.duck.setPosition(0,.106,-.23);
+        }
         this.torso=this.model(this.rider,'Hoodie',courier.jacket);
         this.head=this.model(this.torso,level===3?'Panda':'Kitten',()=>courier.helmet(level===3));
         for(const side of [-1,1]){
@@ -118,6 +156,110 @@ export class RiderWorld {
         }
     }
 
+    private buildCity(){
+        for(const spec of CITY_ACTORS){
+            const node=this.part('City:'+spec.id,this.root);
+            const body=this.part('Body',node),mobile:Mobile={spec,node,body,wheels:[],limbs:[]};
+            const kind=spec.kind,v=spec.variant;
+            if(kind==='compact'||kind==='van'||kind==='taxi'){
+                const key='Traffic:'+kind+':'+v;
+                if(!this.meshes.has(key)){
+                    const {m,shade}=trafficBody(kind,v);
+                    this.cache(key,m);this.cache(key+':Shade',shade);
+                }
+                this.model(body,key);
+                this.model(node,key+':Shade',undefined,true);
+                for(const side of [-1,1])for(const axle of [-1,1]){
+                    const w=this.model(body,'TrafficWheel',trafficWheel);
+                    w.setPosition(side*.787,.31,axle*.983);mobile.wheels.push(w);
+                }
+            }else if(kind==='pedestrian'){
+                this.model(body,'Pedestrian:'+v,()=>life.pedestrian(v));
+                this.model(node,'PedestrianShade',life.pedestrianShade,true);
+                for(const side of [-1,1]){
+                    const leg=this.model(body,'WalkingLeg',life.pedestrianLeg);leg.setPosition(side*.103,.622,0);
+                    const arm=this.model(body,'WalkingArm:'+v,()=>life.pedestrianArm(v));arm.setPosition(side*.213,.997,0);
+                    mobile.limbs.push(leg,arm);
+                }
+            }else if(kind==='dog'){
+                this.model(body,'Dog:'+v,()=>life.dogBody(v));this.model(node,'DogShade',life.dogShade,true);
+                for(const side of [-1,1])for(const f of [-1,1]){
+                    const leg=this.model(body,'DogLeg',life.dogLeg);
+                    leg.setPosition(side*.141,.302,f*.254);mobile.limbs.push(leg);
+                }
+                mobile.tail=this.model(body,'DogTail',life.dogTail);mobile.tail.setPosition(0,.583,.36);
+            }else{
+                this.model(body,'PinwheelStand',life.pinwheelStand);
+                mobile.rotor=this.model(body,'PinwheelBlade:'+v,()=>life.pinwheelBlade(v));
+                mobile.rotor.setPosition(0,.72,-.041);
+            }
+            this.city.push(mobile);
+        }
+    }
+
+    private updateCity(){
+        for(const a of this.city){
+            const p=actorPose(a.spec,this.elapsed,this.playerAt);
+            a.node.active=p.active;
+            if(!p.active)continue;
+            const k=a.spec.kind;
+            a.node.setPosition(p.x,k==='pinwheel'?3.05:((k==='pedestrian'||k==='dog') ? .153 : 0),p.z);
+            a.node.setRotationFromEuler(0,p.yaw+(k==='pinwheel'?90:0),0);
+            for(const w of a.wheels)w.setRotationFromEuler(p.wheel,0,0);
+            if(k==='pedestrian'){
+                const swing=Math.sin(p.gait)*26;const bob=Math.abs(Math.sin(p.gait))*.022;
+                a.body.setPosition(0,bob,0);
+                for(let i=0;i<4;i++)a.limbs[i].setRotationFromEuler((i===0||i===3?swing:-swing),0,0);
+            }else if(k==='dog'){
+                a.body.setPosition(0,Math.abs(Math.sin(p.gait))*.019,0);
+                for(let i=0;i<4;i++)a.limbs[i].setRotationFromEuler(Math.sin(p.gait+(i===0||i===3?0:Math.PI))*32,0,0);
+                a.tail?.setRotationFromEuler(0,Math.sin(p.gait*1.55)*28,0);
+            }else if(k==='pinwheel')a.rotor?.setRotationFromEuler(0,0,(this.elapsed*112+a.spec.phase*50)%360);
+        }
+    }
+
+    /** Called every foreground frame, even in lobby and lightbox previews. */
+    animate(dt:number,run?:RideRun){
+        const step=Math.max(0,Math.min(.1,dt));
+        this.elapsed+=step;
+        this.updateCity();
+        const t=this.elapsed;
+        if(!this.riding){
+            this.torso?.setPosition(0,.009*Math.sin(t*2.2),0);
+            this.head?.setRotationFromEuler(.7*Math.sin(t*1.7),1.4*Math.sin(t*1.2),0);
+        }
+        const pace=run&&!run.finished?Math.max(0,Math.min(1,run.speed/25)):0;
+        const swing=this.riding?Math.sin(t*6.5)*2.2*pace+this.lastLean*.27:Math.sin(t*1.9)*.8;
+        this.cargo?.setRotationFromEuler(0,0,swing);
+        this.soup?.setRotationFromEuler(Math.sin(t*5.4)*pace*2,0,-swing*.75);
+        this.duck?.setRotationFromEuler(0,0,(t*(this.riding?280+pace*420:105))%360);
+        for(const [hazard,body] of this.obstacleVisual){
+            if(!body.isValid||hazard.hit)continue;
+            if(hazard.type==='goose'){
+                // Keep collision placement on its original lane; only visual body waddles.
+                body.setPosition(.08*Math.sin(t*4.4+hazard.at),.018*Math.abs(Math.sin(t*8.8)),0);
+                body.setRotationFromEuler(0,8*Math.sin(t*4.4+hazard.at),2.5*Math.sin(t*8.8));
+            }else if(hazard.type==='water'){
+                const scale=1+.013*Math.sin(t*2.6+hazard.at);body.setScale(scale,1,scale);
+            }
+        }
+        this.showroomTurntable?.setRotationFromEuler(0,8*Math.sin(t*.55),0);
+        this.showroomDuck?.setRotationFromEuler(0,0,t*105%360);
+        this.eventClock+=step;
+        for(const actor of this.eventMotion){
+            const {spec:a,node}=actor,w=Math.sin(this.eventClock*a.speed+(a.phase??0)),turn=(this.eventClock*a.speed*a.amplitude*12)%360;
+            const axis=a.axis||(a.motion==='slide'?'x':a.motion==='sway'?'z':'y'),yaw=a.yaw||0;
+            let x=a.x,y=a.y,z=a.z,rx=0,ry=yaw,rz=0;
+            if(a.motion==='bob')y+=a.amplitude*w;
+            if(a.motion==='slide'){if(axis==='x')x+=a.amplitude*w;else if(axis==='y')y+=a.amplitude*w;else z+=a.amplitude*w}
+            if(a.motion==='spin'||a.motion==='sway'){
+                const v=a.motion==='spin'?turn:w*a.amplitude;
+                if(axis==='x')rx=v;else if(axis==='y')ry+=v;else rz=v;
+            }
+            node.setPosition(x,y,z);node.setRotationFromEuler(rx,ry,rz);
+        }
+    }
+
     // Two-link inverse kinematics keep the knees bent forward and shoes on the pedals.
     private pose(travel:number,lean:number){
         const bike=this.gear===0;
@@ -125,7 +267,8 @@ export class RiderWorld {
         for(const w of this.wheels) w.setRotationFromEuler(-spin*DEG,0,0);
         const bob=Math.sin(travel*3.7);
         this.torso.setPosition(0,.012*bob,0);
-        this.head.setRotationFromEuler(.64*bob,-lean*.46,0);
+        this.head.setRotationFromEuler(.64*bob,-lean*.32,0);
+        this.lastLean=lean;
         for(const {side,thigh,shin,boot,crank} of this.legs){
             const a=side*(bike?.229:.312), angle=.85-travel/1.04+(side<0?Math.PI:0);
             const y=bike?.592-.157*Math.cos(angle):.558;
@@ -147,6 +290,7 @@ export class RiderWorld {
         this.stopPad=undefined;
         for(const n of this.obstacles.values()) n.destroy();
         this.obstacles.clear();
+        this.obstacleVisual.clear();
     }
 
     private scroll(pos:number){
@@ -183,7 +327,7 @@ export class RiderWorld {
         camera.far=18;
         camera.node.setPosition(-3.79,2.05,-2.79);
         camera.node.lookAt(new Vec3(0,.663,0));
-        const set=this.part('Turntable',group);
+        const set=this.showroomTurntable=this.part('Turntable',group);
         this.model(set,'Vehicle'+level,()=>courier.chassis(level));
         if(level===1) this.model(set,'Glass',courier.glass,true);
         for(const side of [-1,1]){
@@ -191,6 +335,7 @@ export class RiderWorld {
             const wheel=this.model(set,bike?'BicycleWheel':'MotorWheel',()=>courier.wheel(bike));
             wheel.setPosition(0,bike?.43:.33,side*(bike?.81:.913));
         }
+        if(level===3){const mount=this.model(set,'DuckMount',courier.propellerMount);mount.setPosition(.285,1.586,-.59);this.showroomDuck=this.model(set,'DuckPropeller',courier.propeller);this.showroomDuck.setPosition(.285,1.692,-.82)}
         this.model(set,'Plinth',()=>{
             const m=new ClayMesh();
             m.lathe(0xffeccb,[[-.16,0,0],[-.156,1.55,1.55],[-.115,1.64,1.64],[-.045,1.64,1.64],[0,1.56,1.56],[0,0,0]],56);
@@ -211,32 +356,69 @@ export class RiderWorld {
         return this.preview;
     }
 
+    /** The same render target also displays full 3D micro-stages for each funny order event. */
+    inspectEvent(id:string,reveal:boolean){
+        this.hidePreview();
+        const group=this.showcase=this.part('EventStudio'+id,this.root);
+        const layer=1<<10;
+        const camera=this.part('EventCamera',group).addComponent(Camera);
+        camera.visibility=layer;camera.priority=1;
+        camera.clearFlags=Camera.ClearFlag.SOLID_COLOR;
+        camera.clearColor=new Color(0,0,0,0);
+        camera.fov=36;camera.near=.1;camera.far=18;
+        camera.node.setPosition(3.7,4.4,6.4);
+        camera.node.lookAt(new Vec3(0,.8,0));
+        const stage=buildEventStage(id,reveal);
+        const prefix='EventMesh:'+id+':'+(reveal?'reveal:':'setup:');
+        const floor=this.model(group,prefix+'base',()=>stage.base);floor.layer=layer;this.eventMeshes.push(prefix+'base');
+        for(const spec of stage.actors){
+            const key=prefix+spec.key,node=this.model(group,key,()=>spec.mesh);
+            node.layer=layer;node.setPosition(spec.x,spec.y,spec.z);
+            node.setRotationFromEuler(0,spec.yaw||0,0);
+            this.eventMeshes.push(key);this.eventMotion.push({spec,node});
+        }
+        this.eventClock=0;
+        if(!this.preview){this.preview=new RenderTexture();this.preview.reset({width:832,height:480});}
+        camera.targetTexture=this.preview;
+        return this.preview;
+    }
+
     hidePreview(){
+        this.showroomTurntable=undefined;
+        this.showroomDuck=undefined;
+        this.eventMotion=[];
         if(this.showcase){
             this.showcase.active=false;
             this.showcase.destroy();
             this.showcase=undefined;
         }
+        for(const key of this.eventMeshes){this.meshes.get(key)?.destroy();this.meshes.delete(key)}
+        this.eventMeshes=[];
     }
 
     showLobby(level:number){
         this.hidePreview();
         this.clearObstacles();
         this.setGear(level);
+        this.riding=false;this.playerAt=0;
         this.scroll(0);
         this.pose(0,0);
         this.rider.setPosition(0,0,0);
-        this.rider.setRotationFromEuler(0,121,0);
-        this.head.setRotationFromEuler(0,31,0);
+        // The camera always looks at the rider's rear quarter. No front portrait.
+        this.rider.setRotationFromEuler(0,34,0);
+        this.head.setRotationFromEuler(0,0,0);
         this.shadow.setPosition(0,0,0);
-        this.shadow.setRotationFromEuler(0,121,0);
+        this.shadow.setRotationFromEuler(0,34,0);
         // Frame the portrait between the top bar and the three main controls.
         this.frame(false);
         this.camera.node.setPosition(-1.92,3.96,7.37);
         this.camera.node.lookAt(new Vec3(0,1.303,0));
+        this.updateCity();
     }
 
     start(run:RideRun){
+        this.hidePreview();
+        this.riding=true;
         this.clearObstacles();
         for(const o of run.obstacles){
             const n=this.part(o.type,this.root);
@@ -246,7 +428,7 @@ export class RiderWorld {
                 this.cache(o.type,m);
                 if(shade.indices.length) this.cache(o.type+'Shade',shade);
             }
-            this.model(n,o.type);
+            const body=this.model(n,o.type);this.obstacleVisual.set(o,body);
             if(this.meshes.has(o.type+'Shade')) this.model(n,o.type+'Shade',undefined,true);
         }
         this.stopPad=this.model(this.root,'DesignatedParking',parking);
@@ -262,6 +444,7 @@ export class RiderWorld {
 
     update(run:RideRun){
         const pos=run.distance/3, x=run.x*LANE/2.25;
+        this.playerAt=pos;
         this.scroll(pos);
         const lean=Math.max(-11,Math.min(11,(x-laneX(run.lane))*10));
         const path=route(pos);
@@ -289,6 +472,7 @@ export class RiderWorld {
     }
 
     destroy(){
+        this.hidePreview();
         this.root.destroy();
         this.preview?.destroy();
         for(const m of this.materials) m.destroy();

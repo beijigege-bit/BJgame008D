@@ -174,7 +174,7 @@ function lamp(m:ClayMesh, shade:ClayMesh,x:number,z:number,dir:number) {
     shade.shadow(x,.157,z,.561,.48,.4);
 }
 
-function compact(m:ClayMesh, shade:ClayMesh,x:number,z:number,paint:number) {
+function compact(m:ClayMesh, shade:ClayMesh,x:number,z:number,paint:number,kind:'compact'|'taxi'|'van'='compact') {
     const dark=0x413b3b, chrome=0xccc4b5;
     m.gloss=.36;
     m.box(dark,x,.36,z,1.56,.284,2.919,.275);
@@ -192,10 +192,6 @@ function compact(m:ClayMesh, shade:ClayMesh,x:number,z:number,paint:number) {
     m.box(chrome,x,.368,z+1.601,1.622,.12,.183,.057);
     m.box(ivory,x,.347,z+1.705,.398,.152,.03);
     for(const s of sides){
-        for(const t of sides) {
-            m.tube(dark,[[x+.641*s,.313,z+t*.983],[x+.895*s,.313,z+t*.983]],.31,18);
-            m.ball(chrome,x+.886*s,.314,z+t*.983,.097,.352,.352);
-        }
         m.ball(chrome,x+s*.589,.813,z+1.498,.32,.318,.203);
         m.ball(ivory,x+s*.589,.818,z+1.556,.25,.253,.156);
         m.ball(0xe97934,x+s*.618,.57,z+1.547,.108,.105,.096);
@@ -203,29 +199,34 @@ function compact(m:ClayMesh, shade:ClayMesh,x:number,z:number,paint:number) {
         m.box(paint,x+s*.79,1.253,z-.176,.052,.567,.085);
     }
     m.ball(0xb3c5be,x-.27,1.382,z+.836,.371,.024,.014);
+    for(const s of sides){
+        m.ball(0xe95a45,x+s*.607,.735,z-1.51,.233,.24,.15,16);
+        m.ball(0xffb16e,x+s*.605,.735,z-1.568,.139,.134,.033,12);
+    }
+    m.box(chrome,x,.405,z-1.60,1.58,.12,.15,.048);
+    m.box(ivory,x,.423,z-1.691,.398,.145,.034,.025);
+    if(kind==='taxi'){
+        m.box(0xf7dc90,x,1.815,z-.22,.557,.208,.452,.096,3);
+        m.box(0x477d7a,x,1.833,z+.019,.355,.096,.033,.012);
+        for(const t of sides) m.box(0x477d7a,x+t*.838,.758,z,.035,.12,1.095,.012);
+    }else if(kind==='van'){
+        // Rounded light commercial delivery body, glazed cab and rear hinged doors.
+        m.box(paint,x,1.286,z-.65,1.724,1.49,1.966,.21,4);
+        m.box(ivory,x,1.99,z-.65,1.654,.116,1.867,.07,3);
+        for(const t of sides){
+            m.box(ivory,x+t*.864,1.357,z-.77,.039,.71,1.40,.06);
+            m.box(0xe4b75c,x+t*.892,1.357,z-.77,.023,.42,.42,.035);
+            m.box(0x6a968b,x+t*.896,1.357,z-.77,.015,.13,.34,.012);
+            m.box(chrome,x+t*.874,1.076,z+.43,.034,.049,.197);
+        }
+        m.box(0x7c9b99,x,1.525,z-1.647,1.405,.615,.033,.082);
+        m.box(ivory,x,1.22,z-1.668,1.417,.705,.024,.04);
+        m.box(chrome,x,1.22,z-1.693,.035,.705,.025);
+        for(const t of sides)m.box(iron,x+t*.13,1.11,z-1.711,.048,.195,.031,.012);
+    }
     shade.shadow(x+.318,.012,z,3.129,4.621,.48,-.34);
     shade.shadow(x,.013,z,2.261,3.685,.59);
     m.gloss=.08;
-}
-
-function corgi(m:ClayMesh,shade:ClayMesh,x:number,z:number){
-    const tan=0xe39042, dark=0x382931;
-    m.ball(tan,x,.532,z,.569,.495,.89,16);
-    m.ball(white,x,.522,z+.264,.521,.499,.448,12);
-    for(const s of sides){
-        for(const t of sides) m.ball(white,x+s*.141,.31,z+t*.254,.149,.336,.181,10);
-        m.lathe(tan,[[.86,.119,.102,z+.335,x+s*.177],[1.024,.086,.074,z+.327,x+s*.206],
-            [1.178,0,0,z+.336,x+s*.25]],12);
-        m.ball(0xf6ae80,x+s*.201,1.012,z+.393,.121,.184,.054);
-    }
-    m.ball(tan,x,.804,z+.337,.592,.512,.532,16);
-    m.ball(white,x,.825,z+.543,.119,.353,.151);
-    m.ball(white,x,.727,z+.546,.421,.245,.244);
-    m.ball(dark,x,.776,z+.668,.123,.082,.071);
-    for(const s of sides) m.ball(dark,x+s*.141,.849,z+.566,.06,.072,.054);
-    m.ball(0xfb816a,x,.621,z+.638,.101,.158,.056);
-    m.ball(white,x,.742,z-.384,.16,.192,.158);
-    shade.shadow(x+.21,.159,z,1.326,1.51,.45,-.21);
 }
 
 export function block(index:number,distant=false) {
@@ -261,11 +262,8 @@ export function block(index:number,distant=false) {
     const treeZ=-1.072-id*.67;
     prop(treeZ,()=>tree(m,shade,3.416,treeZ,id));
     if(!distant) prop(2.935,()=>tree(m,shade,-9.73,2.935,id+1));
-    if(id===2 && !distant) prop(2.417,()=>corgi(m,shade,3.336,2.417));
     prop(4.556,()=>lamp(m,shade,3.12,4.556,-1));
     if(!distant) prop(-3.217,()=>lamp(m,shade,-9.372,-3.217,1));
-    const carZ=id===0?-9.01:1.138;
-    prop(carZ,()=>compact(m,shade,id===1?-7.12:-4.292,carZ,[0x83bccc,0xffdfac,0xe98a66][id]));
     return {m,shade};
 }
 
@@ -319,5 +317,25 @@ export function parking(){
     m.box(white,.031,1.409,-1.594,.505,.138,.059);
     m.box(white,.239,1.209,-1.594,.139,.491,.059);
     m.box(white,.031,1.047,-1.594,.505,.123,.059);
+    return m;
+}
+
+/** Models keep the accepted compact silhouette but their wheels are independently animated. */
+export function trafficBody(kind:'compact'|'taxi'|'van',variant:number) {
+    const m=new ClayMesh(),shade=new ClayMesh();
+    const colors=kind==='van'?[0x8db4a8,0xeab980]:kind==='taxi'?[0xf6c457,0xffdfa0]:[0x83bccc,0xe98a66];
+    compact(m,shade,0,0,colors[variant%2],kind);
+    return {m,shade};
+}
+export function trafficWheel(){
+    const m=new ClayMesh(), rubber=0x413b3b,chrome=0xccc4b5;
+    m.ring(rubber,0,0,0,.244,.066,false,24,9);
+    m.tube(0x625956,[[-.088,0,0],[.088,0,0]],.221,16);
+    m.tube(chrome,[[-.112,0,0],[.112,0,0]],.156,16);
+    for(const side of sides){
+        m.ring(0xe5decf,side*.116,0,0,.159,.011,false,20,6);
+        m.ball(chrome,side*.13,0,0,.044,.101,.101,10);
+        for(let i=0;i<5;i++){const a=i*Math.PI*2/5;m.tube(0x7b746f,[[side*.126,.052*Math.cos(a),.052*Math.sin(a)],[side*.126,.139*Math.cos(a),.139*Math.sin(a)]],.013,6);}
+    }
     return m;
 }

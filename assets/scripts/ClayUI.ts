@@ -5,9 +5,11 @@ const tones={
     mint:['#c5f9ce','#1c9557','#71e68e','#24b563'],
     blue:['#cceeff','#1683bb','#61d5ff','#149be3'],
     coral:['#fff0ca','#d05b3b','#ffad79','#fd654b'],
+    cream:['#fffdf5','#d8b78d','#fffbed','#f1d7aa'],
+    stone:['#f1efe3','#b5acad','#ece8d9','#d6d0be'],
 };
 export type Tone=keyof typeof tones;
-export type Icon='cup'|'parcel'|'coin'|'bike'|'arrow'|'star'|'calendar'|'home'|'gear'|'bowl'|'camera';
+export type Icon='cup'|'parcel'|'coin'|'bike'|'arrow'|'star'|'calendar'|'home'|'gear'|'bowl'|'camera'|'lock'|'check'|'list'|'pin'|'warning'|'pause'|'message'|'spark'|'clock';
 
 function brush(g:Graphics){
     function disk(c:string,x:number,y:number,r:number){
@@ -46,6 +48,24 @@ export function gloss(g:Graphics,w:number,h:number,tone:Tone,r=h/2){
     }
     rect('#ffffff64',-a+rad,b-5,(a-rad)*1.92,5,2.5);
     path('#ffffff87',3,-a+rad*.23,b-rad*.46,-a+rad*.41,b-rad*.258,-a+rad*.59,b-rad*.17);
+}
+
+// The modal panel is an independent skin (not a stretched bitmap); bevel and
+// border thickness stay constant as the panel size changes.
+export function mould(g:Graphics,w:number,h:number,r=42,style:'outer'|'well'='outer'){
+    const {rect}=brush(g);
+    if(style==='outer'){
+        for(let i=6;i>0;i--)rect('#39221913',-w/2-i,-h/2-i*2,w+i*2,h+i*2,r+i);
+        rect('#af8354',-w/2,-h/2-5,w,h,r);
+        rect('#fbefd7',-w/2,-h/2+1,w,h,r);
+        rect('#fffdf3',-w/2+5,-h/2+7,w-10,h-10,r-4);
+        rect('#fff7e8',-w/2+9,-h/2+11,w-18,h-18,r-8);
+        rect('#ffffff65',-w/2+r,h/2-15,w-r*2,5,2.5);
+    }else{
+        rect('#e2c8a5',-w/2,-h/2,w,h,r);
+        rect('#ecdbbc',-w/2+3,-h/2+3,w-6,h-6,r-3);
+        rect('#fffaf0',-w/2+7,-h/2+5,w-14,h-11,r-6);
+    }
 }
 
 export function drawIcon(g:Graphics,kind:Icon){
@@ -96,6 +116,41 @@ export function drawIcon(g:Graphics,kind:Icon){
     }else if(kind==='camera'){
         rect(brown,-22,-13,30,27,5);disk('#ff6851',-8,0,7);
         path(brown,0,10,5,22,13,22,-13,10,-5);
+    }else if(kind==='lock'){
+        path('#977a60',7,-10,3,-10,10,-7,17,0,20,7,17,10,10,10,3);
+        path('#e8c995',3,-10,4,-10,10,-7,17,0,20,7,17,10,10,10,4);
+        rect('#926b48',-19,-19,38,28,9);rect('#d7b580',-18,-16,36,26,9);
+        disk('#8b6041',0,-2,4);rect('#8b6041',-2,-11,4,9,2);
+        rect('#fff1c8',-14,5,28,3,1.5);
+    }else if(kind==='check'){
+        disk('#167b4c',0,-1,23);disk('#3ab96a',0,2,22);disk('#68de86',0,5,18);
+        path('#177b48',7,-12,-1,-4,-10,13,7);path('#fffdf0',5,-12,2,-4,-6,13,12);
+    }else if(kind==='list'){
+        rect('#aa7e54',-17,-23,34,44,7);rect('#fff5da',-16,-20,32,42,6);
+        rect('#cf9361',-9,16,18,9,3);
+        for(const y of [8,-1,-10]){
+            disk('#db9b40',-10,y,2.5);rect('#bc9472',-3,y-1,14,2.5,1.25);
+        }
+    }else if(kind==='pin'){
+        disk('#b8553d',0,6,19);path('#b8553d',0,-18,8,0,-23,18,8);
+        disk('#f48157',0,8,17);path('#f48157',0,-15,9,0,-19,15,9);disk('#fff1d8',0,8,7);
+    }else if(kind==='warning'){
+        path('#c16d29',0,0,23,-24,-18,24,-18);
+        path('#f5ba37',0,0,20,-20,-15,20,-15);
+        rect('#8e522f',-2,-4,4,13,2);disk('#8e522f',0,-10,2.3);
+    }else if(kind==='pause'){
+        disk('#a6784b',0,-2,23);disk('#f3deba',0,1,22);
+        rect('#9a673e',-10,-12,7,24,3);rect('#9a673e',3,-12,7,24,3);
+    }else if(kind==='message'){
+        rect('#d28c3d',-22,-13,44,34,13);rect('#fff3c8',-21,-10,42,32,13);
+        path('#fff3c8',0,-15,-7,-14,-21,0,-7);
+        for(const x of [-10,0,10])disk('#cf9e57',x,5,3.1);
+    }else if(kind==='spark'){
+        path('#f5ae2f',0,0,23,4,7,21,2,4,-3,0,-21,-4,-3,-21,2,-4,7);
+        path('#fff3b4',0,0,15,2,5,13,2,2,0,0,-12,-2,0,-13,2,-2,5);
+    }else if(kind==='clock'){
+        disk('#9d7957',0,-1,22);disk('#fff8e3',0,1,19);disk('#f1d5a3',0,1,16);
+        path('#9d7957',3,0,13,0,1,9,-4);rect('#9d7957',-4,21,8,4,2);
     }else if(kind==='coin'){
         disk(orange,0,-1,21);disk('#ffd054',0,1,20);disk('#e79822',0,1,16);
         disk(gold,0,0,15);star(0,-1,12,orange);star(0,1,12,light);
