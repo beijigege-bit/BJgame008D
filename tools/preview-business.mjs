@@ -63,7 +63,7 @@ function draw(ctx,n){
  n.children.forEach(c=>draw(ctx,c));ctx.restore();
 }
 const out=fileURLToPath(new URL('doc/previews/business/',root));mkdirSync(out,{recursive:true});
-const pages=[['dispatch',()=>r.lobby()],['statistics',()=>r.history()],['career',()=>r.career()]];
+const pages=[['dispatch',()=>r.dispatch()],['statistics',()=>r.history()],['career',()=>r.career()]];
 const overview=createCanvas(W*3,H),g=overview.getContext('2d');
 for(const [i,[name,open]] of pages.entries()){
  open();const cn=createCanvas(W,H),ctx=cn.getContext('2d');ctx.fillStyle='#f5f1e6';ctx.fillRect(0,0,W,H);ctx.translate(W/2,H/2);draw(ctx,r.content);

@@ -30,7 +30,7 @@ export const screen={windowSize:{width:740,height:1334}};export const view={setD
 const storage=new Map();export const sys={localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}};
 `;
 registerHooks({resolve(spec,ctx,next){if(spec==='cc')return {url:'mock:cc',shortCircuit:true};if(spec==='cc/env')return {url:'mock:env',shortCircuit:true};if(ctx.parentURL?.includes('/assets/scripts/')&&/^\.\/\w+$/.test(spec))return next(spec+'.ts',ctx);return next(spec,ctx)},load(url,ctx,next){if(url==='mock:cc')return {format:'module',source:fake,shortCircuit:true};if(url==='mock:env')return {format:'module',source:'export let WECHAT=false,BYTEDANCE=false,HTML5=true,PREVIEW=false;export function select(w,d,h,p=false){WECHAT=w;BYTEDANCE=d;HTML5=h;PREVIEW=p;}',shortCircuit:true};if(url.includes('/assets/scripts/')&&url.endsWith('.ts'))return {format:'module',source:stripTypeScriptTypes(readFileSync(new URL(url),'utf8').replace(/^ *@(?:ccclass|_decorator.property).*$/gm,''),{mode:'strip'}),shortCircuit:true};return next(url,ctx)}})
-test('native component enters lobby, accepts one system order, displays event, settles and returns without reroll',async()=>{const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts');const r=new RiderEntry();r.onLoad();await new Promise(resolve=>setImmediate(resolve));assert.equal(r.page,'lobby');const first=r.service.pick();assert.equal(first.order.id,'O01');await r.acceptOrder();assert.equal(r.page,'run');assert.equal(r.service.pick().accepted,true);assert.equal(r.run.assignmentId,first.assignmentId);r.pause();assert.equal(r.page,'pause');r.showRun();
+test('native component enters lobby, accepts one system order, displays event, settles and returns without reroll',async()=>{const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts');const r=new RiderEntry();r.onLoad();await new Promise(resolve=>setImmediate(resolve));assert.equal(r.page,'lobby');const first=r.service.pick();assert.equal(first.order.id,'O01');r.dispatch();await r.acceptOrder();assert.equal(r.page,'run');assert.equal(r.service.pick().accepted,true);assert.equal(r.run.assignmentId,first.assignmentId);r.pause();assert.equal(r.page,'pause');r.showRun();
  let count=0;while(r.page==='run'&&count++<1500)r.update(.1);assert.equal(r.page,'event');r.resolve(true);assert.equal(r.page,'reveal');r.showRun();while(r.page==='run'&&count++<2200){r.run.held=true;r.update(.1)}await new Promise(resolve=>setImmediate(resolve));assert.equal(r.page,'settle');assert.equal(r.s.ledger.length,1);assert.equal(r.s.ledger[0].eventId,'E01');assert.ok(r.s.ledger[0].complete);r.lobby();assert.notEqual(r.service.pick().assignmentId,first.assignmentId);r.onDestroy()})
 
 const all=(p)=>p?[p,...p.children.flatMap(all)]:[];
@@ -56,7 +56,7 @@ test('a toast timeout cannot dereference a destroyed Label or remove a newer pag
 });
 test('accelerator captures one finger, steers during drag and resets on release, cancellation or hide',async()=>{
  const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
- const r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();await r.acceptOrder();
+ const r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();r.dispatch();await r.acceptOrder();
  const b=r.accelerator,home={...b.position};
  const send=(type,x,y,id=1)=>{
   for(const [fn,ctx] of b.listeners[type])fn.call(ctx,{getID:()=>id,getUILocation:()=>({x,y})});
@@ -78,7 +78,7 @@ test('accelerator captures one finger, steers during drag and resets on release,
 });
 test('runner pace increases visible travel, while speed display and obstacle positions stay tied to the run',async()=>{
  const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
- const r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();await r.acceptOrder();
+ const r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();r.dispatch();await r.acceptOrder();
  const run=r.run,world=r.world,normal=world.camera.fov;
  run.held=true;
  for(let i=0;i<60;i++){r.update(1/60);assert.ok(run.speed<=25)}
@@ -121,7 +121,7 @@ test('aspect changes move the HUD and controls together with their touch bounds,
   screen.windowSize={width:393,height:852};r.reframe();
   assert.ok(r.top.position.y>0&&r.bottom.position.y===-r.top.position.y);
   const frame=r.ui.frame('cream');
-  await r.acceptOrder();
+  r.dispatch();await r.acceptOrder();
   assert.equal(r.ui.frame('cream'),frame);
   assert.equal(r.bar.node.active,false);
   for(const fraction of [.001,.35,.7,1]){
@@ -165,11 +165,11 @@ test('clay panels expose locked dispatch, safe thumb zones, history and vehicle 
  assert.equal(C.dispatchState(r.s).settings.distance,'near');assert.equal(r.page,'settings');action(r.modal,'完成设置');
  r.dispatch();assert.ok(button(r.content,'拒接 3'));
  r.gear();checkButtons(r.modal);assert.ok(all(r.modal).some(n=>n.name==='Studio'));action(r.modal,'×');
- r.history();assert.ok(labelText(r.content).includes('暂无记录'));assert.equal(button(r.content,'上一页').listeners.up,undefined);action(r.content,'生涯');assert.ok(labelText(r.content).includes('全部日期'));fire(all(r.content).find(n=>n.name==='BusinessNav0'));assert.equal(r.page,'lobby');
- r.career();assert.ok(labelText(r.content).includes('我的最佳单次记录'));fire(all(r.content).find(n=>n.name==='BusinessNav0'));assert.equal(r.page,'lobby');r.onDestroy();
+ r.history();assert.ok(labelText(r.content).includes('暂无记录'));assert.equal(button(r.content,'上一页').listeners.up,undefined);action(r.content,'生涯');assert.ok(labelText(r.content).includes('全部日期'));fire(all(r.content).find(n=>n.name==='BusinessNav0'));assert.equal(r.page,'dispatch');
+ r.career();assert.ok(labelText(r.content).includes('我的最佳单次记录'));fire(all(r.content).find(n=>n.name==='BusinessNav0'));assert.equal(r.page,'dispatch');r.onDestroy();
 });
 test('all event pages use live 3D prop studio; choice, timing, hold and receipt buttons remain operable',async()=>{
- const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts'),r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();await r.acceptOrder();
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts'),r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();r.dispatch();await r.acceptOrder();
  r.pause(true);checkButtons(r.modal);action(r.modal,'继续配送');assert.equal(r.page,'run');
  for(const event of C.events){
   r.run.event=event;r.run.eventStarted=true;r.run.eventDone=false;
@@ -190,7 +190,7 @@ test('lobby street is animated rather than baked; event previews release mesh re
  const world=r.world,cars=world.city.filter(x=>x.spec.kind==='compact'),car=cars.find(x=>x.node.active);assert.ok(car);
  const pos={...car.node.position},wheel={...car.wheels[0].eulerAngles};r.update(.08);assert.notDeepEqual(car.node.position,pos);assert.notDeepEqual(car.wheels[0].eulerAngles,wheel);
  assert.equal(world.rider.eulerAngles.y,34);assert.equal(world.head.eulerAngles.z,0);
- await r.acceptOrder();r.pause(true);const distance=r.run.distance,ambient=world.elapsed;r.update(.1);assert.ok(world.elapsed>ambient);assert.equal(r.run.distance,distance);r.showRun();
+ r.dispatch();await r.acceptOrder();r.pause(true);const distance=r.run.distance,ambient=world.elapsed;r.update(.1);assert.ok(world.elapsed>ambient);assert.equal(r.run.distance,distance);r.showRun();
  r.run.event=C.events[0];r.run.eventStarted=true;r.event();assert.ok(world.eventMotion.length>0);
  const actor=world.eventMotion[0],node=actor.node,rotation={...node.eulerAngles},position={...node.position};r.update(.1);assert.ok(JSON.stringify(rotation)!==JSON.stringify(node.eulerAngles)||JSON.stringify(position)!==JSON.stringify(node.position));
  r.resolve(true);const eventKeys=[...world.eventMeshes];r.showRun();assert.equal(world.eventMotion.length,0);assert.ok(eventKeys.every(k=>!world.meshes.has(k)));r.onDestroy();
@@ -210,7 +210,7 @@ test('ride sounds follow controls, impacts and page transitions, with persistent
   assert.equal(JSON.parse(readFileSync(new URL(path.href+'.meta'),'utf8')).importer,'audio-clip');
  }
  toggle();assert.equal(r.sounds.enabled,false);
- await r.acceptOrder();assert.ok(stopped());
+ r.dispatch();await r.acceptOrder();assert.ok(stopped());
  toggle();assert.equal(r.sounds.enabled,true);
  const wind=source('wind'),rolling=source('rolling');
  assert.ok(wind.playing&&rolling.playing&&wind.loop&&rolling.loop);
@@ -238,7 +238,7 @@ test('ride sounds follow controls, impacts and page transitions, with persistent
  assert.equal(next.sounds.enabled,false);next.sounds.toggle();next.onDestroy();
 });
 test('experience trail disappears at pickup, bursts and flies to EXP HUD, sounds once and resets on pause',async()=>{
- const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts'),r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();await r.acceptOrder();
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts'),r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();r.dispatch();await r.acceptOrder();
  assert.equal(r.xpHud.string,'EXP 0');const first=r.run.pickups[0],world=r.world,sound=r.sounds.sources.get('xp');
  const v=world.experienceNodes.get(first);r.run.distance=first.at-.22;r.run.x=0;r.run.lane=1;r.world.update(r.run);assert.equal(v.node.active,true);
  r.update(.03);assert.equal(r.xpHud.string,'EXP 1');assert.equal(v.node.active,false);assert.equal(world.experienceBursts.length,1);assert.equal(r.xpFlights.length,1);assert.equal(sound.starts,1);
@@ -268,7 +268,7 @@ test('WeChat build uses wx only even when tt alias exists; actual lobby and rece
   assert.ok(callbacks.share().title.includes('外卖骑手'));assert.equal(callbacks.share().query,'from=share');
   assert.ok(!all(r.content).some(n=>n.name==='RecordToggle'));const share=all(r.content).find(n=>n.name==='CardShare');assert.ok(share);
   fire(share);assert.equal(calls.length,3);assert.equal(calls[2].channel,undefined);assert.equal(calls[2].title,callbacks.share().title);
-  const orig=r.s.recording;await r.acceptOrder();assert.equal(r.recordLabel,undefined);assert.equal(r.s.recording,orig);
+  const orig=r.s.recording;r.dispatch();await r.acceptOrder();assert.equal(r.recordLabel,undefined);assert.equal(r.s.recording,orig);
   assert.equal(r.recorder.state().state,'unsupported');assert.ok(!labelText(r.content).some(s=>s.includes('录屏')));
   const out={food:'小笼包',place:'阳光小区',income:14,gross:18,penalty:4,xp:24,quality:91,complete:true,tag:'安全配送'};
   r.receipt(out,false);checkButtons(r.modal);assert.ok(button(r.modal,'分享给好友'));assert.ok(button(r.modal,'再跑一单'));
@@ -293,7 +293,7 @@ test('Douyin build preserves real native video pipeline and never calls wx, incl
  try{
   r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();
   assert.equal(r.platform.channel,'douyin');assert.ok(all(r.content).find(n=>n.name==='RecordToggle'));assert.ok(!all(r.content).find(n=>n.name==='CardShare'));
-  await r.acceptOrder();assert.equal(calls[0][0],'start');assert.equal(r.recorder.state().state,'recording');
+  r.dispatch();await r.acceptOrder();assert.equal(calls[0][0],'start');assert.equal(r.recorder.state().state,'recording');
   r.recorder.startAt=Date.now()-6000;
   const out={food:'小笼包',place:'阳光小区',income:14,gross:18,penalty:4,xp:24,quality:91,complete:true};
   r.receipt(out,false);r.recorder.finish(r.attempt);checkButtons(r.modal);
@@ -379,7 +379,7 @@ test('pilot run displays timer, safe marker and combo feedback; third-order tria
  try{
   r=new RiderEntry();r.onLoad();await flush();assert.equal(r.pilotPreview,3);
   assert.equal(r.service.pick().index,2);assert.ok(labelText(r.content).some(t=>t.includes('跑酷试验')));
-  await r.acceptOrder();const run=r.run;assert.equal(run.pilot.stage,3);assert.equal(r.clock.string,'00:54');
+  r.dispatch();await r.acceptOrder();const run=r.run;assert.equal(run.pilot.stage,3);assert.equal(r.clock.string,'00:54');
   assert.ok(labelText(r.content).includes('稳行连击'));assert.ok(r.world.pilotMarkers.length>0);
   const gate=run.pilot.gates[0];run.distance=gate.at-.05;run.lane=gate.lane;run.x=(gate.lane-1)*2.25;run.combo=2;r.update(.03);
   assert.equal(run.combo,3);assert.equal(r.comboLabel.string,'×3');assert.ok(all(r.content).some(n=>n.name==='PilotFlash'));
@@ -397,7 +397,7 @@ test('pilot run displays timer, safe marker and combo feedback; third-order tria
 test('redesigned business pages have one real order, live personal statistics, safe navigation and functional pagination',async()=>{
  const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts'),{screen}=await import('cc');
  const r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();
- const first=r.service.pick(),now=r.service.now(),day=C.dayKey(now);
+ r.dispatch();const first=r.service.pick(),now=r.service.now(),day=C.dayKey(now);
  assert.equal(labelText(r.content).filter(t=>t===first.order.food).length,1);
  assert.ok(!labelText(r.content).some(t=>/抢单|高价急单|顺路拼单|¥/.test(t)));
  assert.ok(button(r.content,'接单出发')?.listeners.up?.length);
@@ -444,7 +444,7 @@ test('business pages reserve the native capsule and avoid overlapping touch targ
   for(const [w,h,status,bottom,left,cb] of [[375,667,44,633,285,72],[393,852,59,818,290,95],[320,568,24,544,216,52],[768,1024,25,1004,630,55]]){
    screen.windowSize={width:w,height:h};info={windowWidth:w,windowHeight:h,statusBarHeight:status,safeArea:{left:0,right:w,top:status,bottom}};cap={left,right:w-8,top:status,bottom:cb};
    const s=Math.min(w/740,h/1334),y=(1334-h/s)/2,low=y+cb/s,high=y+bottom/s;
-   for(const page of [()=>r.lobby(),()=>r.history(),()=>r.career()]){
+   for(const page of [()=>r.dispatch(),()=>r.history(),()=>r.career()]){
     page();const targets=all(r.content).filter(n=>n.listeners.up?.length&&n.getComponent(UITransform)).map(n=>rect(n,r.content));
     assert.ok(targets.length>=4);
     for(const [x1,y1,x2,y2] of targets){
@@ -456,4 +456,22 @@ test('business pages reserve the native capsule and avoid overlapping touch targ
    }
   }
  }finally{r?.onDestroy();screen.windowSize=old;select(false,false,true);globalThis.wx=oldWx}
+});
+
+
+test('default 3D lobby is distinct from the order page; back and resume do not accept or reroll an order',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();
+ const original=r.service.pick();
+ assert.equal(r.page,'lobby');assert.ok(labelText(r.content).includes('开始跑单'));assert.ok(!r.businessBody&&!r.businessFooter);assert.ok(!button(r.content,'接单出发'));
+ await r.acceptOrder();assert.equal(r.page,'lobby');assert.equal(r.service.pick().accepted,false);
+ fire(all(r.content).find(n=>n.name==='OpenDispatch'));assert.equal(r.page,'dispatch');assert.ok(button(r.content,'接单出发'));assert.equal(r.service.pick().assignmentId,original.assignmentId);assert.equal(r.service.pick().accepted,false);assert.equal(r.run,undefined);
+ action(r.content,'接单条件');assert.equal(r.page,'settings');action(r.modal,'完成设置');assert.equal(r.page,'dispatch');
+ action(r.content,'装备成长');assert.equal(r.page,'gear');action(r.modal,'×');assert.equal(r.page,'dispatch');
+ action(r.content,'‹');assert.equal(r.page,'lobby');assert.equal(r.service.pick().assignmentId,original.assignmentId);
+ fire(all(r.content).find(n=>n.name==='OpenDispatch'));action(r.content,'接单出发');await flush();assert.equal(r.page,'run');assert.equal(r.service.pick().accepted,true);
+ r.pause(true);action(r.modal,'返回大厅');assert.equal(r.page,'lobby');assert.ok(labelText(r.content).includes('继续本单'));assert.equal(r.service.pick().assignmentId,original.assignmentId);
+ fire(all(r.content).find(n=>n.name==='OpenDispatch'));assert.equal(r.page,'dispatch');assert.ok(button(r.content,'继续本单'));assert.equal(r.run,undefined);assert.equal(r.service.pick().accepted,true);
+ action(r.content,'继续本单');await flush();assert.equal(r.page,'run');assert.equal(r.run.assignmentId,original.assignmentId);
+ r.onDestroy();
 });
