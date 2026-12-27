@@ -3,23 +3,32 @@
 import {WECHAT,BYTEDANCE,HTML5} from 'cc/env';
 import {sys} from 'cc';
 import {DouyinRecorder} from './DouyinRecorder';
+import {canvasCrop,drawReport,POSTER_WIDTH,reportHeight} from './RiderShareArt';
+import type {Crop,ReportArt} from './RiderShareArt';
 export type {RecordResult} from './DouyinRecorder';
 
 export type Channel='wechat'|'douyin'|'web'|'other';
 export type AdKind='rewarded'|'interstitial';
 export type AdResult='completed'|'closed'|'unavailable'|'error'|'busy';
 type Store={getItem(k:string):string|null;setItem(k:string,v:string):void};
-export type ChannelConfig={apiBase?:string;shareImageUrl?:string;rewardedAdUnitId?:string;interstitialAdUnitId?:string};
+export type ChannelConfig={apiBase?:string;shareImageUrl?:string;rewardedAdUnitId?:string;interstitialAdUnitId?:string;ratingOpenLink?:string;};
+// Same official shared friend-recommendation component as this owner's Paper Train project
+// BJgame006D/assets/scripts/platform/WeChatAdapter.ts; not a game-club or cross-game link.
+const WX_RECOMMEND_OPENLINK='TWFRCqV5WeM2AkMXhKwJ03MhfPOieJfAsvXKUbWvQFQtLyyA5etMPabBehga950uzfZcH3Vi3QeEh41xRGEVFw';
 export const CHANNEL_CONFIG:Record<Channel,ChannelConfig>={
  // Production IDs are per AppID, supplied from each platform's own console.
- wechat:{apiBase:'',shareImageUrl:'',rewardedAdUnitId:'',interstitialAdUnitId:''},
+ wechat:{apiBase:'',shareImageUrl:'',rewardedAdUnitId:'',interstitialAdUnitId:'',ratingOpenLink:WX_RECOMMEND_OPENLINK},
  douyin:{apiBase:'',rewardedAdUnitId:'',interstitialAdUnitId:''},
  web:{apiBase:''},other:{},
 };
 export const RELEASE_CHANNEL:Channel='wechat'; // Build target recommendation, NOT a runtime override.
 export const GAME_TITLE='外卖千万别洒';
 const SHARE_MESSAGE='前面是减速带，后座是麻辣烫！';
-type ShareInfo={title:string;imageUrl?:string;query?:string};
+type ShareInfo={title:string;imageUrl?:string;query?:string;channel?:string;templateId?:string;extra?:Record<string,any>;success?:(r:any)=>void;fail?:(r:any)=>void};
+type NativeCallback={success?:(r:any)=>void;fail?:(r:any)=>void};
+type CanvasHost={width:number;height:number;getContext?:(type:string)=>any;toTempFilePathSync?:(o:any)=>string;toTempFilePath?:(o:any)=>void;dispose?:()=>void};
+type PageManager={show(o:{openlink:string}):Promise<unknown>;on?:(event:'show'|'destroy'|'error',cb:()=>void)=>void;onClose?:(cb:()=>void)=>void;destroy():void};
+type GridPanel={show():Promise<unknown>;destroy():void;onStateChange?:(f:(r:{state:string})=>void)=>void};
 type Rect={left:number;top:number;right:number;bottom:number};
 type WindowInfo={windowWidth:number;windowHeight:number;screenTop?:number;safeArea?:Rect;statusBarHeight?:number};
 export type Insets={top:number;bottom:number;left:number;right:number;capsule?:Rect};
@@ -38,6 +47,16 @@ type Host={
  login?(o:{success(r:{code?:string}):void;fail(e:unknown):void}):void;
  request?(o:{url:string;method:'GET'|'POST';header:Record<string,string>;data?:unknown;timeout:number;success(r:{statusCode:number;data:unknown}):void;fail(e:unknown):void}):void;
  vibrateShort?(o:{type?:'light'|'medium'|'heavy';fail?():void}):void;
+ setKeepScreenOn?(o:NativeCallback&{keepScreenOn:boolean}):void;
+ showFavoriteGuide?(o:NativeCallback&{type:'customize'|'tip'|'bar'}):void;
+ addShortcut?(o:NativeCallback):void;
+ openFeedback?(o:NativeCallback):void;
+ createPageManager?():PageManager;
+ createGridGamePanel?(o:{gridCount:'nine'}):GridPanel;
+ createCanvas?():CanvasHost;
+ showShareImageMenu?(o:NativeCallback&{path:string}):void;
+ previewImage?(o:NativeCallback&{urls:string[];current?:string}):void;
+ saveImageToPhotosAlbum?(o:NativeCallback&{filePath:string}):void;
 };
 export function buildChannel(flags:{wechat:boolean;douyin:boolean;web:boolean}):Channel{
  if(flags.wechat&&!flags.douyin)return 'wechat';
@@ -60,6 +79,7 @@ export class RiderPlatform{
  private shareHandler?:()=>ShareInfo;
  private cancelAd?:()=>void;
  private disposed=false;
+ private cancelRating?:()=>void;private gridPanel?:GridPanel;
  constructor(channel:Channel,host:Host|undefined,storage:Store,config=CHANNEL_CONFIG[channel]){
   this.channel=channel;this.storage=storage;
   this.host=channel==='wechat'||channel==='douyin'?host:undefined;
@@ -96,6 +116,126 @@ export class RiderPlatform{
  shareCard(message?:string){
   if(this.disposed||!this.canShareCard)return false;
   try{this.host!.shareAppMessage!(this.shareInfo(message));return true}catch{return false}
+ }
+ get keepAwake(){return this.get('rider-keep-screen-on')==='1'}
+ get canKeepAwake(){return this.mini&&typeof this.host?.setKeepScreenOn==='function'}
+ /** Persist only a successful native request. Reapply saved choice when returning to foreground. */
+ setKeepAwake(value:boolean,persist=true):Promise<boolean>{
+  if(!this.canKeepAwake)return Promise.resolve(false);
+  return this.nativeBool(cb=>this.host!.setKeepScreenOn!({...cb,keepScreenOn:value})).then(ok=>{if(ok&&persist)this.set('rider-keep-screen-on',value?'1':'0');return ok});
+ }
+ get canFavorite(){return this.channel==='douyin'&&typeof this.host?.showFavoriteGuide==='function'}
+ get canShortcut(){return this.channel==='douyin'&&typeof this.host?.addShortcut==='function'}
+ get canFeedback(){return this.channel==='douyin'&&typeof this.host?.openFeedback==='function'}
+ get canRecommendGames(){return this.channel==='douyin'&&typeof this.host?.createGridGamePanel==='function'}
+ async recommendGames(){
+  if(!this.canRecommendGames)return false;
+  if(this.gridPanel)return true;
+  try{
+   const grid=this.gridPanel=this.host!.createGridGamePanel!({gridCount:'nine'});
+   grid.onStateChange?.(r=>{if(r.state==='close'||r.state==='error')this.removeGrid()});
+   await grid.show();return true;
+  }catch{this.removeGrid();return false}
+ }
+ private removeGrid(){const grid=this.gridPanel;this.gridPanel=undefined;try{grid?.destroy()}catch{}}
+ get canEvaluate(){return this.channel==='wechat'&&!!this.config.ratingOpenLink&&typeof this.host?.createPageManager==='function'}
+ private nativeBool(invoke:(cb:NativeCallback)=>void,timeout=10000):Promise<boolean>{
+  return new Promise(resolve=>{
+   let finished=false;let timer:ReturnType<typeof setTimeout>;
+   const done=(ok:boolean)=>{if(finished)return;finished=true;clearTimeout(timer);resolve(ok)};
+   timer=setTimeout(()=>done(false),timeout);
+   try{invoke({success:()=>done(true),fail:()=>done(false)})}catch{done(false)}
+  });
+ }
+ favorite():Promise<boolean>{return this.canFavorite?this.nativeBool(cb=>this.host!.showFavoriteGuide!({...cb,type:'customize'}),90000):Promise.resolve(false)}
+ shortcut():Promise<boolean>{return this.canShortcut?this.nativeBool(cb=>this.host!.addShortcut!(cb),90000):Promise.resolve(false)}
+ feedback():Promise<boolean>{return this.canFeedback?this.nativeBool(cb=>this.host!.openFeedback!(cb),90000):Promise.resolve(false)}
+ /** Open the actual WeChat friend recommendation page within the button
+  * gesture. 'true' means the page opened, never that a player recommended it. */
+ evaluate():Promise<boolean>{
+  if(!this.canEvaluate)return Promise.resolve(false);
+  this.cancelRating?.();
+  return new Promise(resolve=>{
+   let page:PageManager|undefined,timer:ReturnType<typeof setTimeout>;
+   const close=(destroy=true)=>{
+    if(this.cancelRating!==close)return;this.cancelRating=undefined;clearTimeout(timer);resolve(false);
+    if(destroy)try{page?.destroy()}catch{}
+   };
+   this.cancelRating=close;timer=setTimeout(()=>close(),10000);
+   const opened=()=>{if(this.cancelRating===close){clearTimeout(timer);resolve(true)}};
+   try{
+    page=this.host!.createPageManager!();
+    page.on?.('show',opened);page.on?.('destroy',()=>close(false));page.on?.('error',()=>close());page.onClose?.(()=>close());
+    // show with the shared openlink loads the component itself and stays in the gesture.
+    page.show({openlink:this.config.ratingOpenLink!}).then(opened,()=>close());
+   }catch{close()}
+  });
+ }
+ get canPoster(){
+  if(this.disposed)return false;
+  if(this.channel==='web')return typeof document!=='undefined'&&typeof document.createElement==='function';
+  if(!this.host?.createCanvas)return false;
+  return this.channel==='wechat'?!!(this.host.showShareImageMenu||this.host.previewImage||this.host.saveImageToPhotosAlbum):this.channel==='douyin'&&!!(this.host.shareAppMessage||this.host.saveImageToPhotosAlbum);
+ }
+ /** Build and publish a single long image, never a game-link chat card.
+  * The native host's image menu/publisher is opened only from the player's button. */
+ async publishReport(report:ReportArt):Promise<'opened'|'saved'|'unavailable'|'error'>{
+  if(!this.canPoster)return 'unavailable';
+  let canvas:CanvasHost|undefined;
+  try{
+   if(this.channel==='web'){
+    const c=document.createElement('canvas');
+    c.width=POSTER_WIDTH;c.height=reportHeight(report);const g=c.getContext('2d');if(!g)return 'error';drawReport(g,report);
+    const a=document.createElement('a');a.href=c.toDataURL('image/png');a.download='rider-report.png';a.click();return 'saved';
+   }
+   canvas=this.host!.createCanvas!();canvas.width=POSTER_WIDTH;canvas.height=reportHeight(report);
+   const ctx=canvas.getContext?.('2d');if(!ctx)return 'error';drawReport(ctx,report);
+   const opts={x:0,y:0,width:canvas.width,height:canvas.height,destWidth:canvas.width,destHeight:canvas.height,fileType:'png'};
+   // WeChat supports a synchronous export; Douyin recommends waiting after createCanvas.
+   let path:string;
+   if(this.channel==='wechat'&&canvas.toTempFilePathSync)path=canvas.toTempFilePathSync(opts);
+   else {
+    if(this.channel==='douyin')await new Promise(r=>setTimeout(r,32));
+    path=await this.exportCanvas(canvas,opts);
+   }
+   if(!path)return 'error';
+   return await this.openImage(path,report.title);
+  }catch{return 'error'}finally{try{canvas?.dispose?.()}catch{}}
+ }
+ private exportCanvas(canvas:CanvasHost,opts:any):Promise<string>{
+  try{if(canvas.toTempFilePathSync)return Promise.resolve(canvas.toTempFilePathSync(opts))}catch{}
+  return new Promise((resolve,reject)=>{
+   if(!canvas.toTempFilePath){reject(Error('canvas export unavailable'));return}
+   let timer:ReturnType<typeof setTimeout>;timer=setTimeout(()=>reject(Error('canvas export timeout')),12000);
+   try{canvas.toTempFilePath({...opts,success:(r:any)=>{clearTimeout(timer);resolve(r.tempFilePath||'')},fail:(e:any)=>{clearTimeout(timer);reject(e)}})}catch(e){clearTimeout(timer);reject(e)}
+  });
+ }
+ private openImage(path:string,title:string):Promise<'opened'|'saved'|'error'>{
+  const host=this.host!;
+  return new Promise(resolve=>{
+   const finish=(r:'opened'|'saved'|'error')=>{clearTimeout(timer);resolve(r)};
+   const timer=setTimeout(()=>finish('error'),120000);
+   const success=()=>finish('opened'),fail=()=>finish('error');
+   try{
+    if(this.channel==='wechat'&&host.showShareImageMenu)host.showShareImageMenu({path,success,fail});
+    else if(this.channel==='wechat'&&host.previewImage)host.previewImage({urls:[path],current:path,success,fail});
+    else if(this.channel==='douyin'&&host.shareAppMessage)host.shareAppMessage({title:GAME_TITLE,channel:'picture',extra:{picturePath:[path],contentTitle:title,contentDescription:'游戏内模拟战绩 · 安全骑行'},success,fail});
+    else if(host.saveImageToPhotosAlbum)host.saveImageToPhotosAlbum({filePath:path,success:()=>finish('saved'),fail});
+    else finish('error');
+   }catch{finish('error')}
+  });
+ }
+ get canEquipmentShare(){return this.canShareCard&&this.channel==='wechat'}
+ /** The in-game vehicle panel itself is captured at 5:4. Use the actual screen
+  * canvas from Creator (not wx.createCanvas, which is an offscreen canvas here). */
+ shareEquipment(canvas:CanvasHost|undefined,region:Crop,message:string){
+  if(!this.canEquipmentShare||!canvas?.toTempFilePathSync)return false;
+  const crop=canvasCrop(canvas,region);if(!crop)return false;
+  try{
+   const imageUrl=canvas.toTempFilePathSync({...crop,destWidth:500,destHeight:400,fileType:'jpg',quality:.93});
+   if(!imageUrl)return false;
+   this.host!.shareAppMessage!({...this.shareInfo(message),imageUrl,query:'from=gear'});return true;
+  }catch{return false}
  }
  /** Native window/safe areas are logical px, not physical rendering pixels. */
  insets():Insets|null{
@@ -174,7 +314,8 @@ export class RiderPlatform{
   });
  }
  dispose(){
-  this.disposed=true;this.cancelAd?.();
+  this.disposed=true;this.cancelAd?.();this.removeGrid();
+  this.cancelRating?.();
   if(this.shareHandler)try{this.host?.offShareAppMessage?.(this.shareHandler)}catch{}
   this.shareHandler=undefined;
  }

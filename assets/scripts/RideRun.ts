@@ -12,7 +12,7 @@ export class RideRun {
  get experience(){return this.pickups.filter(p=>p.collected).length}
  distance=0;time:number;quality=100;lane=1;x=0;speed=15;held=false;
  eventDone=false;eventStarted=false;good=false;violations=0;finished=false;obstacles:Obstacle[]=[];
- eventAt:number;stopLane:number;gear:any;order:any;event:any;assignmentId:string;index:number;tag='';message='';
+ eventAt:number;eventResult?:{id:string;action:number;text:string;good:boolean;violation:boolean;quality:number;tag:string};parkedAt?:'first'|'final';stopLane:number;gear:any;order:any;event:any;assignmentId:string;index:number;tag='';message='';
  pilot?:PilotPlan;worldScale=.72;combo=0;bestCombo=0;safeGates=0;rideSeconds=0;eventSeconds=0;stumble=0;
  feedback?:GateFeedback;private messageFor=0;
  mode:'normal'|'urgent'|'pair'='normal'; firstStop=0; firstDelivered=false; firstQuality=0; pairBase:any;pairSecond:any; bonus=0; private handoffWaiting=false; secondPicked=false; private pickupWaiting=false;
@@ -33,9 +33,10 @@ export class RideRun {
    if(this.mode!=='normal')this.boostGain=coast/fast-1;
    this.time=this.pilot.deadline;this.eventAt=this.pilot.eventAt;this.worldScale=this.pilot.worldScale;
   }
+  if(C.eventPhase(this.event)==='parked')this.eventAt=this.mode==='pair'?this.firstStop:this.order.distance;
   if(this.mode==='pair'&&p.checkpoint){
    const c=p.checkpoint;this.distance=c.distance;this.time=c.remaining;this.quality=c.quality;this.rideSeconds=c.rideSeconds;
-   this.secondPicked=true;this.firstDelivered=true;this.firstQuality=c.quality;this.eventStarted=this.eventDone=true;this.good=c.good;this.violations=c.violations;
+   this.secondPicked=true;this.firstDelivered=true;this.firstQuality=c.quality;this.eventStarted=this.eventDone=true;this.good=c.good;this.violations=c.violations;this.eventResult=C.eventOutcomeById(this.event,c.eventResultId,d)||undefined;this.tag=this.eventResult?.tag||'';
    this.lane=1;this.x=0;this.obstacles.forEach(o=>{if(o.at<=this.distance)o.hit=true});
    this.pilot?.gates.forEach(g=>{if(g.at<=this.distance)g.passed=true});
    const ids=new Set(c.experienceIds);this.pickups.forEach(p=>{if(p.at<=this.distance){p.passed=true;p.collected=ids.has(p.id)}});
@@ -95,6 +96,12 @@ export class RideRun {
   if(this.finished)return 'failed';
   if(this.pickupWaiting)return 'pickup';
   if(this.handoffWaiting)return 'handoff';
+  if(this.eventStarted&&!this.eventDone)return 'event';
+  if(this.parkedAt){
+   if(this.quality<=0){this.finished=true;return 'failed'}
+   if(this.parkedAt==='first'){this.handoffWaiting=true;return 'handoff'}
+   this.finished=true;return 'complete';
+  }
   const priorDistance=this.distance,priorX=this.x,priorSpeed=this.speed;
   dt=Math.max(0,Math.min(.1,dt));
   this.rideSeconds+=dt;this.messageFor=Math.max(0,this.messageFor-dt);
@@ -135,30 +142,40 @@ export class RideRun {
    if(Math.abs(x-(pickup.lane-1)*2.25)<=.9){pickup.collected=true;this.pickedThisFrame.push(pickup)}
   }
   if(this.mode==='pair'&&!this.secondPicked&&this.distance>=60){this.held=false;this.speed=15;this.pickupWaiting=true;return 'pickup'}
-  if(!this.eventStarted&&this.distance>=this.eventAt){this.eventStarted=true;this.held=false;return 'event'}
+  if(C.eventPhase(this.event)==='route'&&!this.eventStarted&&this.distance>=this.eventAt){this.eventStarted=true;this.held=false;return 'event'}
   if(this.mode==='pair'&&!this.firstDelivered&&this.distance>=this.firstStop){
    if(this.lane!==1||Math.abs(this.x)>.9||this.held||this.speed>17.5){this.quality=Math.max(1,this.quality-8);this.combo=0}
    else{this.quality=Math.min(100,this.quality+2);this.safe('slow')}
-   this.held=false;this.speed=15;this.handoffWaiting=true;return 'handoff';
+   this.held=false;this.speed=0;this.parkedAt='first';
+   if(C.eventPhase(this.event)==='parked'&&!this.eventStarted){this.eventStarted=true;return 'event'}
+   this.handoffWaiting=true;return 'handoff';
   }
   if(this.distance>=this.parkingAt)this.message=this.lane===this.stopLane?'松手减速，规范停靠':(this.lane<this.stopLane?'靠右':'靠左')+' · 绿区停车';
   if(this.distance>=this.order.distance){
-   this.finished=true;
    const parked=this.lane===this.stopLane&&!this.held&&(!this.pilot||(Math.abs(this.x-(this.stopLane-1)*2.25)<=.9&&this.speed<=17.5));
    if(parked){this.quality=Math.min(100,this.quality+2);this.safe('slow')}
    else{this.quality=Math.max(1,this.quality-8);if(this.pilot)this.combo=0}
-   return 'complete';
+   this.held=false;this.speed=0;this.parkedAt='final';
+   if(C.eventPhase(this.event)==='parked'&&!this.eventStarted){this.eventStarted=true;return 'event'}
+   this.finished=true;return 'complete';
   }
   return 'running';
  }
- resolve(ok:boolean){if(!this.eventStarted||this.eventDone)return false;this.eventDone=true;this.good=ok;
-  if(ok){this.quality=Math.min(100,this.quality+3);this.tag=this.event.tag;this.safe('safe')}
-  else{this.quality=Math.max(0,this.quality-(this.event.kind==='balance'?12:6));if(this.pilot)this.combo=0;if(this.event.id==='E08'||this.event.id==='E06')this.violations++}
+ resolve(decision:boolean|number){
+  if(!this.eventStarted||this.eventDone)return false;
+  // Choice events preserve the exact option, not just correct/incorrect.
+  const action=typeof decision==='number'?decision:this.event.kind==='choice'?(decision?this.event.correct:this.event.options.findIndex((_:string,i:number)=>i!==this.event.correct)):decision?0:1;
+  const outcome=C.eventOutcome(this.event,action,C.GEAR.indexOf(this.gear),this.assignmentId+'|'+this.order.id+'|'+this.index);
+  if(!outcome)return false;
+  this.eventDone=true;this.eventResult=outcome;this.good=outcome.good;
+  this.quality=Math.max(0,Math.min(100,this.quality+outcome.quality));
+  if(outcome.good){this.tag=outcome.tag;this.safe('safe')}
+  else{if(this.pilot)this.combo=0;if(outcome.violation)this.violations++}
   return true;
  }
  confirmPickup(){if(this.mode!=='pair'||!this.pickupWaiting)return false;this.secondPicked=true;this.pickupWaiting=false;return true}
- confirmHandoff(checkpoint:any){if(this.mode!=='pair'||!this.handoffWaiting||!checkpoint)return false;this.firstDelivered=true;this.firstQuality=checkpoint.quality;this.time=checkpoint.remaining;this.handoffWaiting=false;return true}
- result(complete:boolean){return {id:this.assignmentId,assignmentId:this.assignmentId,orderId:this.order.id,eventId:this.eventDone?this.event.id:'',eventTitle:this.eventDone?this.event.title:'',quality:this.quality,complete,good:this.good,violations:this.violations,distance:this.distance,tag:this.tag,firstDelivered:this.firstDelivered,firstQuality:this.firstQuality,experienceIds:this.pickups.filter(p=>p.collected).map(p=>p.id),...(this.pilot?{pilotStage:this.pilot.stage,bestCombo:this.bestCombo,safeGates:this.safeGates,rideSeconds:this.rideSeconds,eventSeconds:this.eventSeconds}:{})}}
+ confirmHandoff(checkpoint:any){if(this.mode!=='pair'||!this.handoffWaiting||!checkpoint)return false;this.firstDelivered=true;this.firstQuality=checkpoint.quality;this.time=checkpoint.remaining;this.handoffWaiting=false;this.parkedAt=undefined;this.speed=15;return true}
+ result(complete:boolean){return {id:this.assignmentId,assignmentId:this.assignmentId,orderId:this.order.id,eventId:this.eventDone?this.event.id:'',eventTitle:this.eventDone?this.event.title:'',eventResultId:this.eventResult?.id||'',quality:this.quality,complete,good:this.good,violations:this.violations,distance:this.distance,tag:this.tag,firstDelivered:this.firstDelivered,firstQuality:this.firstQuality,experienceIds:this.pickups.filter(p=>p.collected).map(p=>p.id),...(this.pilot?{pilotStage:this.pilot.stage,bestCombo:this.bestCombo,safeGates:this.safeGates,rideSeconds:this.rideSeconds,eventSeconds:this.eventSeconds}:{})}}
 }
 export class EventMini{
  value=.48;elapsed=0;stable=0;held=false;kind:string;constructor(kind:string){this.kind=kind}

@@ -10,8 +10,8 @@ const {Ledger}=await import('../server/ledger.mjs');
 // A legal controller selects the next marked route point, releases well ahead
 // of the yellow slow markers and never accelerates in the parking approach.
 // This verifies feasibility, not real-player completion rates.
-function safeRun(order,index,xp,mode='mixed'){
- const run=new RideRun({order,event:C.events[index],index,assignmentId:'pilot-'+index},xp);
+function safeRun(order,index,xp,mode='mixed',assignmentId='pilot-'+index){
+ const run=new RideRun({order,event:C.events[index],index,assignmentId},xp);
  const plan=run.pilot;
  const points=[...plan.gates.map(g=>({at:g.at,lane:g.lane,kind:g.kind,id:g.id})),
    ...run.pickups.map(p=>({at:p.at,lane:p.lane,kind:'star',id:p.id}))].sort((a,b)=>a.at-b.at);
@@ -105,14 +105,14 @@ test('collision uses actual lateral position, paired obstacles count once, slow 
 
 test('pilot settlement persists bounded route stats and unchanged IDs/XP/income, including SQLite replays',()=>{
  const l=new Ledger(':memory:'),a=l.create(),p=C.pick(a.state);l.dispatch(a.token,{opId:'accept-p',action:'accept',assignmentId:p.assignmentId});
- const run=safeRun(p.order,0,0).run;run.assignmentId=p.assignmentId;run.eventSeconds=6.7;
+ const run=safeRun(p.order,0,0,'mixed',p.assignmentId).run;run.eventSeconds=6.7;
  const input=run.result(true),original=C.restore(JSON.stringify(l.snapshot(a.token).state)),baseline=C.settle(original,{...input,pilotStage:undefined});
  const r=l.settle(a.token,input).result;
  assert.equal(r.pilotStage,1);assert.equal(r.safeGates,7);assert.equal(r.bestCombo,9);assert.equal(r.eventSeconds,6.7);
  assert.equal(r.rideSeconds,Math.round(run.rideSeconds*10)/10);assert.equal(r.xpPickup,12);assert.equal(r.xp,baseline.xp);assert.equal(r.income,baseline.income);
  assert.ok(l.settle(a.token,input).duplicate);
  const p2=C.pick(l.snapshot(a.token).state);l.dispatch(a.token,{opId:'accept-p2',action:'accept',assignmentId:p2.assignmentId});
- const malicious=l.settle(a.token,{...input,id:p2.assignmentId,assignmentId:p2.assignmentId,orderId:p2.order.id,eventId:p2.event.id,pilotStage:2,bestCombo:999,safeGates:999,rideSeconds:999,eventSeconds:999,distance:p2.order.distance}).result;
+ const malicious=l.settle(a.token,{...input,id:p2.assignmentId,assignmentId:p2.assignmentId,orderId:p2.order.id,eventId:p2.event.id,eventResultId:undefined,pilotStage:2,bestCombo:999,safeGates:999,rideSeconds:999,eventSeconds:999,distance:p2.order.distance}).result;
  assert.equal(malicious.bestCombo,12);assert.equal(malicious.safeGates,10);assert.equal(malicious.rideSeconds,48);assert.equal(malicious.eventSeconds,600);
  l.close();
 });

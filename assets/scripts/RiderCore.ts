@@ -28,17 +28,124 @@ const events=[
  {id:'E14',title:'雨天开箱',icon:'☔',kind:'timing',hook:'雨越下越大，顾客举着超大伞来接餐。',prompt:'等伞完全撑开，在绿色区域点击交接。',good:'雨伞像个小屋，顾客送你一个超响的感谢。',bad:'先遮好餐品，再安全交接。',tag:'雨天友好型骑手',prop:'umbrella'},
  {id:'E15',title:'生日反向惊喜',icon:'🎂',kind:'choice',hook:'备注：偷偷送来蛋糕，不要叫名字。',prompt:'发现顾客就在楼下，怎么处理？',options:['大喊生日快乐','按备注私下确认交付','拿蛋糕自拍后送'],correct:1,good:'全家从窗边探出头：骑手也收获了一块祝福！',bad:'先保持惊喜，核实收餐人。',tag:'惊喜保密员',prop:'cake'}
 ];
+// Event timing and punchlines are authored independently of route difficulty.
+// Each branch is a real choice (or pass/fail of a skill action).
+const PARK_EVENTS=new Set(['E02','E07','E09','E11','E13','E14','E15']);
+const RESULT_COUNTS=[11,12,13,14];
+const SCRIPT={
+ E01:[
+ '第一棵树旁站着树牌：我一点也不左！|走到树下发现导航指的是盆栽|顾客发来地图，北朝下还带着美食广告|右拐进停车位，树是车上的空气清新剂|树荫下的大爷说三棵都是他种歪的|顾客补发照片，树已经被修成圆球|地图把儿童滑梯画成了大桥|歪树后面是楼栋背面，重新核地址|顾客用自拍杆给树拍了证件照|猜的路线进了小区宣传栏，被贴上寻路启事|另一棵树挂着“别问我，我刚搬来”|顾客家的门牌比导航图字还大|树旁的快递员也拿着同款谜题|地图最终发现是顾客梦里那条路',
+ '门牌下面贴着一张“恭喜通关”|顾客拿出三版地图，最终选了最短的门牌|物业把门牌照洗成了游客明信片|顾客承认图里那棵树是早餐油条|牌号对应上了，门口的鹦鹉喊了一声到了|下一位顾客也来抄你的门牌笔记|门牌是镜面的，顾客贴了正确方向箭头|门牌旁还挂着顾客亲手画的小路示意|顾客给正确楼栋盖了“小区金牌”章|树下站着一队同样看不懂图的居民|定位终于重合，手机居然弹出“欢迎回家”|顾客将手绘地图改名为《抽象派作品》|楼栋号藏在巨型招财猫旁，猫还点了头|物业送出一张文明寻路荣誉贴',
+ '铃声引来广场舞领队，误以为开场了|小狗追着响声，把玩具球送到车旁|小区提醒低声通行，顾客正睡午觉|保安指了指禁鸣牌，请先安静核对地址|两位居民以为冰淇淋车来了|树上鸟叫一声，似乎在回铃|物业广播提醒文明骑行，先收起车铃|顾客以为门铃坏了，换成静音消息|附近自行车一起寻找谁的铃响了|大爷以为自行车修理铺开门|铃铛响得像下课，小朋友都看向校门|小猫把铃声当开饭铃，跑去食盆旁|顾客误以为快递柜在叫号|树没给答案，门牌终于给答案了'
+ ],
+ E02:[
+ '电梯门一开，整梯都拿着外卖|电梯播报欢迎来到一楼景点|邻居让出位置，电梯变成餐品专列|电梯先播放了一段升降版生日歌|显示屏写着今日不接加班订单|同乘的大爷按亮了“满载幸福”提示|电梯安全到层，门外顾客抱着欢迎牌|电梯镜子照出了五杯奶茶排队合影|楼上阿姨给骑手留了干净休息凳|电梯刚到就收到顾客远程开门消息|电梯里一位小朋友担任临时楼层播报员|楼层数字跳到目的地，传出夸张胜利音|电梯门打开，顾客正展示手画直达票|物业给电梯贴上了“今日最快是守规矩的人”',
+ '关门提示响了，电梯说下次再来|下一趟电梯播放“请珍惜相遇”|这趟满员的乘客隔着门挥了挥手|电梯门关闭，里面的盆栽仿佛也在告别|顾客发消息说不急，先喝口水|电梯刚升走，楼梯口的楼层牌提醒别急|下一梯到时恰好有人主动让出位置|电梯等候屏弹出一张静心提醒|物业提示请勿扒门，下一趟马上到|刚错过的电梯居然装满了办公椅|显示屏说“期待我们下一次重逢”|等候时顾客下楼，省掉了电梯旅程|下一梯里只有一个巨大的气球|保安笑称本梯今日客满，先候下一班'
+ ],
+ E03:[
+ '顾客举着水平仪验收，汤面稳如镜|一碗汤拍出来像湖面风景|顾客当场给汤封了“静止之王”奖|盖子掀开时葱花排成整齐一圈|顾客拿量杯表示服气，纸巾都用不上|汤碗里的豆腐平安地保持原阵型|顾客把你的配送照片放进家族群夸奖|一旁的小孩给汤做了不洒测试记录|顾客认真为这碗汤举行抵达仪式|店家提议把平稳曲线贴到后厨|碗盖下香气冒出，顾客宣布今晚庆功|青菜浮成一枚爱心，顾客说运气来了|顾客拿着纸杯接漏水，结果纸杯空空|汤和原始照片一模一样，顾客拿出对比照',
+ '汤晃成小波浪，顾客先检查密封|碗盖沾了几滴汤，补上餐品说明|顾客问是否刚演出过交响曲，重新整理餐品|葱花从左浮到右，顾客给汤命名海浪汤|顾客先提醒别加速，汤也需要假期|碗内食材重新排队，安全检查后交付|店家建议加一层固定托，避免下一单晃动|豆腐变成了拼图，顾客笑着提醒平稳骑行|汤面慢慢归位，顾客说先别急着掀盖|餐盒里像开过小型运动会，先整理再送|顾客举起空杯说这次没拿稳，先处理餐品|盖子上的汤滴组成一个问号，先说明情况|汤匙躺倒了，顾客笑着让汤“休息一下”|顾客点评小风浪不宜出航，提醒稳稳送'
+ ],
+ E04:[
+ 'AI要求包子横着站立，店员传来一串问号|早餐战略书写到第十二页，包子快凉了|AI备注要求去糖又全糖，系统提示重新确认|顾客收到附加七版早餐方案，决定删掉六版|AI要求筷子同时放左又放右，厨师选择等待|备注说给油条写周报，店员停止操作|AI想算卡路里，结果把小笼包算成星球|AI把不加冰翻译成把冰单独送，顾客撤回|备注把餐盒颜色写成了品牌战略报告|AI要求配送到星期八，订单被拦回确认|AI发来一张空白需求表，称极简设计|备注让早餐先参加会议，顾客要求重来|AI为芝麻粒编号，后厨等真实要求|AI建议包子开机重启，包子坚持当食物',
+ '顾客确认只要一个包子，AI发来结案报告|核实以后，18条备注只剩“别忘了筷子”|顾客撤掉AI生成的早餐发布会|真正的需求是不要香菜，AI生成了地图|AI认输并把一句“谢谢”扩写成三页颂词|顾客改用语音说要热的，备注终于简洁|AI为你的核实动作授予高效沟通徽章|店员把“战略包子”改回普通肉包|顾客确认袋子够用，不需要AI建议的保险箱|AI重写需求成两字：吃饭|顾客笑称AI的第一份周报被包子审核了|核实后顾客发了一张“人类客服”奖状|AI替顾客总结：一口包子胜过三页计划|店员打印真实备注，只有温暖两个字',
+ 'AI申请自动驾驶权限，被系统拒绝|AI说没手握车把，顾客只好重新确认|机器人生成骑行教程，骑手只接受真实订单|AI发来虚拟工牌，明确不能代替骑手|机器人贴了满电标志，实际连车轮都没有|AI问路口是否支持复制粘贴，先停下确认|AI给自己开了十单，系统撤销了虚拟任务|机器人写辞职信，说包子不走数据线|AI尝试把外卖压缩成附件，店员说不行|顾客关闭助手，亲自用一句话确认|AI表示道路不存在撤销键，请人工确认|机器人设计一辆会飞的车，只留在屏幕里|AI自称赛博骑手，系统请它先当客服|AI提交一张零公里报告，仍需要真人核实'
+ ],
+ E05:[
+ '保安核对通行码后盖了一个巨大笑脸章|栏杆抬起像敬礼，保安提醒慢慢走|门禁显示欢迎，顾客打字谢谢|通行码扫完，保安说你比他还熟练|栏杆上贴着安全通过奖贴纸|物业小喇叭播报文明配送已确认|保安给你指了专用停车区，地图瞬间简单|门禁识别成功，旁边的猫也扬起尾巴|保安记录正规通行，顺手给你一杯温水|栏杆放行时保安把扭曲导航画改正|顾客说今天是门禁第一次没闹脾气|等候区的牌写着“遵守流程通关”|扫码成功后物业广播赞许了一秒钟|保安说通行码和早餐是今天的最佳搭档',
+ '扫码差了一格，保安请重新登记|门禁发出一声委屈提示，等待人工协助|通行码屏幕太亮，物业帮你调整位置|门禁切到了下一位访客，按顺序重试|保安亮出登记板，上面画了一只笑脸|栏杆没完全升起，安全提示请停稳|物业系统说网络打哈欠了，稍等片刻|顾客重新发码，备注从十二行变一行|通行码失效，保安协助确认有效凭证|门禁响起“滴”，保安说这次滴得不对|设备等待重启，先在安全区靠边|识别框错过了二维码，物业教你正确操作|保安翻出今天的手写登记册，字像书法|顾客下楼核验身份，等待规范放行'
+ ],
+ E06:[
+ '鹅过马路后回头点了个礼貌赞|鹅带着三只小鹅排成一字过街|鹅把路边叶子叼到一旁，像在指挥交通|鹅走完斑马线，旁边大爷鼓掌|鹅摇头晃脑，好像颁发文明骑行奖|鹅一脚踩进水坑，甩甩翅膀离开|鹅站到路对面，摆出了巡视员姿势|鹅群让最后一只小鹅先过，队伍格外整齐|鹅走远后，一只猫也开始安静横穿|鹅像认出了你，抖两下翅膀告别|鹅把草茎当指挥棒，迈着方步走完|一位爷爷说这是全村最遵守秩序的鹅|鹅过街完毕，远处鹅群响起合唱|鹅回到草丛，草地成了临时贵宾席',
+ '鹅被铃声惊到，安全系统提示停下|鹅把喇叭当挑战信号，工作人员请你等待|鹅突然招呼同伴，路口不得不暂停|鹅伸长脖子鸣叫，像在投诉噪声|鹅停在原地不走，安静后才恢复通行|附近居民举起文明通行提示牌|饲养员出面安抚鹅群，骑手停稳|鹅群误以为集合，现场更忙了|铃声惊醒草丛小鹅，先等待它们离开|鹅朝远处叫了一声，路口安静下来才走|鹅用翅膀挡住眼睛，先停止鸣笛|鹅站成一排，像在开听证会|鹅转身进草丛，保安提醒必须礼让|邻居拿出手机展示禁鸣提示，先改正',
+ '危险缝隙被系统拦停，大鹅慢慢过去|路侧栏杆提醒禁止抢道，先等安全区|鹅群忽然排长队，系统要求规范停靠|草丛小鹅正要跟上，禁止钻缝|路口出现让行动画，先等队伍过完|鹅摇椅般来回走，只能耐心等|安全员伸手示意停，危险动作被取消|另一侧也是行人通道，禁止切过去|鹅停下来理羽毛，系统提醒保持距离|队尾的小鹅掉队了，礼让后再通行|鹅群组成扇形，所有绕行企图被拦下|鹅跨过水坑后才让出路面|路口摄像提醒文明骑行，禁止抢行|等待片刻鹅群离开，正确路线重新开放'
+ ],
+ E07:[
+ '大声敲门惊动会议投影，先发静音消息|会议暂停了一秒，全员以为主持人拍桌|门外传来回声，保安提醒办公区安静|顾客误以为火警演习，赶紧核实身份|会议室把敲门当倒计时，先改轻声联系|同事递出静音牌，等对方回复再交付|刚好麦克风开着，敲门声成了会议背景音|会议室还在讨论噪声管理，真巧|顾客在门上贴“消息即可”，请按备注确认|同事以为排练鼓点，顾客示意停止|投影仪突然显示下一页，误会后重新交接|顾客发来“我在开会”，请静静等候|办公区提示门铃暂停，勿再敲门|三只办公室玩偶都像被敲门吵醒',
+ '顾客发来静音表情包，会议继续|手机无声一震，顾客宣布准时午饭到|全员悄悄举起大拇指，没有打断会议|顾客给你的静音服务颁了无声金牌|门口收餐架摆着欢迎纸条|顾客把“外卖到了”写在便签递给同事|会议纪要上追加文明交付典范|顾客回了一个超长的感谢动图|会议室全员靠表情包鼓掌|顾客说今天唯一按时的是饭|对讲屏无声亮灯确认，交付成功|同事称你是隐身配送大师|顾客把收餐区布置成微型迎宾台|会议结束顾客给你发来一份幽默感谢信',
+ '办公门禁提示未经允许不能入内，先联系|会议室有保密标识，请停在公共交接区|刚到门口行政伸手示意勿入，先核实|顾客回复请放门外，重新遵循备注|系统阻止擅自入内，会议继续进行|玻璃门旁贴着访客登记，按流程交接|会议屏正在播放内部资料，请保持距离|访客牌没有权限，请在收餐台等待|门口有专用外卖架，不需进入办公区|前台把你引到正确交付地点|会议室全员戴耳机，进入请求未获授权|保安提醒隐私保护，再进行规范交接|门牌指明仅员工可进，先发消息|行政带收餐人到公共区完成交付'
+ ],
+ E08:[
+ '绿灯亮时顾客发来安全到家优先|十字路口的卡通灯给你一个绿色微笑|旁边爷爷伸出大拇指，红灯时间变成休息|红灯倒数结束，餐品仍稳稳坐在箱里|一队斑马线行人通行完毕后礼貌挥手|交警安全提示牌写着准时不等于抢行|红灯变绿的瞬间，车篮里的玩偶弹了一下|顾客补发消息：饭不会生腿跑|安全系统记录零违规，绿灯如期开启|邻车礼貌等待，大家整齐出发|绿灯亮起，语音播报文明骑行加分|红灯期间你正好核对了下一个路口|顾客说宁可等汤不洒，不要急着送|路边电子屏播放今天第一个安全通行笑脸',
+ '抢行企图被系统拦下，必须等绿灯|警示灯弹出文明骑行提示，计入一次错误|斑马线上有行人，车辆保持停止|红灯还有几秒，安全系统拒绝移动|旁边交警伸手示意等待，禁止越线|红灯前弹出安全教育卡，不接受抢行|安全系统说道路不是游戏传送门|红灯倒计时不能跳过，必须耐心等待|顾客主动劝别闯灯，系统已阻止|路边屏提示珍爱生命，先停在停车线|系统取消加速动作，重新等待通行|绿灯即将亮起，抢行请求仍不允许|系统锁住危险方向，骑手停在合法位置|行人走完之后还须等绿灯才可出发',
+ '系统禁止逆行，回到正确车道等待|对向车道安全标识闪现，逆行被取消|导航箭头变红：不可以倒着走|路口交警指引正确前进方向，先停稳|安全护栏提醒不得绕行，等待绿灯|对向车辆正常行驶，系统阻止变道|危险操作被拦停，重新遵守红灯|系统画出正规路线，禁止穿越隔离线|顾客说反方向不是捷径，先等绿灯|道路箭头不接受反转，取消逆向请求|系统提醒对向行车风险，保持停车|安全教育卡显示正确路线，不允许抄近道|前方绿灯尚未开放，车辆不得进入路口|逆行路线从引导图删除，按正确车道通行'
+ ],
+ E09:[
+ '猫经理起身，尾巴扫过验收垫|橘猫让路后钻回纸盒，仿佛完成交接|猫绕着餐袋走了一圈但不碰它|猫从垫子移开，顾客请你放心交付|猫走到窗边，给了一个慢眨眼|猫趴到自己的专用垫，收餐区空了|橘猫让路后蹲坐，像盖了一枚无声章|顾客亮出猫经理的工牌，原来只是宠物|猫挪了窝，顺便露出门口收餐提示牌|猫走去抓板磨爪，交付安全完成|猫尾巴高举，像一面验收通过小旗|猫先去喝水，再由顾客顺利收餐|猫钻进隧道玩具，门口终于畅通|猫坐在一旁目送骑手离开，顾客发来感谢',
+ '猫打了个哈欠但没起身，先等等|猫翻了个身，收餐区还是被占用|猫尾巴甩了一下，别碰它，联系顾客|猫慢悠悠伸懒腰，交付动作暂停|猫盯着玩具球，还没给出通行空间|猫把垫子当王座，需顾客温柔引导|猫正午睡，保持距离等它自然离开|顾客请先等等，猫正在观察陌生人|猫伸出爪子但没离开，请勿靠近|猫换了姿势，安全空间仍未出现|猫把头埋进前爪，索性先联系主人|猫向门内喵一声，顾客来协助收餐|猫慵懒地看了眼餐袋，保持封装等候|猫还在垫子上巡视，重新等待绿灯'
+ ],
+ E10:[
+ '顾客用水平仪宣布奶茶稳定优秀|满杯波纹停了，珍珠排成一圈|顾客对着奶茶发出重力研究报告|吸管袋还是干的，顾客把它当奖状|奶茶没有沾盖，店员远程点赞|珍珠们仿佛召开了整齐的小会议|顾客拍杯壁水线，称今天地球自转很稳|奶茶从箱中拿出时，冰块快乐响了一声|顾客开箱拍了一张水平线特写|店员为这份配送绘了零损耗曲线|杯面稳到倒映窗户，顾客说像小池塘|顾客拿起纸巾，发现根本不用擦|奶茶成功通过“晃动审计”，顾客举杯庆祝|珍珠静静落在杯底，顾客点赞平稳配送',
+ '奶茶泡沫晃到杯盖，先检查密封|顾客笑称珍珠坐了次过山车，先稳住餐品|杯中波纹太活跃，补充防震托|奶茶表面画了半圈，顾客先确认是否漏出|顾客提醒别追赶倒计时，先保护餐品|奶茶杯壁挂了沫，须擦干外包装|冰块撞了几下杯壁，停车检查后再送|珍珠从一侧跑到另一侧，先校正固定|顾客举起水平仪发出“需要整改”提醒|餐袋里轻轻响动，重新固定奶茶|顾客说小小地震过后需要安全检查|杯盖附近晃出痕迹，先联系说明|奶茶像练过摇摆舞，顾客提醒稳住|杯子并未倒下，先停稳重新整理'
+ ],
+ E11:[
+ '顾客说一份饭没法分给三个岗位|行政署名想吃菜，老板署名想吃肉，终于核对|同一个人换三副眼镜，系统提示不要分餐|财务给另外两个自己开了零元单，先核实|顾客本人制止分餐，订单实际只有一份|三块工牌排在桌上，但饭盒只有一个|顾客抱着一个餐盒说别给我拆成三场午餐|行政和财务备注相撞，重新确认收餐|同一个人发来三条消息，全部撤回两条|老板任命自己为午餐管理员，先确认|顾客画了张部门关系图，中心只有一个头像|同一人说我只一张嘴，别让包装受伤|财务算错份数，自己纠正后一单交付|三个岗位联合发表声明：原封交到本人',
+ '顾客切换三副眼镜宣布一致通过五星|三张工牌挂在一个收餐架，确认本人后签收|老板给自己发餐补，感谢你没重复交付|行政手拿公司印章，财务举着计算器，都是同一人|一个人发来三个谢谢，订单仍只一份|顾客用三个表情包代表三个岗位致谢|一份饭顺利送到，老板说今天全员到齐|收餐人自己写了三部门联合感谢信|顾客用自己的手递出一张统一签收条|行政和财务当场同意午餐休会|顾客宣布三个岗位共同吃同一份热饭|公司组织架构图改为一位午餐负责人|顾客给你的核实流程盖上自制荣誉章|老板自己鼓掌，代表全公司感谢配送',
+ '顾客签一次就够了，系统拒绝重复记录|三支笔摆在桌上，收餐人说只需要一支|财务本人说三签会把账做重，先停止|订单提示签收人只有一位，不可重复交付|顾客画了三个签名后发现是同一名字，删掉两份|老板宣布会议取消，收餐改为一次确认|行政拿出印章，系统提醒不能代替真实确认|顾客的工牌太多，先核实一次本人身份|财务说签三次并不会生长出三顿饭|系统挡住第二张签收单，真实一单已确认|顾客笑称签名复制粘贴无效|三次签字被改成一个收餐确认|本人拿出一份订单详情，流程终于清楚|公司内部文书太多，先回归简单交接'
+ ],
+ E12:[
+ '餐品轻轻过减速带，咖啡店给了平稳点赞|车篮里的玩偶没有跳舞，餐盒保持完好|连续三次减速都成功，安全指示排亮|汤面从起点到终点没有打出浪花|门口小朋友数着一二三，说你节奏真好|减速带像钢琴键，骑手用平稳演奏|车筐挂件只是轻晃，餐品继续安全配送|路过的店员举牌文明慢行，配合默契|盒子里的食物全员通过了稳定性考试|早餐纸袋未留下皱痕，顾客笑着点头|路边电子屏亮起慢行成功的笑脸|安全通行的三次节拍被记录成一张奖状|纸杯盖一点没震动，店员远程点赞|车尾挂饰摆出轻微摇摆，餐品稳如钟',
+ '减速带提醒太晚，餐品晃了，重新检查|碗里的汤打出两拍节奏，停车检视|车篮里的挂件晃个不停，先慢下来|路牌提示慢行，餐袋需要重新固定|盒子像听了鼓点，下一次得低速过|汤面跳出小波纹，先控制车速|三次减速里漏了一次，安全反馈已记录|纸袋角落受了挤压，停车检查包装|减速带不喜欢摇滚节奏，先降速|车篮响了一声，提示安全复位|餐盒被轻碰了一下，及时停稳|后轮越带时太急，先检查固定带|顾客收到了餐品晃动提醒，请说明情况|车道前方又一条减速带，重新规范慢行'
+ ],
+ E13:[
+ '101白门贴了“我不是甲”，重新核对|白门旁的猫窝写着门牌主人是猫|白门主人发来温柔指路，蓝门在旁边|白门把门牌画成云朵，也不是目标甲|门口地垫写着请核对蓝色门框|白门下挂着邻居自制门牌谜题|系统发现门牌不符，未放下餐品|白门牌数字相同但缺后缀，顾客补发线索|白门口摆着一盆白花，不是订单线索|白门住户听见消息后指了旁边蓝门|门牌照片对比后发现少了一个字符|白门前有欢迎垫，仍不能随便交付|物业地图显示101另有其门，重核|白门上贴着“此门只收白纸”，再联系',
+ '101A黑门字母A很醒目，但线索写的是甲|黑门口放了一个字母A摆件，确认非目标|系统提示英文后缀和中文后缀不同|黑门内传来顾客以外的声音，先不交付|黑门边有一幅蓝色画，门框仍是黑的|顾客发来蓝门框近照，核对失败|门牌写着A，快递员也在旁边解谜|黑门主人重新标明此门不是101甲|物业贴出门牌区别图，正确地址待核|黑门挂着字母灯，目标并非这户|顾客说黑色是邻居家，别送错哦|黑门地垫上写A计划，还是不符合|订单校验弹出后缀错误，请再确认|黑门边摆了蓝伞，门框颜色才是线索',
+ '蓝门框与甲字同时吻合，顾客举起通关牌|顾客在门内发来门牌侦探荣誉贴|正确的蓝门边挂着小小放大镜摆件|门牌甲下方写着终于找对啦|顾客说自己家门牌是这栋楼的终极谜题|三个门牌的谜底终于被你破解|蓝门旁的灯亮起，像密室通关|顾客发来一张门牌对比图，给你打满分|物业称你是今日门牌核对小能手|蓝门打开后顾客笑称以后也要按线索送|甲字门牌特意加了标注，顾客感谢认真确认|门边留言板更新了正确送餐路线|顾客把你核对结果写进小区寻路指南|正确交付后顾客给门牌谜题画了一个大勾'
+ ],
+ E14:[
+ '雨伞撑开像小屋，餐品安全转移|超大伞把门口变成临时收餐棚|顾客举伞靠近安全区，雨滴都落在外侧|伞面像盛开的蘑菇，餐袋保持干燥|顾客先给餐盒遮雨，再郑重道谢|雨伞上画着太阳，交接时像突然放晴|顾客拿出第二把伞给收餐架遮雨|伞下挂着防水收餐提示，交付完好|交接时顾客为雨伞取名临时厨房|雨点敲伞像音乐，餐品安静进入室内|顾客接餐后帮你指明安全的避雨区|雨伞的彩色条纹成了交付背景照|顾客笑说今天收餐仪式有专属帐篷|餐盒干干净净，顾客把雨天配送评为满分',
+ '伞还没完全打开，先收好餐品|伞面半张像小船，请等顾客撑稳|雨滴落在外包装，先检查并擦干|顾客调整伞骨，请保持安全距离|伞被风吹偏，暂停交接后等待|收餐区还有雨点，先移到避雨位置|伞扣卡住了，顾客整理好再来|顾客打伞手忙脚乱，先确认安全|伞面翻起半边，需等它复位|风把伞吹得像花瓣，先保护好餐袋|顾客退一步整理雨具，等待绿色提示|伞下空间不足，换到安全遮雨处交付|雨声盖住提示，重新核对收餐动作|顾客先把自己的雨具收稳，再确认交接'
+ ],
+ E15:[
+ '音量提示弹出，惊喜差点变成广播|顾客立即比了个安静手势，先私聊确认|楼上有人探头看，系统提示保持备注|旁边路人以为今天是所有人的生日|顾客发来保密表情包，重新私下交付|窗户开了一条缝，顾客请勿大声|生日气球晃了一下，惊喜险些提前揭晓|蛋糕盒还在保密包装里，先联系本人|附近孩子开始唱歌，顾客请改成静音|系统停止公开提示，生日惊喜正在保护|顾客悄悄举起“别说”牌，先核实身份|楼道回声太大，重新低声交接|顾客用消息提醒是秘密任务，不要喊名|惊喜预告差点抢先播出，安全系统暂停',
+ '顾客收到暗号后悄悄来接蛋糕|全家藏在窗后，顾客给你一个小小感谢手势|蛋糕完好抵达，惊喜保密任务完成|顾客用静音气球表情回复了满屏感谢|门内挂着生日彩旗，你无声交付后离开|顾客说今天的秘密行动顺利完成|蛋糕盒像宝箱一样被安全接走|收餐人小声确认，转身去准备生日仪式|顾客把你列入生日惊喜幕后功臣|顾客给了一个写着秘密已送达的虚拟章|预备好的生日灯亮起，交付过程无人惊扰|顾客偷偷把一份祝福发到消息里|蛋糕被平稳放进准备好的保温架|顾客说最棒的惊喜，就是没有剧透',
+ '系统提醒不得擅自拍摄他人或订单，先交付|蛋糕盒上的名字涉及隐私，跳过自拍请求|顾客提醒惊喜还不能公开，请保持封装|手持拍摄会晃动蛋糕，安全系统阻止|系统暂停相机动作，先核对收餐人|蛋糕尚未交接，不应作为拍照道具|顾客表示只需送达，无需拍摄|生日信息应保密，系统引导私下确认|相机画面没有授权，保持隐私不自拍|蛋糕装饰怕碰，先固定餐盒确认交付|系统提示不要泄露顾客姓名，取消拍照|顾客发来不公开的提醒，尊重备注|蛋糕照片不能擅发，先送到本人手中|骑手改为分享不含订单隐私的配送战绩'
+ ]
+};
+// One result has a stable identifier, written into the receipt and pair checkpoint.
+// Deterministic per assignment, choice and rider; no repeated lucky rerolls on reopen.
+function eventPhase(event){return PARK_EVENTS.has(event.id)?'parked':'route'}
+function eventResults(event,action,level){
+ const row=SCRIPT[event.id]?.[action];if(typeof row!=='string')return [];
+ const good=event.kind==='choice'?action===event.correct:action===0;
+ const violation=!good&&(event.id==='E06'||event.id==='E08');
+ return row.split('|').slice(0,RESULT_COUNTS[Math.max(0,Math.min(3,Math.floor(level)||0))]).map((text,i)=>({
+  id:event.id+'-'+action+'-'+(i+1),action,text,good,violation,
+  quality:good?1+i%3:-(event.kind==='balance'?10+i%3:4+i%3),
+  tag:good?event.tag:''
+ }));
+}
+function eventOutcome(event,action,level,seed){
+ const pool=eventResults(event,action,level);if(!pool.length)return null;
+ let h=2166136261;for(const c of String(seed)+'|'+event.id+'|'+action)h=Math.imul(h^c.charCodeAt(0),16777619);
+ return pool[(h>>>0)%pool.length];
+}
+function eventOutcomeById(event,id,level){
+ if(typeof id!=='string')return null;
+ for(let a=0;a<(event.kind==='choice'?event.options.length:2);a++){const outcome=eventResults(event,a,level).find(v=>v.id===id);if(outcome)return outcome}
+ return null;
+}
+function validatedOutcome(p,id,level){
+ if(!id)return null;
+ const branch=eventOutcomeById(p.event,id,level);
+ if(!branch)return null;
+ return eventOutcome(p.event,branch.action,level,p.assignmentId+'|'+p.order.id+'|'+p.index)?.id===id?branch:null;
+}
 function dayKey(ms=Date.now()){return new Date(ms+3*3600000).toISOString().slice(0,10)}
 function gearFor(xp){let g=0;for(let i=0;i<GEAR.length;i++)if(xp>=GEAR[i].xp)g=i;return g}
 const DEFAULT_PREFS={distance:'any',food:'any',reward:'any'};
 const PREFS={distance:['any','near','far'],food:['any','stable','liquid'],reward:['any','high']};
 const LIMITS=[0,1,2,3];
-function blankDispatch(cursor=0){return {cursor:cursor%orders.length,serial:0,assigned:null,settings:{...DEFAULT_PREFS},refusals:[]}}
+const FREE_REFRESH_LIMITS=[1,2,3,4],AD_REFRESH_LIMIT=3,AD_TICKET_MS=60*60*1000;
+function blankDispatch(cursor=0){return {cursor:cursor%orders.length,serial:0,assigned:null,settings:{...DEFAULT_PREFS},refusals:[],refreshes:[],adRefreshRewards:[],adRefreshTicket:null}}
 function empty(){return {version:1,player:'local-'+Math.random().toString(36).slice(2,12),xp:0,ledger:[],bestStreak:0,streak:0,nextOrder:0,recording:true,dispatch:blankDispatch()}}
 function dispatchState(s){
  if(!s.dispatch||typeof s.dispatch!=='object')s.dispatch=blankDispatch(Math.max(0,Math.floor(s.nextOrder||0)));
  const d=s.dispatch;d.cursor=Math.max(0,Math.floor(d.cursor||0))%orders.length;d.serial=Math.max(0,Math.floor(d.serial||0));
  if(!Array.isArray(d.refusals))d.refusals=[];
+ if(!Array.isArray(d.refreshes))d.refreshes=[];
+ if(!Array.isArray(d.adRefreshRewards))d.adRefreshRewards=[];
+ if(!d.adRefreshTicket||typeof d.adRefreshTicket.id!=='string')d.adRefreshTicket=null;
  d.settings={...DEFAULT_PREFS,...d.settings};
  const level=gearFor(s.xp);
  for(const [i,k] of Object.keys(PREFS).entries())if(i>=level||!PREFS[k].includes(d.settings[k]))d.settings[k]='any';
@@ -112,6 +219,74 @@ function previewOffer(s,mode='normal',now=Date.now()){
  return buildOffer(n,(s.nextOrder||0)+1,mode,d.settings);
 }
 function refusalInfo(s,now=Date.now()){const d=dispatchState(s),limit=LIMITS[gearFor(s.xp)],used=d.refusals.filter(x=>x.day===dayKey(now)).length;return {limit,used,remaining:Math.max(0,limit-used)}}
+/** Refresh is a new, separately limited system dispatch, not a refusal, an order selector,
+ * or a way to reroll the authored event sequence. The first three progression slots stay fixed. */
+function refreshInfo(s,now=Date.now()){
+ const d=dispatchState(s),a=d.assigned,day=dayKey(now),limit=FREE_REFRESH_LIMITS[gearFor(s.xp)];
+ const used=d.refreshes.filter(r=>r.day===day&&r.source==='free').length;
+ const adUsed=d.adRefreshRewards.filter(r=>r.day===day).length;
+ const credits=d.adRefreshRewards.filter(r=>!r.usedAt).length;
+ const reason=s.nextOrder<3?'完成前三单后开放刷新':a?.accepted?'已接单，不能刷新':
+  !a?'暂无订单':!orders.some(o=>o.id!==a.orderId&&matches(o,d.settings))?'暂无其他符合条件的订单':'';
+ return {limit,used,remaining:Math.max(0,limit-used),adLimit:AD_REFRESH_LIMIT,adUsed,adRemaining:Math.max(0,AD_REFRESH_LIMIT-adUsed),credits,available:!reason,reason};
+}
+function refresh(s,id,now=Date.now()){
+ const d=dispatchState(s),a=d.assigned,info=refreshInfo(s,now);
+ if(!a||id!==a.id)return {ok:false,message:'当前订单已更新'};
+ if(!info.available)return {ok:false,message:info.reason};
+ const credit=d.adRefreshRewards.find(r=>!r.usedAt);
+ const source=info.remaining>0?'free':credit?'ad':'';
+ if(!source)return {ok:false,message:'今日免费刷新已用完'};
+ const old=d.assigned,oldCursor=d.cursor;
+ d.cursor=(a.orderIndex+1)%orders.length;d.assigned=null;
+ const next=assign(s,now,a.orderId);
+ if(!next){d.cursor=oldCursor;d.assigned=old;return {ok:false,message:'暂无其他符合条件的订单，本次不扣次数'}};
+ if(source==='ad')credit.usedAt=now;
+ d.refreshes.push({id:a.id,day:dayKey(now),at:now,source,orderId:a.orderId,newAssignmentId:next.id});
+ return {ok:true,source,assignmentId:next.id,...refreshInfo(s,now)};
+}
+/** Single active permit, account-scoped by SQLite. Native SDK completion is checked by
+ * the installed client; this is replay/quota protection, NOT ad-provider SSV. */
+function beginRefreshAd(s,id,ticketId,now=Date.now()){
+ const d=dispatchState(s),a=d.assigned,info=refreshInfo(s,now);
+ if(!a||a.id!==id)return {ok:false,message:'当前订单已更新'};
+ if(!info.available)return {ok:false,message:info.reason};
+ if(info.remaining||info.credits)return {ok:false,message:'还有可用刷新次数，请先使用'};
+ if(!info.adRemaining)return {ok:false,message:'今日广告刷新已用完'};
+ if(typeof ticketId!=='string'||!ticketId)return {ok:false,message:'刷新凭证无效'};
+ if(d.adRefreshTicket&&d.adRefreshTicket.expiresAt>now&&d.adRefreshTicket.assignmentId===id)
+  return {ok:true,ticket:d.adRefreshTicket.id};
+ d.adRefreshTicket={id:ticketId,assignmentId:id,day:dayKey(now),expiresAt:now+AD_TICKET_MS};
+ return {ok:true,ticket:ticketId};
+}
+function cancelRefreshAd(s,ticketId){
+ const d=dispatchState(s);
+ if(d.adRefreshTicket?.id===ticketId)d.adRefreshTicket=null;
+ return {ok:true};
+}
+function completeRefreshAd(s,ticketId,now=Date.now()){
+ const d=dispatchState(s);
+ if(typeof ticketId!=='string'||!ticketId)return {ok:false,message:'刷新凭证无效'};
+ const old=d.adRefreshRewards.find(r=>r.id===ticketId);
+ if(old)return {ok:true,duplicate:true,refreshed:!!old.usedAt,...refreshInfo(s,now)};
+ const ticket=d.adRefreshTicket;
+ if(!ticket||ticket.id!==ticketId||ticket.expiresAt<now)return {ok:false,message:'刷新凭证失效'};
+ if(d.adRefreshRewards.filter(r=>r.day===ticket.day).length>=AD_REFRESH_LIMIT)return {ok:false,message:'今日广告刷新已用完'};
+ d.adRefreshTicket=null;
+ const reward={id:ticketId,day:ticket.day,at:now,usedAt:null};
+ d.adRefreshRewards.push(reward);
+ // Another device may accept or change the assignment, or 05:00 may pass during ad play.
+ // Retain the earned credit rather than discarding it or rerolling an active delivery.
+ if(d.assigned?.id===ticket.assignmentId&&refreshInfo(s,now).available){
+  // The reward itself funds this automatic refresh even if a new business day began.
+  const a=d.assigned,oldCursor=d.cursor;
+  d.cursor=(a.orderIndex+1)%orders.length;d.assigned=null;
+  const next=assign(s,now,a.orderId);
+  if(next){reward.usedAt=now;d.refreshes.push({id:a.id,day:dayKey(now),at:now,source:'ad',orderId:a.orderId,newAssignmentId:next.id})}
+  else {d.assigned=a;d.cursor=oldCursor}
+ }
+ return {ok:true,refreshed:!!reward.usedAt,...refreshInfo(s,now)};
+}
 function accept(s,id,now=Date.now(),mode='normal'){
  const d=dispatchState(s),a=d.assigned;
  if(!a||a.id!==id)return {ok:false,message:'当前订单已更新'};
@@ -126,11 +301,13 @@ function confirmHandoff(s,id,payload,now=Date.now()){
  if(!a||a.id!==id||!a.accepted||p.mode!=='pair')return {ok:false,message:'不是当前已接的顺路拼单'};
  if(a.checkpoint)return {ok:true,checkpoint:a.checkpoint};
  if(!payload||!Number.isFinite(payload.distance)||Math.abs(payload.distance-p.firstStop)>1||!Number.isFinite(payload.quality)||payload.quality<=0||payload.eventId!==p.event.id)return {ok:false,message:'尚未完成第一站交付'};
+ const outcome=validatedOutcome(p,payload.eventResultId,gearFor(s.xp));
+ if(payload.eventResultId&&!outcome)return {ok:false,message:'奇遇结果无效，请重新完成'};
  const plan=routePlan(p.order,p.index,gearFor(s.xp)),bound=(v,min,max)=>Math.max(min,Math.min(max,Number.isFinite(v)?v:min));
  const quality=Math.round(bound(payload.quality,1,100)),valid=new Set(plan.pickups.filter(x=>x.at<=p.firstStop).map(x=>x.id));
  const ids=Array.isArray(payload.experienceIds)?[...new Set(payload.experienceIds.filter(x=>valid.has(x)))]:[];
  const used=bound(payload.rideSeconds,plan.pilot.fast*p.firstStop/p.order.distance,plan.pilot.deadline-1);
- a.checkpoint={distance:p.firstStop,quality,violations:Math.floor(bound(payload.violations,0,5)),good:!!payload.good,experienceIds:ids,rideSeconds:used,remaining:plan.pilot.deadline-used};
+ a.checkpoint={distance:p.firstStop,quality,violations:Math.max(outcome?.violation?1:0,Math.floor(bound(payload.violations,0,5))),good:outcome?outcome.good:!!payload.good,...(outcome?{eventResultId:outcome.id,eventResultText:outcome.text}:{}),experienceIds:ids,rideSeconds:used,remaining:plan.pilot.deadline-used};
  return {ok:true,checkpoint:a.checkpoint};
 }
 function refuse(s,id,now=Date.now()){
@@ -237,6 +414,11 @@ function settle(s,input,now=Date.now()){
  if(input.orderId!==p.order.id||input.assignmentId&&input.assignmentId!==p.assignmentId||input.eventId&&input.eventId!==p.event.id)throw Error('wrong dispatched order')
  if(input.assignmentId&&!p.accepted)throw Error('order not accepted');
  if(!p.accepted)accept(s,p.assignmentId,now);
+ const stored=p.checkpoint?.eventResultId;
+ if(stored&&input.eventResultId&&stored!==input.eventResultId)throw Error('event result changed after handoff');
+ const outcomeId=stored||input.eventResultId,outcome=validatedOutcome(p,outcomeId,gearFor(s.xp));
+ if(outcomeId&&(!outcome||input.eventId!==p.event.id))throw Error('invalid event result');
+ if(outcome)input={...input,good:outcome.good,tag:outcome.tag,violations:Math.max(outcome.violation?1:0,input.violations||0)};
  const g=GEAR[gearFor(s.xp)],o=p.order
  const quality=Math.max(0,Math.min(100,Math.round(input.quality))),completed=!!input.complete&&quality>0&&(p.mode==='normal'||input.distance>=o.distance-1);
  const pair=p.mode==='pair',firstDelivered=pair&&!!p.checkpoint;
@@ -254,7 +436,7 @@ function settle(s,input,now=Date.now()){
  const xpPickup=deliveredCount?pickupXP(input,p,gearFor(s.xp)):0;
  const xp=xpBase+xpPickup;
  const r={id:input.id,assignmentId:p.assignmentId,day:dayKey(now),at:now,orderId:o.id,eventId:input.eventId||'',eventTitle:input.eventTitle||'',food:o.food,place:o.place,complete:completed,
- quality,good:!!input.good&&completed,violations,penalty:deduction,gross,income:gross-deduction,distance:Math.round(Math.max(0,Math.min(o.distance,input.distance||0))),xp,xpBase,xpPickup,tag:String(input.tag||'')};
+ quality,good:!!input.good&&completed,violations,penalty:deduction,gross,income:gross-deduction,distance:Math.round(Math.max(0,Math.min(o.distance,input.distance||0))),xp,xpBase,xpPickup,tag:String(input.tag||''),...(outcome?{eventResultId:outcome.id,eventResultText:outcome.text,eventChoice:outcome.action,eventPhase:eventPhase(p.event)}:{})};
  // Optional new receipt fields are display/QA metadata, never additional XP or income.
  if(p.mode!=='normal'){
   r.mode=p.mode;r.deliveredCount=deliveredCount;r.modeBonus=qualifies?p.bonus:0;r.offeredBonus=p.bonus;
@@ -274,5 +456,5 @@ function settle(s,input,now=Date.now()){
  s.streak=completed&&quality===100&&violations===0?s.streak+1:0;s.bestStreak=Math.max(s.bestStreak,s.streak)
  return r
 }
-const RiderCore={GEAR,orders,events,dayKey,gearFor,empty,restore,stats,pick,settle,dispatchState,refusalInfo,setPreferences,preferenceCount,accept,refuse,DEFAULT_PREFS,routePlan,modeUnlocked,modeOffer,previewOffer,confirmHandoff}
+const RiderCore={GEAR,orders,events,dayKey,gearFor,empty,restore,stats,pick,settle,dispatchState,refusalInfo,setPreferences,preferenceCount,accept,refuse,DEFAULT_PREFS,routePlan,modeUnlocked,modeOffer,previewOffer,confirmHandoff,refreshInfo,refresh,beginRefreshAd,cancelRefreshAd,completeRefreshAd,eventPhase,eventResults,eventOutcome,eventOutcomeById}
 export default RiderCore;

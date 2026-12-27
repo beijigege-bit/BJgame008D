@@ -2,7 +2,7 @@ import {AudioClip,AudioSource,Node,resources} from 'cc';
 import {createPlatform,RiderPlatform} from './RiderPlatform';
 import type {RideRun} from './RideRun';
 
-const MUTE_KEY='rider-sfx-muted';
+const MUTE_KEY='rider-sfx-muted',MUSIC_KEY='rider-music-muted';
 const volumes={
     tap:.28, xp:.40, bell:.45, turn:.55, boost:.45, bump:.62, water:.72,
     event:.45, clear:.36, miss:.45, delivery:.38, upgrade:.46,
@@ -15,6 +15,9 @@ type Cue=Exclude<Clip,'rolling'|'wind'>;
 export class RiderAudio {
     private sources=new Map<Clip,AudioSource>();
     private muted=false;
+    private musicMuted=false;
+    private musicSource?:AudioSource;
+    private musicRequested=false;
     private hidden=false;
     private disposed=false;
     private riding=false;
@@ -29,8 +32,15 @@ export class RiderAudio {
     constructor(parent:Node,platform:RiderPlatform=createPlatform()) {
         this.platform=platform;
         this.muted=platform.get(MUTE_KEY)==='1';
+        this.musicMuted=platform.get(MUSIC_KEY)==='1';
         const bank=new Node('RiderSounds');
         parent.addChild(bank);
+        resources.load('sfx/music',AudioClip,(err,clip)=>{
+            if(this.disposed||!bank.isValid||err||!clip)return;
+            const n=new Node('Music');bank.addChild(n);const source=n.addComponent(AudioSource);
+            source.playOnAwake=false;source.loop=true;source.clip=clip;source.volume=.18;this.musicSource=source;
+            this.syncMusic();
+        });
         for(const key of Object.keys(volumes) as Clip[]){
             resources.load('sfx/'+key,AudioClip,(err,clip)=>{
                 if(this.disposed || !bank.isValid) return;
@@ -56,6 +66,15 @@ export class RiderAudio {
     }
 
     get enabled(){return !this.muted}
+    get musicEnabled(){return !this.musicMuted}
+    /** First user gesture starts music, allowing browsers' autoplay limits. */
+    ensureMusic(){this.musicRequested=true;this.syncMusic()}
+    toggleMusic(){this.musicMuted=!this.musicMuted;this.platform.set(MUSIC_KEY,this.musicMuted?'1':'0');this.ensureMusic()}
+    private syncMusic(){
+        const source=this.musicSource;if(!source)return;
+        if(this.musicMuted||this.hidden||this.disposed||!this.musicRequested)source.stop();
+        else if(!source.playing)source.play();
+    }
     private get audible(){return !this.muted && !this.hidden && !this.disposed}
 
     play(key:Cue){
@@ -69,9 +88,9 @@ export class RiderAudio {
         if(!this.muted) this.play('tap');
     }
 
-    hide(){this.hidden=true;this.sync()}
-    show(){this.hidden=false;this.sync()}
-    dispose(){this.disposed=true;this.sync();this.sources.clear()}
+    hide(){this.hidden=true;this.sync();this.syncMusic()}
+    show(){this.hidden=false;this.sync();this.syncMusic()}
+    dispose(){this.disposed=true;this.sync();this.syncMusic();this.musicSource=undefined;this.sources.clear()}
 
     private sync(){
         for(const source of this.sources.values()){

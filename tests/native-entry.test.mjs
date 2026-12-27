@@ -599,7 +599,7 @@ test('default 3D lobby is distinct from the order page; back and resume do not a
  await r.acceptOrder();assert.equal(r.page,'lobby');assert.equal(r.service.pick().accepted,false);
  fire(all(r.content).find(n=>n.name==='OpenDispatch'));assert.equal(r.page,'dispatch');assert.ok(button(r.content,'接单出发'));assert.equal(r.service.pick().assignmentId,original.assignmentId);assert.equal(r.service.pick().accepted,false);assert.equal(r.run,undefined);
  fire(all(r.content).find(n=>n.name==='DispatchSettings'));assert.equal(r.page,'settings');action(r.modal,'完成设置');assert.equal(r.page,'dispatch');
- fire(all(r.content).find(n=>n.name==='DispatchGear'));assert.equal(r.page,'gear');action(r.modal,'×');assert.equal(r.page,'dispatch');
+ fire(all(r.content).find(n=>n.name==='DispatchGear'));assert.equal(r.page,'game-settings');action(r.modal,'×');assert.equal(r.page,'dispatch');
  action(r.content,'‹');assert.equal(r.page,'lobby');assert.equal(r.service.pick().assignmentId,original.assignmentId);
  fire(all(r.content).find(n=>n.name==='OpenDispatch'));action(r.content,'接单出发');await flush();assert.equal(r.page,'run');assert.equal(r.service.pick().accepted,true);
  r.pause(true);action(r.modal,'返回大厅');assert.equal(r.page,'lobby');assert.ok(labelText(r.content).includes('继续本单'));assert.equal(r.service.pick().assignmentId,original.assignmentId);
@@ -629,4 +629,152 @@ test('three dispatch tabs select real mode, urgent settlement and paired pickup/
  fire(all(r.content).find(n=>n.name==='OpenDispatch'));assert.equal(r.dispatchTab,2);action(r.content,'继续第二单');await flush();assert.equal(r.run.distance,saved.distance);assert.ok(r.run.firstDelivered);
  r.run.distance=r.run.order.distance-.05;r.run.quality=100;r.run.held=false;r.run.speed=15;r.run.lane=r.run.stopLane;r.run.x=(r.run.stopLane-1)*2.25;r.update(.05);await flush();assert.equal(r.page,'settle');assert.equal(r.lastResult.deliveredCount,2);assert.equal(C.stats(r.s).orders,3);assert.equal(r.s.ledger.length,2);
  r.onDestroy();
+});
+
+test('dispatch footer refreshes only eligible unaccepted system orders and exposes native ad after free quota',async()=>{
+ const {select}=await import('cc/env'),{RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{RiderService}=await import('../assets/scripts/RiderService.ts'),{RiderPlatform}=await import('../assets/scripts/RiderPlatform.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const data=new Map(),storage={getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v)},callbacks={};
+ let calls=0;
+ const sdk={createRewardedVideoAd(){calls++;return {show:()=>Promise.resolve(),onClose(f){callbacks.close=f},onError(f){callbacks.error=f},offClose(){},offError(){},destroy(){}}}};
+ select(true,false,false);
+ const r=new RiderEntry();r.onLoad();await flush();
+ try{
+  r.platform=new RiderPlatform('wechat',sdk,storage,{rewardedAdUnitId:'configured-test-ad'});
+  r.service=new RiderService(r.platform);
+  r.service.state=C.empty();r.lobby();r.dispatch();
+  assert.ok(button(r.content,'前三单后开放'));assert.ok(!button(r.content,'前三单后开放').listeners.up);
+  r.service.state.nextOrder=r.service.state.dispatch.cursor=3;r.service.state.dispatch.assigned=null;r.dispatch();
+  const first=r.service.pick();assert.ok(button(r.content,'免费刷新 1/1'));
+  action(r.content,'免费刷新 1/1');await flush();
+  const second=r.service.pick();assert.notEqual(second.assignmentId,first.assignmentId);
+  assert.ok(button(r.content,'看广告刷新 3'));assert.equal(calls,0,'native ad never auto-launches');
+  action(r.content,'看广告刷新 3');await flush();assert.equal(calls,1);
+  callbacks.close({isEnded:false});await flush();assert.equal(r.service.pick().assignmentId,second.assignmentId);assert.ok(button(r.content,'看广告刷新 3'));
+  action(r.content,'看广告刷新 3');await flush();callbacks.close({isEnded:true});await flush();
+  const third=r.service.pick();assert.notEqual(third.assignmentId,second.assignmentId);assert.ok(button(r.content,'看广告刷新 2'));
+  const loaded=new RiderService(r.platform);await loaded.init();assert.equal(loaded.pick().assignmentId,third.assignmentId);assert.equal(C.refreshInfo(loaded.state,loaded.now()).adRemaining,2);
+  assert.ok(C.accept(r.service.state,third.assignmentId,r.service.now()).ok);r.dispatch();assert.ok(button(r.content,'已接单不可刷新'));assert.ok(!button(r.content,'已接单不可刷新').listeners.up);
+ }finally{r.onDestroy();select(false,false,true)}
+});
+
+test('failed network during completed ad claim keeps pending ticket; retry does not replay native ad',async()=>{
+ const {RiderService}=await import('../assets/scripts/RiderService.ts'),{RiderPlatform}=await import('../assets/scripts/RiderPlatform.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const data=new Map(),storage={getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v)},callbacks={};
+ let calls=0;
+ const sdk={createRewardedVideoAd(){calls++;return {show:()=>Promise.resolve(),onClose(f){callbacks.close=f},onError(f){callbacks.error=f},offClose(){},offError(){},destroy(){}}}};
+ const platform=new RiderPlatform('wechat',sdk,storage,{rewardedAdUnitId:'configured-test-ad'});
+ const service=new RiderService(platform);service.state.nextOrder=service.state.dispatch.cursor=3;
+ const a=service.pick();await service.command('refresh',{assignmentId:a.assignmentId});const b=service.pick();
+ const command=service.command.bind(service);service.command=async(action,payload)=>{if(action==='refresh-ad-complete')throw Error('network');return command(action,payload)};
+ const pending=service.refreshWithAd(b.assignmentId);await flush();callbacks.close({isEnded:true});await assert.rejects(pending,/network/);
+ assert.ok(service.hasPendingRefreshReward);assert.equal(service.pick().assignmentId,b.assignmentId);assert.equal(calls,1);
+ const restored=new RiderService(platform);await restored.init();assert.equal(restored.hasPendingRefreshReward,false);assert.notEqual(restored.pick().assignmentId,b.assignmentId);assert.equal(calls,1);
+ assert.equal(C.refreshInfo(restored.state,restored.now()).adRemaining,2);
+});
+
+test('game settings is distinct from dispatch conditions, changes persist and actual host callbacks are used',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{select}=await import('cc/env');
+ const {default:C}=await import('../assets/scripts/RiderCore.ts');
+ const old=globalThis.wx;let r,awake=[];
+ try{
+  select(true,false,false);globalThis.wx={shareAppMessage(){},setKeepScreenOn(o){awake.push(o.keepScreenOn);o.success({})}};
+  r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();
+  fire(all(r.content).find(n=>n.name==='GameSettings'));assert.equal(r.page,'game-settings');
+  const get=(key)=>all(r.modal).find(n=>n.name==='GameSetting:'+key);
+  assert.ok(get('游戏推荐')&&get('游戏评价')&&get('添加我的小程序')&&get('添加到桌面'));
+  const was=r.sounds.musicEnabled,fx=r.sounds.enabled;
+  fire(get('背景音乐'));assert.equal(r.sounds.musicEnabled,!was);assert.equal(r.sounds.enabled,fx);
+  fire(get('游戏音效'));assert.equal(r.sounds.enabled,!fx);
+  fire(get('屏幕常亮'));await flush();assert.equal(r.platform.keepAwake,true);assert.equal(awake.at(-1),true);
+  const assignment=r.service.pick().assignmentId;
+  fire(get('接单条件'));assert.equal(r.page,'settings');action(r.modal,'完成设置');assert.equal(r.page,'game-settings');action(r.modal,'×');assert.equal(r.page,'lobby');
+  assert.equal(r.service.pick().assignmentId,assignment);
+  r.onHide();r.onShow();await flush();assert.equal(awake.at(-1),true);
+  r.sounds.toggleMusic();r.sounds.toggle();await r.platform.setKeepAwake(false);r.onDestroy();r=undefined;
+ }finally{r?.onDestroy();select(false,false,true);globalThis.wx=old}
+});
+
+test('full report image route and equipment screenshot crop never substitute a chat screenshot for statistics',async()=>{
+ const {RiderPlatform}=await import('../assets/scripts/RiderPlatform.ts'),{canvasCrop,EQUIPMENT_CROP,reportHeight}=await import('../assets/scripts/RiderShareArt.ts');
+ const storage={getItem(){return null},setItem(){}},calls=[],labels=[];
+ const fakeCtx=new Proxy({measureText(s){return {width:s.length*20}},createLinearGradient(){return {addColorStop(){}}},fillText(s){labels.push(s)}},{get(t,k){return k in t?t[k]:()=>{}},set(t,k,v){t[k]=v;return true}});
+ const surface={width:1,height:1,getContext:()=>fakeCtx,toTempFilePathSync(o){calls.push(['export',o]);return 'wxfile://full-report.png'}};
+ const platform=new RiderPlatform('wechat',{
+  createCanvas(){return surface},
+  showShareImageMenu(o){calls.push(['image-menu',o.path]);o.success({})},
+  shareAppMessage(o){calls.push(['chat',o])}
+ },storage,{});
+ const report={title:'每日战报',subtitle:'2026-12-27',income:'128',penalty:'10',orders:3,safe:2,refused:1,distance:'1.20 km',violations:1,exp:56,level:'Lv.1 新手骑手',groups:[{label:'05:00',safe:2,complete:3}],rows:Array.from({length:10},(_,i)=>({title:'跑单记录'+i,detail:'订单'+i,value:'+10'})),pageLabel:'第 1 页',kind:'day'};
+ assert.equal(await platform.publishReport(report),'opened');
+ assert.equal(surface.width,740);assert.equal(surface.height,reportHeight(report));
+ assert.ok(labels.includes('跑单记录9')&&labels.includes('128')&&labels.includes('累计经验'));
+ assert.equal(calls.filter(([kind])=>kind==='chat').length,0);
+ assert.deepEqual(calls[1],['image-menu','wxfile://full-report.png']);
+ const screenCanvas={width:1080,height:2340,toTempFilePathSync(o){calls.push(['capture',o]);return 'wxfile://gear.jpg'}};
+ assert.equal(platform.shareEquipment(screenCanvas,EQUIPMENT_CROP,'我的装备'),true);
+ const crop=canvasCrop(screenCanvas,EQUIPMENT_CROP);
+ assert.deepEqual(calls[2][1],{...crop,destWidth:500,destHeight:400,fileType:'jpg',quality:.93});
+ assert.ok(Math.abs(crop.width/crop.height-1.25)<.005&&crop.width<1080);
+ assert.equal(calls[3][1].imageUrl,'wxfile://gear.jpg');
+ assert.equal(calls[3][1].query,'from=gear');
+ assert.equal(platform.shareEquipment({width:100,height:100},EQUIPMENT_CROP,'失败'),false);
+ assert.equal(calls.length,4);
+ const dy=new RiderPlatform('douyin',{createCanvas(){return surface},shareAppMessage(o){calls.push(['douyin-picture',o]);o.success({})}},storage,{});
+ assert.equal(dy.canEquipmentShare,false);
+ assert.equal(await dy.publishReport(report),'opened');assert.equal(calls.at(-1)[1].channel,'picture');assert.deepEqual(calls.at(-1)[1].extra.picturePath,['wxfile://full-report.png']);
+ const unavailable=new RiderPlatform('wechat',{},storage,{});
+ assert.equal(await unavailable.publishReport(report),'unavailable');assert.equal(await unavailable.setKeepAwake(true),false);
+});
+
+test('statistics and gear controls feed distinct native artifacts and preserve the selected equipment state',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{select}=await import('cc/env');
+ const {default:C}=await import('../assets/scripts/RiderCore.ts');
+ const {EQUIPMENT_CROP}=await import('../assets/scripts/RiderShareArt.ts');
+ const old=globalThis.wx,oldCanvas=globalThis.canvas;let r,reports=[],chat=[];
+ try{
+  select(true,false,false);
+  globalThis.wx={shareAppMessage(o){chat.push(o)},createCanvas(){},showShareImageMenu(){}};
+  globalThis.canvas={width:740,height:1334,toTempFilePathSync(o){assert.deepEqual({x:o.x,y:o.y,width:o.width,height:o.height},EQUIPMENT_CROP);return 'wxfile://current-equipped.jpg'}};
+  r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.s.xp=175;
+  const p=C.pick(r.s,r.service.now());C.accept(r.s,p.assignmentId,r.service.now());
+  C.settle(r.s,{id:'share-actual',assignmentId:p.assignmentId,orderId:p.order.id,eventId:p.event.id,quality:100,complete:true,good:true,violations:0,distance:p.order.distance},r.service.now());
+  const oldState=JSON.stringify(r.s);
+  r.shareReport=data=>reports.push(data);
+  r.history();action(r.content,'晒战绩');assert.equal(reports.length,1);assert.equal(reports[0].orders,1);assert.equal(reports[0].rows.length,1);assert.ok(reports[0].rows[0].title.includes(p.order.food));
+  r.career();action(r.content,'晒战绩');assert.equal(reports[1].kind,'career');assert.equal(reports[1].rows.length,1);
+  assert.equal(chat.length,0);
+  r.gear(3);assert.ok(all(r.modal).find(n=>n.name==='EquipmentShareFrame'));action(r.modal,'分享装备');assert.equal(chat.length,1);assert.equal(chat[0].imageUrl,'wxfile://current-equipped.jpg');
+  assert.equal(JSON.stringify(r.s),oldState);
+ }finally{r?.onDestroy();select(false,false,true);globalThis.wx=old;globalThis.canvas=oldCanvas}
+});
+
+test('native evaluation opens existing WeChat shared component without awarding anything and frees its own native page',async()=>{
+ const {RiderPlatform,CHANNEL_CONFIG}=await import('../assets/scripts/RiderPlatform.ts');
+ const store={getItem(){return null},setItem(){assert.fail('opening a native opinion panel must not award anything')}};
+ const events={},shows=[];let destroyed=0;
+ const p=new RiderPlatform('wechat',{createPageManager(){return {on(e,f){events[e]=f},show(o){shows.push(o);return Promise.resolve()},destroy(){destroyed++}}}},store,CHANNEL_CONFIG.wechat);
+ assert.ok(p.canEvaluate);assert.equal(await p.evaluate(),true);
+ assert.deepEqual(shows,[{openlink:CHANNEL_CONFIG.wechat.ratingOpenLink}]);assert.ok(shows[0].openlink.length>40);
+ assert.equal(destroyed,0,'do not close open native recommendation UI prematurely');
+ p.dispose();assert.equal(destroyed,1);
+ const gridEvents={};let grids=0,gridDestroyed=0;
+ const dy=new RiderPlatform('douyin',{createGridGamePanel(o){grids++;assert.equal(o.gridCount,'nine');return {onStateChange(fn){gridEvents.on=fn},show(){return Promise.resolve()},destroy(){gridDestroyed++}}}},store,{});
+ assert.equal(await dy.recommendGames(),true);assert.equal(await dy.recommendGames(),true);assert.equal(grids,1);
+ gridEvents.on({state:'close'});assert.equal(gridDestroyed,1);assert.equal(await dy.recommendGames(),true);dy.dispose();assert.equal(gridDestroyed,2);
+});
+
+test('parking elevator event begins at the destination; its exact result is visible in reveal, receipt history and persistent ledger',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();r.onLoad();await flush();const s=C.empty();s.nextOrder=1;r.service.state=s;r.lobby();r.dispatch();await r.acceptOrder();
+ const run=r.run;assert.equal(run.event.id,'E02');assert.equal(run.eventAt,run.order.distance);
+ run.distance=run.order.distance-.05;run.lane=run.stopLane;run.x=(run.stopLane-1)*2.25;run.held=false;run.speed=15;
+ for(const o of run.obstacles)o.hit=true;for(const g of run.pilot.gates)g.passed=true;r.update(.05);
+ assert.equal(r.page,'event');assert.equal(run.speed,0);assert.equal(run.distance,run.order.distance);const clock=run.time;
+ assert.ok(all(r.modal).some(n=>n.components.some(c=>c.string==='已停车 · 交付奇遇')));
+ r.update(.1);assert.equal(run.time,clock);r.mini.value=.5;action(r.modal,'安全确认');
+ assert.equal(r.page,'reveal');const text=run.eventResult.text;
+ assert.ok(all(r.modal).some(n=>n.components.some(c=>c.string===text)));
+ action(r.modal,'确认交付');await flush();assert.equal(r.page,'settle');assert.equal(r.s.ledger[0].eventResultText,text);
+ r.lobby();r.history(C.dayKey(r.service.now()));const row=all(r.content).find(n=>n.name==='EventHistoryRow');assert.ok(row);fire(row);
+ assert.ok(all(r.modal).some(n=>n.components.some(c=>c.string===text)));action(r.modal,'返回记录');assert.equal(r.page,'history');r.onDestroy();
 });
