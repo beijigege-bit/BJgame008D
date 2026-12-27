@@ -5,11 +5,11 @@ export const _decorator={ccclass:()=>v=>v};
 export class Node{static EventType={TOUCH_START:'down',TOUCH_END:'up',TOUCH_MOVE:'move',TOUCH_CANCEL:'cancel'};constructor(name){this.name=name;this.children=[];this.isValid=true;this.active=true;this.listeners={};this.components=[];this.position={x:0,y:0,z:0};this.scale={x:1,y:1,z:1};this.eulerAngles={x:0,y:0,z:0}}addChild(n){this.children.push(n);n.parent=this}addComponent(C){const a=new C();a.node=this;this.components.push(a);return a}getComponent(C){return this.components.find(x=>x instanceof C)}destroyAllChildren(){for(const n of this.children)n.destroy();this.children=[]}destroy(){this.isValid=false;for(const n of this.children)n.destroy()}setPosition(x,y,z){this.position=typeof x==='object'?x:{x,y,z}}setScale(x,y,z){this.scale=typeof x==='object'?x:{x,y,z}}setRotationFromEuler(x,y,z){this.eulerAngles=typeof x==='object'?x:{x,y,z}}lookAt(){}on(e,f,c){(this.listeners[e]||=[]).push([f,c])}}
 export class Component{node=new Node('entry');scheduleOnce(f){f()}}
 export class Color{constructor(){}fromHEX(){return this}}
-export class Vec3{constructor(){}set(){}}
+export class Vec3{constructor(x=0,y=0,z=0){Object.assign(this,{x,y,z})}set(x,y,z){Object.assign(this,{x,y,z})}}
 export class Vec2{constructor(x,y){this.x=x;this.y=y}}
 export class Rect{constructor(x,y,width,height){Object.assign(this,{x,y,width,height})}}
 export class Size{constructor(width,height){Object.assign(this,{width,height})}}
-export class Camera{static ClearFlag={SOLID_COLOR:7,DEPTH_ONLY:2};static ProjectionType={ORTHO:0}}
+export class Camera{static ClearFlag={SOLID_COLOR:7,DEPTH_ONLY:2};static ProjectionType={ORTHO:0};convertToUINode(v){return new Vec3(v.x*45,v.y*40-90,0)}}
 export class EffectAsset{};export class Canvas{};export class DirectionalLight{};export class Material{initialize(){}setProperty(){}destroy(){}};export class Mesh{destroy(){}};export class MeshRenderer{setMaterial(){}}
 export const primitives={sphere:()=>({}),cylinder:()=>({}),cone:()=>({}),box:()=>({})};export const utils={createMesh:()=>new Mesh()};
 export const Layers={Enum:{UI_2D:1,DEFAULT:2}};
@@ -237,4 +237,15 @@ test('ride sounds follow controls, impacts and page transitions, with persistent
  r.showRun();toggle();assert.ok(stopped());r.onDestroy();
  const next=new RiderEntry();next.onLoad();await flush();
  assert.equal(next.sounds.enabled,false);next.sounds.toggle();next.onDestroy();
+});
+test('experience trail disappears at pickup, bursts and flies to EXP HUD, sounds once and resets on pause',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts'),r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();await r.acceptOrder();
+ assert.equal(r.xpHud.string,'EXP 0');const first=r.run.pickups[0],world=r.world,sound=r.sounds.sources.get('xp');
+ const v=world.experienceNodes.get(first);r.run.distance=first.at-.22;r.run.x=0;r.run.lane=1;r.world.update(r.run);assert.equal(v.node.active,true);
+ r.update(.03);assert.equal(r.xpHud.string,'EXP 1');assert.equal(v.node.active,false);assert.equal(world.experienceBursts.length,1);assert.equal(r.xpFlights.length,1);assert.equal(sound.starts,1);
+ for(let i=0;i<7;i++)r.update(.09);assert.ok(!world.experienceBursts.some(b=>b.pickup===first));assert.ok(r.xpFlights.length<=1);assert.ok(sound.starts>=1);
+ // Pause destroys transient UI without losing the already collected, pending XP.
+ const xp=r.run.experience;r.pause();assert.equal(r.xpFlights.length,0);r.showRun();assert.equal(r.xpHud.string,'EXP '+xp);assert.equal(r.s.xp,0);
+ r.run.distance=r.run.order.distance-.01;r.run.eventStarted=true;r.run.eventDone=true;r.run.quality=100;r.run.lane=r.run.stopLane;
+ r.update(.03);await flush();assert.equal(r.page,'settle');assert.equal(r.lastResult.xpPickup,xp);assert.equal(r.lastResult.xp,r.lastResult.xpBase+xp);assert.ok(labelText(r.modal).some(t=>t.includes('拾取 +'+xp)));r.onDestroy();
 });

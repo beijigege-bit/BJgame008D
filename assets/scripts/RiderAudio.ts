@@ -3,7 +3,7 @@ import type {RideRun} from './RideRun';
 
 const MUTE_KEY='rider-sfx-muted';
 const volumes={
-    tap:.28, bell:.45, turn:.55, boost:.45, bump:.62, water:.72,
+    tap:.28, xp:.40, bell:.45, turn:.55, boost:.45, bump:.62, water:.72,
     event:.45, clear:.36, miss:.45, delivery:.38, upgrade:.46,
     rolling:.105, wind:.045,
 };
@@ -118,6 +118,7 @@ export class RiderAudio {
             this.nextBoost=this.clock+.55;
         }
         if(run.impact) this.play(run.impact.type==='water'?'water':'bump');
+        if(run.pickedThisFrame.length) this.play('xp');
         this.lane=run.lane;
         this.accelerating=run.held;
         this.setPace(run.speed);

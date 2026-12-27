@@ -339,3 +339,41 @@ export function trafficWheel(){
     }
     return m;
 }
+
+/** Rounded, thick mint XP star. Its arrow is embossed on both faces; no coin silhouette. */
+export function experienceStar(){
+    const m=new ClayMesh(),outline:number[][]=[];
+    for(let i=0;i<10;i++){
+        const a=Math.PI/2+i*Math.PI/5,r=i%2===0?.37:.183;
+        outline.push([r*Math.cos(a),r*Math.sin(a)]);
+    }
+    // Bezier-rounded corners: 3 points on each convex or concave turn.
+    const points:number[][]=[];
+    for(let i=0;i<10;i++){
+        const a=outline[(i+9)%10],b=outline[i],c=outline[(i+1)%10];
+        const p=[b[0]+(a[0]-b[0])*.17,b[1]+(a[1]-b[1])*.17],q=[b[0]+(c[0]-b[0])*.17,b[1]+(c[1]-b[1])*.17];
+        points.push(p,[(p[0]+2*b[0]+q[0])/4,(p[1]+2*b[1]+q[1])/4],q);
+    }
+    const n=points.length, vertex=(x:number,y:number,z:number,nx:number,ny:number,nz:number,col:number,gloss=.18)=>{
+        const l=Math.hypot(nx,ny,nz)||1;m.positions.push(x,y,z);m.normals.push(nx/l,ny/l,nz/l);
+        m.colors.push(((col>>16)&255)/255,((col>>8)&255)/255,(col&255)/255,gloss);
+    };
+    for(const [scale,z,nz,col] of [[.85,-.12,-1,0x64c8b5],[1,-.064,-.24,0x339b96],[1,.064,.24,0x40aaa0],[.85,.12,1,0x8cdec9]]){
+        for(const [x,y] of points){const l=Math.hypot(x,y)||1;vertex(x*scale,y*scale,z,.62*x/l,.62*y/l,nz,col)}
+    }
+    for(let ring=0;ring<3;ring++)for(let i=0;i<n;i++){
+        const a=ring*n+i,b=ring*n+(i+1)%n,c=a+n,d=b+n;
+        m.indices.push(a,b,d,a,d,c);
+    }
+    const back=m.positions.length/3;vertex(0,0,-.12,0,0,-1,0x64c8b5);
+    const front=m.positions.length/3;vertex(0,0,.12,0,0,1,0x8cdec9);
+    for(let i=0;i<n;i++){let j=(i+1)%n;m.indices.push(back,j,i,front,3*n+i,3*n+j)}
+    m.gloss=.28;
+    for(const side of [-1,1]){
+        const z=.136*side;
+        m.tube(0xfff9de,[[0,-.12,z],[0,.142,z]],.033,10);
+        m.tube(0xfff9de,[[-.09,.047,z],[0,.142,z],[.09,.047,z]],.033,10);
+    }
+    return m;
+}
+export function experienceShadow(){const m=new ClayMesh();m.shadow(0,.019,0,.72,.54,.28);return m}

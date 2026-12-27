@@ -1,8 +1,8 @@
 import {Camera,Color,EffectAsset,Layers,Material,Mesh,MeshRenderer,Node,RenderTexture,utils,screen,Vec3} from 'cc';
-import type {RideRun,Obstacle} from './RideRun';
+import type {RideRun,Obstacle,ExperiencePickup} from './RideRun';
 import {ClayMesh} from './ClayMesh';
 import * as courier from './Courier';
-import {block,obstacle,parking,LANE,BLOCK,BLOCKS,route,trafficBody,trafficWheel} from './Street';
+import {block,obstacle,parking,LANE,BLOCK,BLOCKS,route,trafficBody,trafficWheel,experienceStar,experienceShadow} from './Street';
 import {CITY_ACTORS,actorPose} from './CityMotion';
 import type {StreetActor} from './CityMotion';
 import * as life from './CityActors';
@@ -54,6 +54,8 @@ export class RiderWorld {
     private eventClock=0;
     private lastLean=0;
     private obstacleVisual=new Map<Obstacle,Node>();
+    private experienceNodes=new Map<ExperiencePickup,{node:Node,star:Node}>();
+    private experienceBursts:{pickup:ExperiencePickup,node:Node,stars:Node[],age:number}[]=[];
 
     constructor(parent:Node,clay:EffectAsset|null) {
         this.root=this.part('ClayCity3D',parent);
@@ -249,6 +251,21 @@ export class RiderWorld {
                 const scale=1+.013*Math.sin(t*2.6+hazard.at);body.setScale(scale,1,scale);
             }
         }
+        for(const [pickup,v] of this.experienceNodes)if(v.node.active){
+            const phase=t*4+pickup.at*.13;
+            v.star.setPosition(0,1.05+.10*Math.sin(phase),0);
+            v.star.setRotationFromEuler(0,t*155+pickup.at*4,7*Math.sin(phase));
+            const pulse=1+.045*Math.sin(phase);v.star.setScale(pulse,pulse,pulse);
+        }
+        for(let i=this.experienceBursts.length-1;i>=0;i--){
+            const b=this.experienceBursts[i];b.age+=step;const k=Math.min(1,b.age/.43);
+            if(k>=1){b.node.destroy();this.experienceBursts.splice(i,1);continue}
+            this.onLane(b.node,b.pickup.lane,b.pickup.at*STREET_UNITS_PER_METRE,this.playerAt);
+            b.stars.forEach((n,j)=>{const a=j*Math.PI*2/5,spread=.09+.66*k;
+                n.setPosition(Math.cos(a)*spread,1.08+Math.sin(a)*spread+k*.32,0);
+                const size=.36*(1-k)*(.9+.1*Math.sin(k*8));n.setScale(size,size,size);n.setRotationFromEuler(0,j*23,k*160+j*26);
+            });
+        }
         this.showroomTurntable?.setRotationFromEuler(0,8*Math.sin(t*.55),0);
         this.showroomDuck?.setRotationFromEuler(0,0,t*105%360);
         this.eventClock+=step;
@@ -297,6 +314,10 @@ export class RiderWorld {
         for(const n of this.obstacles.values()) n.destroy();
         this.obstacles.clear();
         this.obstacleVisual.clear();
+        for(const o of this.experienceNodes.values())o.node.destroy();
+        this.experienceNodes.clear();
+        for(const b of this.experienceBursts)b.node.destroy();
+        this.experienceBursts=[];
     }
 
     private scroll(pos:number){
@@ -438,6 +459,12 @@ export class RiderWorld {
             const body=this.model(n,o.type);this.obstacleVisual.set(o,body);
             if(this.meshes.has(o.type+'Shade')) this.model(n,o.type+'Shade',undefined,true);
         }
+        for(const pickup of run.pickups){
+            const node=this.part('Experience:'+pickup.id,this.root);
+            const star=this.model(node,'ExperienceStar',experienceStar);
+            star.setPosition(0,1.05,0);this.model(node,'ExperienceShadow',experienceShadow,true);
+            this.experienceNodes.set(pickup,{node,star});
+        }
         this.stopPad=this.model(this.root,'DesignatedParking',parking);
         this.frame(true);
         this.update(run);
@@ -476,11 +503,29 @@ export class RiderWorld {
             this.onLane(this.stopPad,run.stopLane,run.order.distance*STREET_UNITS_PER_METRE,pos);
             this.stopPad.active=(run.order.distance-run.distance)*STREET_UNITS_PER_METRE<VISIBLE_AHEAD;
         }
+        for(const [pickup,v] of this.experienceNodes){
+            const at=pickup.at*STREET_UNITS_PER_METRE;
+            v.node.active=!pickup.passed&&at-pos<VISIBLE_AHEAD&&at>=pos;
+            if(v.node.active)this.onLane(v.node,pickup.lane,at,pos);
+        }
+        for(const pickup of run.pickedThisFrame){
+            const node=this.part('ExperienceBurst',this.root);this.onLane(node,pickup.lane,pickup.at*STREET_UNITS_PER_METRE,pos);
+            const stars:Node[]=[];
+            for(let i=0;i<5;i++){const n=this.model(node,'ExperienceStar',experienceStar);n.setPosition(0,1.05,0);n.setScale(.36,.36,.36);stars.push(n)}
+            this.experienceBursts.push({pickup,node,stars,age:0});
+        }
         for(const [o,n] of this.obstacles){
             const at=o.at*STREET_UNITS_PER_METRE;
             n.active=!o.hit && at-pos<VISIBLE_AHEAD;
             if(n.active) this.onLane(n,o.lane,at,pos);
         }
+    }
+
+    /** The exact 3D pickup position projected to the same UI layer as the flying feedback. */
+    experienceUI(pickup:ExperiencePickup,ui:Node){
+        const at=pickup.at*STREET_UNITS_PER_METRE,path=route(at),x=laneX(pickup.lane);
+        const p=new Vec3(path.x+x*path.cos,1.05,this.playerAt-at-x*path.sin);
+        return this.camera.convertToUINode(p,ui);
     }
 
     destroy(){

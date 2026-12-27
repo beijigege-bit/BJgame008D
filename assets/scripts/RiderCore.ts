@@ -81,6 +81,39 @@ function refuse(s,id,now=Date.now()){
  assign(s,now,o.id);return {ok:true,remaining:refusalInfo(s,now).remaining};
 }
 function stats(s, day=null){const l=day?s.ledger.filter(r=>r.day===day):s.ledger;const d=dispatchState(s);return l.reduce((a,r)=>{a.orders+=r.complete?1:0;a.attempts++;a.income+=r.income;a.penalty+=r.penalty;a.distance+=r.distance;a.good+=r.good?1:0;a.events+=r.eventId?1:0;a.violations+=r.violations||0;a.exp+=r.xp;return a},{orders:0,attempts:0,income:0,penalty:0,distance:0,good:0,events:0,violations:0,exp:0,refused:d.refusals.filter(r=>!day||r.day===day).length})}
+/** One shared route definition for the 3D run and settlement validation. */
+function routePlan(order,index,gearLevel){
+ const obstacles=[],distance=order.distance,eventAt=distance*.57;
+ const types=['cone','bump','water','goose','box'],count=8+gearLevel*2;
+ for(let n=0;n<count;n++){
+  const at=50+n*(distance-110)/count;
+  if(Math.abs(at-eventAt)<28)continue;
+  obstacles.push({at,lane:(index+n*2+1)%3,type:types[(index+n)%types.length],hit:false})
+ }
+ const pickups=[],centers=[27,Math.round(distance*.30),Math.round(distance*.70),Math.round(distance*.79)];
+ let previousLane=1;
+ for(let g=0;g<centers.length;g++){
+  const preferred=g===0?1:(index+g*2+1)%3;
+  const lanes=[preferred,(preferred+1)%3,(preferred+2)%3];
+  if(g>0)lanes.sort((a,b)=>Number(a===previousLane)-Number(b===previousLane));
+  // A row is chosen as a whole. No XP is placed next to a hazard, event or parking zone.
+  let row=null;
+  for(const shift of [0,-4,4,-8,8,-12,12]){
+   const dates=[centers[g]+shift-7,centers[g]+shift,centers[g]+shift+7];
+   if(dates.some(at=>at<15||at>distance-68||Math.abs(at-eventAt)<32||pickups.some(p=>Math.abs(p.at-at)<12)))continue;
+   const lane=lanes.find(l=>dates.every(at=>obstacles.every(o=>o.lane!==l||Math.abs(o.at-at)>=15)));
+   if(lane===undefined)continue;
+   row=dates.map((at,i)=>({id:'xp-'+g+'-'+i,at,lane}));previousLane=lane;break;
+  }
+  if(row)pickups.push(...row)
+ }
+ return {obstacles,pickups};
+}
+function pickupXP(input,p,gearLevel){
+ if(!Array.isArray(input.experienceIds)||!Number.isFinite(input.distance))return 0;
+ const valid=new Set(routePlan(p.order,p.index,gearLevel).pickups.filter(x=>x.at<=input.distance+1e-6).map(x=>x.id));
+ return [...new Set(input.experienceIds.slice(0,64))].filter(id=>valid.has(id)).length;
+}
 function settle(s,input,now=Date.now()){
  if(s.ledger.some(v=>v.id===input.id))return s.ledger.find(v=>v.id===input.id)
  const d=dispatchState(s),p=pick(s,now);
@@ -93,12 +126,14 @@ function settle(s,input,now=Date.now()){
  const violations=Math.max(0,Math.min(5,Math.floor(input.violations||0)))
  const deduction=Math.round((Math.ceil((100-quality)/20)*2+violations*8+(completed?0:6))*g.risk)
  const gross=completed?Math.round(o.fare*g.bonus+(input.good?4:0)+(quality>=90?3:0)):0
- const xp=completed?Math.max(1,Math.round(o.exp+(input.good?9:1)+(quality>=90?5:0)-violations*8)):0
+ const xpBase=completed?Math.max(1,Math.round(o.exp+(input.good?9:1)+(quality>=90?5:0)-violations*8)):0;
+ const xpPickup=completed?pickupXP(input,p,gearFor(s.xp)):0;
+ const xp=xpBase+xpPickup;
  const r={id:input.id,assignmentId:p.assignmentId,day:dayKey(now),at:now,orderId:o.id,eventId:input.eventId||'',eventTitle:input.eventTitle||'',food:o.food,place:o.place,complete:completed,
- quality,good:!!input.good&&completed,violations,penalty:deduction,gross,income:gross-deduction,distance:Math.round(Math.max(0,Math.min(o.distance,input.distance||0))),xp,tag:String(input.tag||'')};
+ quality,good:!!input.good&&completed,violations,penalty:deduction,gross,income:gross-deduction,distance:Math.round(Math.max(0,Math.min(o.distance,input.distance||0))),xp,xpBase,xpPickup,tag:String(input.tag||'')};
  s.ledger.push(r);s.xp+=xp;s.nextOrder++;d.cursor=(d.assigned.orderIndex+1)%orders.length;d.assigned=null;
  s.streak=completed&&quality===100&&violations===0?s.streak+1:0;s.bestStreak=Math.max(s.bestStreak,s.streak)
  return r
 }
-const RiderCore={GEAR,orders,events,dayKey,gearFor,empty,restore,stats,pick,settle,dispatchState,refusalInfo,setPreferences,preferenceCount,accept,refuse,DEFAULT_PREFS}
+const RiderCore={GEAR,orders,events,dayKey,gearFor,empty,restore,stats,pick,settle,dispatchState,refusalInfo,setPreferences,preferenceCount,accept,refuse,DEFAULT_PREFS,routePlan}
 export default RiderCore;
