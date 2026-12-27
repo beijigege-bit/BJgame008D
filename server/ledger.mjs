@@ -24,7 +24,8 @@ export class Ledger {
    if(old){this.db.exec('COMMIT');return {result:JSON.parse(old.result),snapshot:this.snapshot(token),duplicate:true}}
    const account=this.db.prepare('SELECT state FROM accounts WHERE id=?').get(a.id),s=C.restore(account.state),now=this.clock();C.pick(s,now);
    let result;
-   if(input.action==='accept')result=C.accept(s,input.assignmentId,now);
+   if(input.action==='accept')result=C.accept(s,input.assignmentId,now,input.mode||'normal');
+   else if(input.action==='handoff')result=C.confirmHandoff(s,input.assignmentId,input,now);
    else if(input.action==='reject')result=C.refuse(s,input.assignmentId,now);
    else if(input.action==='preferences')result=C.setPreferences(s,input.preferences);
    else throw Error('invalid dispatch action');

@@ -20,7 +20,7 @@ function previewPilotStage(){
  const query=(globalThis as any).location?.search||'';
  return Number(/(?:[?&])pilot=([123])(?:&|$)/.exec(query)?.[1]||0);
 }
-type Page='loading'|'lobby'|'dispatch'|'run'|'pause'|'event'|'reveal'|'settle'|'settings'|'history'|'gear';
+type Page='loading'|'lobby'|'dispatch'|'run'|'pause'|'pickup'|'handoff'|'event'|'reveal'|'settle'|'settings'|'history'|'gear';
 @ccclass('RiderEntry')
 export class RiderEntry extends Component {
  @_decorator.property(EffectAsset)
@@ -261,7 +261,7 @@ export class RiderEntry extends Component {
  private closeCard(y:number){
   this.clayButton(this.modal,'×',606,y,56,56,'cream',()=>this.returnFromUtility(),undefined,37);
  }
- private returnFromUtility(){if(this.utilityOrigin==='dispatch')this.dispatch();else this.lobby()}
+ private returnFromUtility(){if(this.utilityOrigin==='dispatch')this.dispatch(this.dispatchTab);else this.lobby()}
  private get videoEnabled(){return this.platform.canRecordVideo&&this.recorder.state().state!=='unsupported'}
  private shareCard(title?:string){if(!this.platform.shareCard(title))this.notice('暂时无法打开分享，请稍后重试')}
  private businessBody?:Node;
@@ -322,7 +322,7 @@ export class RiderEntry extends Component {
  }
  private foodIcon(food:string):Icon{return /奶茶|豆浆|柠檬茶/.test(food)?'tea':/麻辣烫|面条|水饺|米饭/.test(food)?'bowl':'parcel'}
  private money(v:number){return Number.isFinite(v)?String(Math.round(v*10)/10).replace(/\B(?=(\d{3})+(?!\d))/g,','):'0'}
- private safeCount(rows:any[]){return rows.filter(r=>r.complete&&r.quality===100&&!r.violations).length}
+ private safeCount(rows:any[]){return rows.reduce((n,r)=>n+(r.safeDeliveredCount??(r.complete&&r.quality===100&&!r.violations?1:0)),0)}
  private displayTime(at:number){
   const d=new Date(at+8*3600000);return d.toISOString().slice(11,16);
  }
@@ -364,74 +364,104 @@ export class RiderEntry extends Component {
   this.raised(root,'模拟 '+C.stats(this.s).income,481,1150,148,50,30);
   this.raised(root,'总战绩',478,1197,154,47,27);
  }
- private dispatch(){
-  this.page='dispatch';
-  const level=C.gearFor(this.s.xp),p=this.service.pick(),today=this.currentDate(),stats=C.stats(this.s,today),info=C.refusalInfo(this.s,this.service.now());
-  this.lastDay=today;
+ private dispatchTab=0;
+ private dispatch(tab?:number){
+  const active=this.service.pick(),level=C.gearFor(this.s.xp),today=this.currentDate(),stats=C.stats(this.s,today),info=C.refusalInfo(this.s,this.service.now());
+  const modes=['normal','urgent','pair'] as const;
+  this.dispatchTab=tab??(this.page==='dispatch'?this.dispatchTab:Math.max(0,modes.indexOf(active.mode)));
+  const selected=this.dispatchTab,mode=modes[selected],offer=C.modeOffer(this.s,mode,this.service.now()),next=C.previewOffer(this.s,mode,this.service.now());
+  this.page='dispatch';this.lastDay=today;
   const b=this.businessPage(0),foot=this.businessFooter!;
-  // Separate order page must provide an explicit return to the 3D lobby.
   this.refBtn(b,'‹',34,105,62,62,'refCream',()=>this.lobby(),43,'#8c7257');
-  this.refCard(b,107,105,144,62,29,'refCream');
+  const hearing=this.refCard(b,107,105,144,62,29,'refCream');hearing.name='DispatchSettings';this.press(hearing,()=>this.settings());
   this.icon(b,'bolt',130,136,32);
-  this.refText(b,p.accepted?'配送中':'听单中',149,109,95,54,25,'#367c69',true);
+  this.refText(b,active.accepted?'配送中':'听单中',149,109,95,54,25,'#367c69',true);
   this.refBtn(b,'今日模拟 '+this.money(stats.income)+' ›',267,105,220,62,'refCream',()=>this.history(today),27,'#65513a','chart');
-  // Platform capabilities remain conditional; no false share or record UI.
   let right=504;
   if(this.videoEnabled){
-   const r=this.refCard(b,right,105,58,58,27,'refCream');r.name='RecordToggle';
-   this.icon(b,'camera',right+29,134,31);if(!this.s.recording)this.panel(b,right+14,133,30,4,'#e17652',2).setRotationFromEuler(0,0,45);
-   this.press(r,()=>{this.service.recording(!this.s.recording);this.dispatch();this.notice(this.s.recording?'已开启录屏设置':'已关闭录屏设置')});right+=69;
+   const rec=this.refCard(b,right,105,58,58,27,'refCream');rec.name='RecordToggle';this.icon(b,'camera',right+29,134,31);
+   if(!this.s.recording)this.panel(b,right+14,133,30,4,'#e17652',2).setRotationFromEuler(0,0,45);
+   this.press(rec,()=>{this.service.recording(!this.s.recording);this.dispatch(selected);this.notice(this.s.recording?'已开启录屏设置':'已关闭录屏设置')});right+=69;
   }else if(this.platform.canShareCard){
-   const r=this.refCard(b,right,105,58,58,27,'refCream');r.name='CardShare';this.icon(b,'message',right+29,134,31);this.press(r,()=>this.shareCard());right+=69;
+   const share=this.refCard(b,right,105,58,58,27,'refCream');share.name='CardShare';this.icon(b,'message',right+29,134,31);this.press(share,()=>this.shareCard());right+=69;
   }
   const snd=this.refCard(b,right,105,58,58,27,'refCream');snd.name='SoundToggle';
   const sndIcon=this.icon(b,this.sounds.enabled?'speaker':'muted',right+29,134,30);
   this.press(snd,()=>{this.sounds.toggle();sndIcon.spriteFrame=this.ui.frame(this.sounds.enabled?'speaker':'muted')},false);
-  // The reference's three visual tabs are adapted to existing automatic dispatch,
-  // preferences and progression. Never invent selectable orders or bidding.
-  const tabs=['系统派单','接单条件','装备成长'];
-  tabs.forEach((t,i)=>this.refBtn(b,t,34+i*226,201,216,74,i?'refCream':'refGold',i===1?()=>this.settings():i===2?()=>this.gear():undefined,31,i?'#785d43':'#573417'));
-  this.panel(b,36,291,668,58,'#ddebea',16);
-  this.icon(b,'spark',103,320,37);
-  this.refText(b,this.pilotPreview?'跑酷试验 · 不计入正式记录':p.order.district+' · 系统自动派单',129,296,521,48,28,'#376b6d',true,Label.HorizontalAlign.CENTER);
-  this.refCard(b,34,369,672,430,29);
-  const duration=p.index<3?[39,48,54][p.index]:null;
-  const timer=duration?duration+'秒':'限时配送';
-  this.refBtn(b,timer,57,390,134,48,'refCoral',undefined,26,'#fffdf7');
-  this.icon(b,this.foodIcon(p.order.food),227,414,56);
-  this.refText(b,p.order.food,265,382,245,64,35,'#292722',true);
-  this.refText(b,this.money(p.order.fare),516,379,164,64,44,'#df7958',true,Label.HorizontalAlign.RIGHT);
-  this.refText(b,'模拟酬劳',527,439,151,30,23,'#836552',false,Label.HorizontalAlign.RIGHT);
-  for(const [i,lbl,copy] of [[0,'取',p.order.shop],[1,'送',p.order.place]] as const){
-   const y=465+i*62;
-   this.panel(b,57,y,48,48,i?'#eb9676':'#79adab',24);
-   this.refText(b,lbl,57,y,48,48,28,'#fffdf3',true,Label.HorizontalAlign.CENTER);
-   this.refText(b,copy,119,y-2,555,52,32,'#292722',true);
+  const gear=this.refCard(b,right+69,105,58,58,27,'refCream');gear.name='DispatchGear';this.icon(b,'gear',right+98,134,31);this.press(gear,()=>this.gear());
+  // Three raised folder tabs: top rounded edge, flat lower seam and a continuous sheet.
+  // Mode selection does not reroll the single system-assigned order.
+  const names=['新任务 ('+(active.accepted&&active.mode!=='normal'?0:1)+')','高价急单','顺路拼单'];
+  const tones:Skin[]=['refGold','refCoral','refTeal'];
+  for(let i=0;i<3;i++){
+   const x=34+i*226,chosen=i===selected;
+   const t=this.nodeAt(b,'OrderTab'+i,x+108,213,216,82);
+   if(chosen)this.ui.skin(t,tones[i],216,82,23);else this.ui.skin(t,'flat',216,82,23,this.color('#eee2cb'));
+   if(i>0&&chosen)this.icon(t,i===1?'fire':'pin',W/2-79,H/2-4,34);
+   const l=this.localLabel(t,names[i],i>0&&chosen?14:0,4,208-(i>0&&chosen?32:0),64,31,chosen&&i>0?'#fffdf5':'#69472b',true);
+   l.fontFamily='sans-serif';l.enableWrapText=false;
+   if(!chosen)this.press(t,()=>this.dispatch(i));
   }
-  this.panel(b,80,514,3,12,'#d0b7a1',1);
-  this.refText(b,'配送 '+p.order.distance+' 米',120,582,540,37,25,'#647b77',true);
-  this.panel(b,57,629,622,54,'#fff0cc',14);
-  this.icon(b,'list',87,656,30);this.refText(b,'备注：'+p.order.note,111,633,553,46,26,'#76532f',true);
-  const canRefuse=level>0&&!p.accepted;
-  this.refBtn(b,p.accepted?'继续本单':'接单出发',57,695,canRefuse?433:622,81,'refGold',()=>void this.acceptOrder(),35);
-  if(canRefuse)this.refBtn(b,'拒接 '+info.remaining,504,695,175,81,info.remaining?'refCream':'stone',info.remaining?()=>void this.action(async()=>{
-   const result=await this.service.command('reject',{assignmentId:p.assignmentId});if(this.page==='dispatch')this.dispatch();if(!result.ok)this.notice(result.message);
-  }):undefined,29,'#7e654e');
-  // Secondary card has live progression, not fictional extra orders.
-  this.refCard(b,34,826,672,275,29);
-  this.icon(b,'helmet',92,881,86);
-  this.refText(b,C.GEAR[level].name,147,847,315,49,34,'#40342a',true);
-  this.refText(b,'Lv.'+(level+1)+' · '+C.GEAR[level].model,148,899,324,43,26,'#78624f');
-  this.refBtn(b,'查看装备 ›',501,856,176,58,'refCream',()=>this.gear(),26,'#795538');
-  const next=C.GEAR[level+1],start=C.GEAR[level].xp;
-  const ratio=next?Math.max(0,Math.min(1,(this.s.xp-start)/(next.xp-start))):1;
-  this.surface(b,'track',58,958,620,36);
-  if(ratio>0)this.surface(b,'greenBar',61,961,Math.max(12,614*ratio),30);
-  this.refText(b,next?'经验 '+this.s.xp+' / '+next.xp:'经验 '+this.s.xp+' · 已满级',59,999,620,43,27,'#526b58',true);
-  this.refText(b,level?'今日剩余拒接 '+info.remaining+' 次':'新手只能接单 · 升级解锁接单条件',59,1041,620,40,24,'#7a6854');
-  this.refBtn(foot,p.accepted?'本单已接单':'正在听单中…',34,1122,672,65,'refTeal',undefined,29,'#fffdf6','bolt');
+  this.panel(b,0,241,740,872,'#faf7ed',0);
+  if(selected===0)this.surface(b,'refGoldPill',63,235,160,13);
+  this.panel(b,35,265,670,58,selected===1?'#fce3d5':'#dcebea',16);
+  this.icon(b,selected===1?'fire':'spark',85,294,36);
+  const banner=this.pilotPreview?'跑酷试验 · 不计入正式记录':selected===0?active.order.district+' · 系统自动派单':selected===1?'高峰急单 · 安全完成最高补贴 +8':active.checkpoint?'第一站已交付 · 继续第二单':'同路顺带 · 节省里程再获合单奖';
+  this.refText(b,banner,110,270,567,49,27,selected===1?'#a45136':'#376b6d',true,Label.HorizontalAlign.CENTER);
+  const isPair=mode==='pair',firstY=344,firstH=isPair?434:374,secondY=firstY+firstH+20,secondH=1111-secondY;
+  if(offer?.order)this.offerCard(b,offer,firstY,firstH,true,info);
+  else{
+   this.refCard(b,34,firstY,672,firstH,27);
+   this.icon(b,'parcel',370,firstY+132,115);
+   this.refText(b,offer?.reason||'暂无可用订单',64,firstY+190,612,64,33,'#79543b',true,Label.HorizontalAlign.CENTER);
+   this.refBtn(b,'返回新任务',70,firstY+firstH-90,600,65,'refGold',()=>this.dispatch(0),31);
+  }
+  if(next?.order)this.offerCard(b,next,secondY,secondH,false,info);
+  else{this.refCard(b,34,secondY,672,secondH,28);this.refText(b,'暂无后续订单预览',70,secondY+60,600,70,30,'#876e54',true,Label.HorizontalAlign.CENTER);}
+  this.refBtn(foot,'↻ 刷新列表',34,1124,226,63,'refCream',()=>void this.action(async()=>{await this.service.init();if(this.page==='dispatch')this.dispatch(this.dispatchTab)}),29,'#73573c');
+  this.refBtn(foot,active.accepted?'本单已接单':'正在听单中…',279,1124,427,63,'refTeal',undefined,29,'#fffdf6','bolt');
  }
- private async acceptOrder(){await this.action(async()=>{if(this.page!=='dispatch')return;let p=this.service.pick();if(!p.accepted){const r=await this.service.command('accept',{assignmentId:p.assignmentId});if(!r.ok){this.notice(r.message);return}}
+ private offerCard(b:Node,o:any,y:number,h:number,current:boolean,refusal:any){
+  const mode=o.mode,pair=mode==='pair',urgent=mode==='urgent',live=current&&o.available;
+  const modeColor=urgent?'#d97551':pair?'#579a98':'#dca82c',skin:Skin=urgent?'refCoral':pair?'refTeal':'refGold';
+  if(urgent||pair){this.refCard(b,34,y,672,h,28,urgent?'refCoral':'refTeal');this.refCard(b,40,y+3,663,h-6,25)}
+  else this.refCard(b,34,y,672,h,27);
+  const base=o.base||o.order,second=o.secondary,deadline=C.routePlan(o.order,o.index,C.gearFor(this.s.xp)).pilot?.deadline??Math.ceil(o.order.distance/13)+13;
+  const badge=pair?'2单顺路':urgent?deadline+'s 急单':deadline+'s';
+  this.refBtn(b,badge,58,y+20,pair?129:135,43,pair?'refTeal':'refCoral',undefined,25,'#fffdf5');
+  let nameX=210;
+  if(pair||urgent){
+   this.refBtn(b,pair?'省'+o.saved+'m':'奖 +'+o.bonus,199,y+20,118,43,'refGold',undefined,24,'#674018');
+   nameX=326;
+  }else{this.icon(b,this.foodIcon(base.food),216,y+42,52);nameX=251}
+  const short=(v:string)=>v.replace(/^(满杯|招牌|冰镇|双人|巨无霸|手工|网红|热乎)/,'');
+  const title=pair?short(base.food)+' + '+short(second.food):base.food;
+  this.refText(b,title,nameX,y+14,520-nameX,55,pair?27:urgent?31:35,'#302921',true);
+  const price=base.fare+(second?.fare||0)+o.bonus;
+  this.refText(b,this.money(price),526,y+12,151,53,44,'#df7958',true,Label.HorizontalAlign.RIGHT);
+  this.refText(b,pair?'模拟合计':urgent?'模拟预估':'模拟酬劳',542,y+61,135,27,22,'#846452',false,Label.HorizontalAlign.RIGHT);
+  const pos=(label:string,value:string,yy:number,delivery:boolean)=>{
+   this.panel(b,58,yy,42,42,delivery?'#ed9978':'#78aaa8',21);
+   this.refText(b,label,58,yy,42,42,label.length>1?23:27,'#fffdf3',true,Label.HorizontalAlign.CENTER);
+   this.refText(b,value,117,yy-1,558,45,30,'#292722',true);
+  };
+  if(pair){
+   if(current){pos('取1',base.shop+' · '+short(base.food),y+87,false);pos('取2',second.shop+' · '+short(second.food),y+136,false);pos('送1',base.place+(o.checkpoint?' · 已交付':' · '+o.firstStop+'m'),y+185,true);pos('送2',second.place+' · 再行'+(o.order.distance-o.firstStop)+'m',y+234,true)}
+   else{pos('取',base.shop+' → '+second.shop,y+87,false);pos('送',base.place+' → '+second.place,y+136,true)}
+  }else{
+   pos('取',base.shop,y+91,false);pos('送',base.place+'（'+base.distance+'m）',y+149,true);
+  }
+  const metaY=pair?(current?y+292:y+182):y+209;
+  this.panel(b,58,metaY,620,pair&&!current?40:46,pair?'#dcebea':urgent?'#fce9cf':'#fff0ce',12);
+  const note=pair?'顺路度 '+o.routeFit+'% · '+deadline+'秒 · 合单奖 +'+o.bonus:urgent?'餐品≥90% · 零违规':'备注：'+base.note;
+  if(urgent){this.refText(b,note,70,metaY+1,280,43,25,'#895337',true);this.refText(b,'备注：'+base.note,351,metaY+1,316,43,23,'#76532f',false)}else this.refText(b,note,70,metaY+1,596,43,26,pair?'#386b6c':'#76532f',true);
+  const btnY=y+h-(pair&&!current?78:86),accepted=this.service.pick().accepted&&o.mode===this.service.pick().mode;
+  const btnText=!current?'下一单 · 待系统派发':!live?o.reason:accepted?(o.checkpoint?'继续第二单':'继续本单'):pair?'接单出发 · 2单':urgent?'接急单出发':'接单出发';
+  const canRefuse=current&&live&&!accepted&&refusal.limit>0;
+  this.refBtn(b,btnText,58,btnY,canRefuse?445:620,66,live?skin:'stone',live?()=>void this.acceptOrder():undefined,live?33:26,live?(pair||urgent?'#fffdf4':'#583916'):'#8a7965');
+  if(canRefuse)this.refBtn(b,'拒接 '+refusal.remaining,516,btnY,162,66,refusal.remaining?'refCream':'stone',refusal.remaining?()=>void this.action(async()=>{const result=await this.service.command('reject',{assignmentId:o.assignmentId});if(this.page==='dispatch')this.dispatch(this.dispatchTab);if(!result.ok)this.notice(result.message)}):undefined,27,'#7e654e');
+ }
+ private async acceptOrder(){await this.action(async()=>{if(this.page!=='dispatch')return;let p=this.service.pick();const mode=(['normal','urgent','pair'] as const)[this.dispatchTab];if(p.accepted&&p.mode!==mode)return;if(!p.accepted){const r=await this.service.command('accept',{assignmentId:p.assignmentId,mode});if(!r.ok){this.notice(r.message);return}}
   if(this.page!=='dispatch'){if(this.page==='lobby')this.lobby();return}
   p=this.service.pick();if(!p.accepted)return;this.run=new RideRun(p,this.s.xp);this.attempt=p.assignmentId+'-'+Date.now();this.world.start(this.run);this.showRun();this.sounds.play('bell');if(this.videoEnabled)this.recorder.begin(this.attempt,this.s.recording)})}
  private badge(x:number,y:number,w:number,h:number){
@@ -583,6 +613,10 @@ export class RiderEntry extends Component {
   this.xpHud=this.text(top,'',299,227,72,37,19,'#298575',true);
   this.badge(388,226,120,39);this.icon(top,'bolt',407,245,24);
   this.speed=this.text(top,'',420,227,80,37,18,INK,true);
+  if(this.run!.mode!=='normal'){
+   const m=this.run!;
+   this.infoPill(this.content,m.mode==='pair'?'顺路拼单 · '+(m.firstDelivered?'已送1/2':m.secondPicked?'已取2/2 · 待交付':'已取1/2'):'高价急单 · 安全补贴 +'+m.bonus,231,277,410,37,m.mode==='pair'?'#dcebea':'#ffe4d1',m.mode==='pair'?'#386b6c':'#ab5836',23);
+  }
   if(this.run!.pilot){
    this.panel(this.content,28,300,194,106,'#fff3d7',27,'#ffe9b3');
    this.text(this.content,'稳行连击',40,305,170,31,21,'#90704b',true);
@@ -627,7 +661,7 @@ export class RiderEntry extends Component {
   this.shell(p,86,542,568,105,'well',25);
   this.text(p,this.run.order.food+' · '+this.run.order.place,100,550,540,47,29,INK,true);
   this.text(p,'已配送 '+Math.floor(this.run.distance)+' / '+this.run.order.distance+' 米',100,597,540,38,24,GREEN,true);
-  this.text(p,'返回大厅仍会保留当前订单。',85,672,570,56,27,'#8e7054');
+  this.text(p,this.run.firstDelivered?'第一站已保留，返回后从第二站继续。':'返回大厅仍会保留当前订单。',85,672,570,56,27,'#8e7054');
   this.clayButton(p,'继续配送',100,751,540,89,home?'cream':'gold',()=>this.showRun(),'bike',33);
   this.clayButton(p,'返回大厅',100,864,540,76,home?'gold':'cream',()=>{this.recorder.finish(this.attempt);this.run=undefined;this.lobby()},'home',30);
  }
@@ -694,6 +728,39 @@ export class RiderEntry extends Component {
   this.clayButton(p,'继续配送',85,1002,570,104,'gold',()=>this.showRun(),'bike',39);
   this.text(p,'下一段路也要平安出发',95,1120,550,43,22,'#9e7c56',true);
  }
+ private pairPickup(){
+  const run=this.run;if(!run||run.mode!=='pair'||run.secondPicked)return;
+  this.page='pickup';this.shade();const p=this.modal;
+  this.refCard(p,42,320,656,625,35);this.refCard(p,75,274,590,112,32,'refTeal');
+  this.refText(p,'顺路拼单 · 第二家店',99,289,542,76,40,'#fffdf6',true,Label.HorizontalAlign.CENTER);
+  this.icon(p,this.foodIcon(run.pairSecond.food),370,466,119);
+  this.refText(p,run.pairSecond.shop,78,529,584,62,40,'#3d665d',true,Label.HorizontalAlign.CENTER);
+  this.refCard(p,80,610,580,123,26);this.icon(p,'parcel',137,672,77);
+  this.refText(p,'取餐：'+run.pairSecond.food,193,619,454,47,31,'#372d23',true);
+  this.refText(p,'第一份已取 · 两份餐品一起配送',193,671,453,43,25,'#786957');
+  this.refBtn(p,'确认取餐 · 继续配送',80,789,580,101,'refTeal',()=>{if(this.page==='pickup'&&run.confirmPickup()){this.showRun();this.sounds.play('clear')}},36,'#fffdf4');
+ }
+ private pairHandoff(){
+  const run=this.run;if(!run||run.mode!=='pair'||run.firstDelivered)return;
+  this.page='handoff';this.shade();const p=this.modal;
+  this.refCard(p,42,300,656,696,35);this.refCard(p,75,259,590,114,32,'refTeal');
+  this.refText(p,'顺路拼单 · 第一站',99,274,542,76,40,'#fffdf6',true,Label.HorizontalAlign.CENTER);
+  this.icon(p,'check',370,436,110);
+  this.refText(p,'确认第一单交付',78,499,584,60,39,'#3f6f66',true,Label.HorizontalAlign.CENTER);
+  this.refCard(p,80,575,580,106,23);
+  this.icon(p,this.foodIcon(run.pairBase.food),130,627,64);
+  this.refText(p,run.pairBase.food+' · '+run.pairBase.place,180,585,459,48,30,'#372d23',true);
+  this.refText(p,'餐品完整 '+Math.round(run.quality)+'%',180,634,459,36,25,'#628f78');
+  this.refCard(p,80,700,580,105,23,'refCream');
+  this.icon(p,'pin',130,752,57);
+  this.refText(p,'下一站 '+run.pairSecond.place,178,709,465,50,31,'#372d23',true);
+  this.refText(p,run.pairSecond.food+' · 剩余 '+Math.round(run.order.distance-run.distance)+'m',178,759,465,35,25,'#786957');
+  this.refBtn(p,'确认交付 · 继续第二单',80,843,580,100,'refTeal',()=>void this.action(async()=>{
+   const data=run.result(false),result=await this.service.command('handoff',{...data,rideSeconds:run.rideSeconds});
+   if(!result.ok){this.notice(result.message);return}
+   if(this.page==='handoff'&&run.confirmHandoff(result.checkpoint)){this.recorder.mark(this.attempt);this.showRun();this.sounds.play('clear')}
+  }),35,'#fffdf4');
+ }
  private finish(complete:boolean){
   if(this.page!=='run'||!this.run)return;this.page='settle';this.run.held=false;this.settlingInput=this.run.result(complete);this.shade();const p=this.modal;
   this.shell(p,60,449,620,415);this.titleCard('结算中','blue',404,360,40);
@@ -705,9 +772,9 @@ export class RiderEntry extends Component {
   this.page='settle';this.shade();const p=this.modal;
   this.sounds.play(!r.complete?'miss':unlocked?'upgrade':'delivery');
   const video=this.videoEnabled&&this.s.recording,card=this.platform.canShareCard;
-  this.shell(p,38,174,664,video||card?1050:940);this.titleCard('骑手配送小票','blue',124,486,39);
+  this.shell(p,38,174,664,video||card?1050:940);this.titleCard(r.mode==='pair'?'顺路拼单小票':r.mode==='urgent'?'高价急单小票':'骑手配送小票','blue',124,486,39);
   this.icon(p,r.complete?'check':'warning',120,270,70);
-  this.text(p,r.complete?'送达成功！':'本单已结束',168,238,484,63,47,INK,true,Label.HorizontalAlign.LEFT);
+  this.text(p,r.mode==='pair'?'已交付 '+r.deliveredCount+'/2 单':r.complete?'送达成功！':'本单已结束',168,238,484,63,47,INK,true,Label.HorizontalAlign.LEFT);
   this.text(p,r.food+' · '+r.place,169,303,470,52,26,'#946f50',false,Label.HorizontalAlign.LEFT);
   this.panel(p,71,375,598,184,'#ead4ac',32,'#fffcee');
   this.panel(p,78,382,584,170,'#fff4d9',29,'#fffdf3');
@@ -726,7 +793,7 @@ export class RiderEntry extends Component {
    this.text(p,caption,x+80,y+7,206,34,23,'#967456',true,Label.HorizontalAlign.LEFT);
    this.text(p,val,x+80,y+39,206,44,32,color,true,Label.HorizontalAlign.LEFT);
   });
-  const summary=unlocked?'装备升级 · '+C.GEAR[C.gearFor(this.s.xp)].name:r.tag||'安全送达比什么都重要';
+  const summary=r.mode==='pair'?'拼单完成 '+r.deliveredCount+'/2 · 合单奖 +'+r.modeBonus:r.mode==='urgent'?'安全急单补贴 +'+r.modeBonus:unlocked?'装备升级 · '+C.GEAR[C.gearFor(this.s.xp)].name:r.tag||'安全送达比什么都重要';
   this.infoPill(p,summary,75,795,590,58,unlocked?'#d3ebc8':'#f4dfbb',unlocked?'#397f57':'#89613e',27);
   const today=C.stats(this.s,C.dayKey(this.service.now())).orders;
   if(r.pilotStage){
@@ -899,11 +966,11 @@ export class RiderEntry extends Component {
    // China business day begins at 05:00. Four six-hour buckets reflect actual settlements.
    groups=[5,11,17,23].map((h,i)=>{
     const subset=settled.filter((r:any)=>{const hour=new Date(r.at+8*3600000).getUTCHours();return Math.floor(((hour+19)%24)/6)===i});
-    return {label:String(h).padStart(2,'0')+':00',complete:subset.filter((r:any)=>r.complete).length,safe:this.safeCount(subset)}
+    return {label:String(h).padStart(2,'0')+':00',complete:subset.reduce((n:number,r:any)=>n+(r.deliveredCount??(r.complete?1:0)),0),safe:this.safeCount(subset)}
    });
   }else{
    const last=Array.from({length:4},(_,i)=>C.dayKey(this.service.now()-(3-i)*86400000));
-   groups=last.map(d=>{const subset=settled.filter((r:any)=>r.day===d);return {label:d.slice(5),complete:subset.filter((r:any)=>r.complete).length,safe:this.safeCount(subset)}});
+   groups=last.map(d=>{const subset=settled.filter((r:any)=>r.day===d);return {label:d.slice(5),complete:subset.reduce((n:number,r:any)=>n+(r.deliveredCount??(r.complete?1:0)),0),safe:this.safeCount(subset)}});
   }
   const max=Math.max(1,...groups.map(g=>g.complete));
   const base=720;
@@ -947,7 +1014,7 @@ export class RiderEntry extends Component {
    this.refCard(p,38,y,664,77,21);
    this.icon(p,r.kind==='reject'?'warning':this.foodIcon(r.food),91,y+39,61);
    this.refText(p,r.food+' · '+r.place,132,y+5,409,37,27,'#322820',true);
-   const status=r.kind==='reject'?'拒接':r.complete?'已送达':'未完成';
+   const status=r.kind==='reject'?'拒接':r.mode==='pair'?'拼单 '+r.deliveredCount+'/2':r.complete?'已送达':'未完成';
    this.refText(p,(day?'':r.day.slice(5)+' ')+this.displayTime(r.at)+' '+status,132,y+42,423,30,23,'#7d7063');
    const score=r.kind==='reject'?'拒接':(r.income>0?'+':'')+this.money(r.income);
    this.refText(p,score,545,y+9,132,59,30,r.kind==='reject'||r.income<0?'#d47758':'#332921',true,Label.HorizontalAlign.RIGHT);
@@ -957,7 +1024,7 @@ export class RiderEntry extends Component {
   this.refBtn(p,'下一页',533,1135,169,50,index<maxPage?'refCream':'stone',index<maxPage?()=>this.history(day,index+1):undefined,25,'#7b6754');
  }
  update(dt:number){if(this.hidden)return;if((this.page==='lobby'||this.page==='dispatch')&&!this.busy&&this.lastDay!==C.dayKey(this.service.now())){if(this.page==='dispatch')this.dispatch();else this.lobby()}
-  if(this.page==='run'&&this.run){const k=this.run.tick(dt);this.sounds.update(this.run,dt);this.world.update(this.run);this.updateControls(dt,this.run);this.refreshHUD();for(const pickup of this.run.pickedThisFrame)this.pickupFeedback(pickup);this.updateXPFeedback(dt);this.updatePilotFeedback(dt,this.run);if(k==='event')this.event();else if(k==='complete'||k==='failed')this.finish(k==='complete')}
+  if(this.page==='run'&&this.run){const k=this.run.tick(dt);this.sounds.update(this.run,dt);this.world.update(this.run);this.updateControls(dt,this.run);this.refreshHUD();for(const pickup of this.run.pickedThisFrame)this.pickupFeedback(pickup);this.updateXPFeedback(dt);this.updatePilotFeedback(dt,this.run);if(k==='event')this.event();else if(k==='pickup')this.pairPickup();else if(k==='handoff')this.pairHandoff();else if(k==='complete'||k==='failed')this.finish(k==='complete')}
   else if(this.page==='event'&&this.mini&&this.pointer){
    const v=this.mini,result=v.step(Math.min(.1,dt));
    this.pointer.setPosition(-265+530*v.value,H/2-897,0);

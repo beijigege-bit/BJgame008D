@@ -530,8 +530,8 @@ export class RiderWorld {
         this.focus.set(path.x+aim*path.cos,2.36,-aim*path.sin);
         this.camera.node.lookAt(this.focus);
         if(this.stopPad){
-            this.onLane(this.stopPad,run.stopLane,run.order.distance*this.worldScale,pos);
-            this.stopPad.active=(run.order.distance-run.distance)*this.worldScale<VISIBLE_AHEAD;
+            this.onLane(this.stopPad,run.targetLane,run.targetStop*this.worldScale,pos);
+            this.stopPad.active=(run.targetStop-run.distance)*this.worldScale<VISIBLE_AHEAD;
         }
         for(const [pickup,v] of this.experienceNodes){
             const at=pickup.at*this.worldScale;

@@ -159,7 +159,7 @@ test('clay panels expose locked dispatch, safe thumb zones, history and vehicle 
  const {default:C}=await import('../assets/scripts/RiderCore.ts');
  r.service.state=C.empty();r.lobby();
  r.dispatch();assert.ok(button(r.content,'接单出发'));assert.ok(!button(r.content,'拒接 0'));
- const first=r.service.pick().assignmentId;action(r.content,'接单条件');assert.equal(r.page,'settings');action(r.modal,'完成设置');assert.equal(r.service.pick().assignmentId,first);
+ const first=r.service.pick().assignmentId;fire(all(r.content).find(n=>n.name==='DispatchSettings'));assert.equal(r.page,'settings');action(r.modal,'完成设置');assert.equal(r.service.pick().assignmentId,first);
  r.settings();checkButtons(r.modal);assert.ok(button(r.modal,'短途'));assert.equal(button(r.modal,'短途').listeners.up,undefined);action(r.modal,'完成设置');
  r.s.xp=400;r.settings();checkButtons(r.modal);action(r.modal,'短途');await flush();
  assert.equal(C.dispatchState(r.s).settings.distance,'near');assert.equal(r.page,'settings');action(r.modal,'完成设置');
@@ -399,7 +399,7 @@ test('redesigned business pages have one real order, live personal statistics, s
  const r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();
  r.dispatch();const first=r.service.pick(),now=r.service.now(),day=C.dayKey(now);
  assert.equal(labelText(r.content).filter(t=>t===first.order.food).length,1);
- assert.ok(!labelText(r.content).some(t=>/抢单|高价急单|顺路拼单|¥/.test(t)));
+ assert.ok(!labelText(r.content).some(t=>/抢单|¥/.test(t)));
  assert.ok(button(r.content,'接单出发')?.listeners.up?.length);
  assert.ok(!button(r.content,'拒接 0'));
  for(let i=0;i<5;i++){
@@ -440,11 +440,11 @@ test('business pages reserve the native capsule and avoid overlapping touch targ
  }
  try{
   info={windowWidth:375,windowHeight:667,statusBarHeight:44,safeArea:{left:0,right:375,top:44,bottom:633}};cap={left:285,right:365,top:45,bottom:72};
-  r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.s.xp=400;
+  r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.s.xp=400;r.s.nextOrder=4;
   for(const [w,h,status,bottom,left,cb] of [[375,667,44,633,285,72],[393,852,59,818,290,95],[320,568,24,544,216,52],[768,1024,25,1004,630,55]]){
    screen.windowSize={width:w,height:h};info={windowWidth:w,windowHeight:h,statusBarHeight:status,safeArea:{left:0,right:w,top:status,bottom}};cap={left,right:w-8,top:status,bottom:cb};
    const s=Math.min(w/740,h/1334),y=(1334-h/s)/2,low=y+cb/s,high=y+bottom/s;
-   for(const page of [()=>r.dispatch(),()=>r.history(),()=>r.career()]){
+   for(const page of [()=>r.dispatch(0),()=>r.dispatch(1),()=>r.dispatch(2),()=>r.history(),()=>r.career()]){
     page();const targets=all(r.content).filter(n=>n.listeners.up?.length&&n.getComponent(UITransform)).map(n=>rect(n,r.content));
     assert.ok(targets.length>=4);
     for(const [x1,y1,x2,y2] of targets){
@@ -466,12 +466,35 @@ test('default 3D lobby is distinct from the order page; back and resume do not a
  assert.equal(r.page,'lobby');assert.ok(labelText(r.content).includes('开始跑单'));assert.ok(!r.businessBody&&!r.businessFooter);assert.ok(!button(r.content,'接单出发'));
  await r.acceptOrder();assert.equal(r.page,'lobby');assert.equal(r.service.pick().accepted,false);
  fire(all(r.content).find(n=>n.name==='OpenDispatch'));assert.equal(r.page,'dispatch');assert.ok(button(r.content,'接单出发'));assert.equal(r.service.pick().assignmentId,original.assignmentId);assert.equal(r.service.pick().accepted,false);assert.equal(r.run,undefined);
- action(r.content,'接单条件');assert.equal(r.page,'settings');action(r.modal,'完成设置');assert.equal(r.page,'dispatch');
- action(r.content,'装备成长');assert.equal(r.page,'gear');action(r.modal,'×');assert.equal(r.page,'dispatch');
+ fire(all(r.content).find(n=>n.name==='DispatchSettings'));assert.equal(r.page,'settings');action(r.modal,'完成设置');assert.equal(r.page,'dispatch');
+ fire(all(r.content).find(n=>n.name==='DispatchGear'));assert.equal(r.page,'gear');action(r.modal,'×');assert.equal(r.page,'dispatch');
  action(r.content,'‹');assert.equal(r.page,'lobby');assert.equal(r.service.pick().assignmentId,original.assignmentId);
  fire(all(r.content).find(n=>n.name==='OpenDispatch'));action(r.content,'接单出发');await flush();assert.equal(r.page,'run');assert.equal(r.service.pick().accepted,true);
  r.pause(true);action(r.modal,'返回大厅');assert.equal(r.page,'lobby');assert.ok(labelText(r.content).includes('继续本单'));assert.equal(r.service.pick().assignmentId,original.assignmentId);
  fire(all(r.content).find(n=>n.name==='OpenDispatch'));assert.equal(r.page,'dispatch');assert.ok(button(r.content,'继续本单'));assert.equal(r.run,undefined);assert.equal(r.service.pick().accepted,true);
  action(r.content,'继续本单');await flush();assert.equal(r.page,'run');assert.equal(r.run.assignmentId,original.assignmentId);
+ r.onDestroy();
+});
+
+
+test('three dispatch tabs select real mode, urgent settlement and paired pickup/handoff/resume run through native page entry points',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.s.xp=175;r.s.nextOrder=3;r.lobby();
+ fire(all(r.content).find(n=>n.name==='OpenDispatch'));const first=r.service.pick();
+ assert.ok(labelText(r.content).includes('高价急单'));assert.ok(labelText(r.content).includes('顺路拼单'));
+ fire(all(r.content).find(n=>n.name==='OrderTab1'));assert.equal(r.dispatchTab,1);
+ assert.ok(button(r.content,'接急单出发'));assert.equal(r.service.pick().assignmentId,first.assignmentId);
+ action(r.content,'接急单出发');await flush();assert.equal(r.page,'run');assert.equal(r.run.mode,'urgent');assert.equal(r.clock.string,'00:42');
+ r.run.distance=r.run.order.distance-.05;r.run.eventStarted=r.run.eventDone=true;r.run.quality=100;r.run.lane=r.run.stopLane;r.run.x=(r.run.stopLane-1)*2.25;r.run.held=false;r.run.speed=15;
+ r.update(.05);await flush();assert.equal(r.page,'settle');assert.ok(r.lastResult.modeBonus>0);action(r.modal,'再跑一单');assert.equal(r.page,'lobby');
+ fire(all(r.content).find(n=>n.name==='OpenDispatch'));fire(all(r.content).find(n=>n.name==='OrderTab2'));action(r.content,'接单出发 · 2单');await flush();
+ assert.equal(r.run.mode,'pair');assert.equal(r.page,'run');
+ r.run.distance=59.9;r.update(.05);assert.equal(r.page,'pickup');assert.ok(button(r.modal,'确认取餐 · 继续配送'));action(r.modal,'确认取餐 · 继续配送');assert.equal(r.page,'run');assert.ok(r.run.secondPicked);
+ r.run.distance=r.run.eventAt-.05;r.update(.05);assert.equal(r.page,'event');r.resolve(true);assert.equal(r.page,'reveal');r.showRun();
+ r.run.distance=r.run.firstStop-.05;r.run.held=false;r.run.speed=15;r.run.lane=1;r.run.x=0;r.update(.05);assert.equal(r.page,'handoff');
+ action(r.modal,'确认交付 · 继续第二单');await flush();assert.equal(r.page,'run');assert.ok(r.run.firstDelivered);const saved=r.service.pick().checkpoint;assert.ok(saved);
+ r.pause(true);action(r.modal,'返回大厅');assert.equal(r.page,'lobby');
+ fire(all(r.content).find(n=>n.name==='OpenDispatch'));assert.equal(r.dispatchTab,2);action(r.content,'继续第二单');await flush();assert.equal(r.run.distance,saved.distance);assert.ok(r.run.firstDelivered);
+ r.run.distance=r.run.order.distance-.05;r.run.quality=100;r.run.held=false;r.run.speed=15;r.run.lane=r.run.stopLane;r.run.x=(r.run.stopLane-1)*2.25;r.update(.05);await flush();assert.equal(r.page,'settle');assert.equal(r.lastResult.deliveredCount,2);assert.equal(C.stats(r.s).orders,3);assert.equal(r.s.ledger.length,2);
  r.onDestroy();
 });

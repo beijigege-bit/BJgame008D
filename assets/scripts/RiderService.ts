@@ -22,7 +22,7 @@ export class RiderService{
  async init(){if(this.apiBase){if(!this.token){const r=await this.request('/api/session',{},'');this.token=r.token;this.platform.set(KEY+'-token',r.token)}this.apply(await this.request('/api/ledger'))}else {C.pick(this.state,this.now());this.save()}}
  pick(){const p=C.pick(this.state,this.now());this.save();return p}
  async command(action:string,payload:any){if(this.apiBase){const r=await this.request('/api/dispatch',{opId:'op-'+Date.now()+'-'+Math.random().toString(36).slice(2),action,...payload});this.apply(r.snapshot);return r.result}
-  const s=this.state,t=this.now(),r=action==='accept'?C.accept(s,payload.assignmentId,t):action==='reject'?C.refuse(s,payload.assignmentId,t):C.setPreferences(s,payload.preferences);
+  const s=this.state,t=this.now(),r=action==='accept'?C.accept(s,payload.assignmentId,t,payload.mode||'normal'):action==='reject'?C.refuse(s,payload.assignmentId,t):action==='handoff'?C.confirmHandoff(s,payload.assignmentId,payload,t):C.setPreferences(s,payload.preferences);
   this.save();return r;
  }
  async settle(input:any){if(this.apiBase){const r=await this.request('/api/settle',input);this.apply(r.snapshot);return r.result}

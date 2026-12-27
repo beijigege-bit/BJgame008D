@@ -14,8 +14,9 @@ export class RideRun {
  eventAt:number;stopLane:number;gear:any;order:any;event:any;assignmentId:string;index:number;tag='';message='';
  pilot?:PilotPlan;worldScale=.72;combo=0;bestCombo=0;safeGates=0;rideSeconds=0;eventSeconds=0;stumble=0;
  feedback?:GateFeedback;private messageFor=0;
+ mode:'normal'|'urgent'|'pair'='normal'; firstStop=0; firstDelivered=false; firstQuality=0; pairBase:any;pairSecond:any; bonus=0; private handoffWaiting=false; secondPicked=false; private pickupWaiting=false;
  constructor(p:any,xp:number){
-  this.order=p.order;this.event=p.event;this.index=p.index;this.assignmentId=p.assignmentId;
+  this.order=p.order;this.event=p.event;this.index=p.index;this.assignmentId=p.assignmentId;this.mode=p.mode||'normal';this.firstStop=p.firstStop||0;this.pairBase=p.base;this.pairSecond=p.secondary;this.bonus=p.bonus||0;
   const d=C.gearFor(xp);this.gear=C.GEAR[d];this.time=Math.ceil(p.order.distance/13)+13;
   this.eventAt=p.order.distance*.57;this.stopLane=(p.index+2)%3;
   const plan=C.routePlan(p.order,p.index,d);
@@ -25,18 +26,34 @@ export class RideRun {
    this.pilot={...plan.pilot,gates:plan.pilot.gates.map((g:any)=>({...g,passed:false}))};
    this.time=this.pilot.deadline;this.eventAt=this.pilot.eventAt;this.worldScale=this.pilot.worldScale;
   }
+  if(this.mode==='pair'&&p.checkpoint){
+   const c=p.checkpoint;this.distance=c.distance;this.time=c.remaining;this.quality=c.quality;this.rideSeconds=c.rideSeconds;
+   this.secondPicked=true;this.firstDelivered=true;this.firstQuality=c.quality;this.eventStarted=this.eventDone=true;this.good=c.good;this.violations=c.violations;
+   this.lane=1;this.x=0;this.obstacles.forEach(o=>{if(o.at<=this.distance)o.hit=true});
+   this.pilot?.gates.forEach(g=>{if(g.at<=this.distance)g.passed=true});
+   const ids=new Set(c.experienceIds);this.pickups.forEach(p=>{if(p.at<=this.distance){p.passed=true;p.collected=ids.has(p.id)}});
+  }
  }
  get parkingAt(){return this.pilot?.parkingAt??this.order.distance-65}
+ get nearingFirstStop(){return this.mode==='pair'&&!this.firstDelivered&&this.distance>=this.firstStop-38}
+ get targetStop(){return this.mode==='pair'&&!this.secondPicked?60:this.mode==='pair'&&!this.firstDelivered?this.firstStop:this.order.distance}
+ get targetLane(){return this.mode==='pair'&&!this.firstDelivered?1:this.stopLane}
  get nextGate(){return this.pilot?.gates.find(g=>!g.passed&&g.at>=this.distance)}
  get phase(){
   if(!this.pilot)return '';
+  if(this.mode==='pair'&&!this.secondPicked)return '顺路取第二单';
+  if(this.nearingFirstStop)return '第一站停靠';
   if(this.distance>=this.parkingAt)return '安全停靠';
+  if(this.mode==='pair')return this.firstDelivered?'第二单配送':'两单顺路配送';
+  if(this.mode==='urgent')return '高价急单';
   if(this.eventDone)return this.pilot.stage===3?'雨后挑战':'连续避障';
   if(this.distance>=this.order.distance*.13)return this.pilot.stage===2?'施工绕行':'交错切道';
   return '热身出发';
  }
  get pilotHint(){
   if(!this.pilot)return '';
+  if(this.mode==='pair'&&!this.secondPicked&&this.distance>=24)return '前方第二家店 · 安全取餐';
+  if(this.nearingFirstStop)return this.lane===1?'第一站 · 松手停靠':'第一站 · 切至中间绿区';
   if(this.distance>=this.parkingAt)return this.lane===this.stopLane?'松手减速 · 绿区停靠':(this.lane<this.stopLane?'向右':'向左')+'切道 · 绿区停车';
   const g=this.nextGate;
   if(g&&(g.at-this.distance)*this.worldScale<34){
@@ -66,9 +83,11 @@ export class RideRun {
    this.feedback={kind:'impact',combo:0,loss:Math.max(1,Math.round(previous-this.quality)),milestone:false};
   }
  }
- tick(dt:number):'event'|'complete'|'failed'|'running' {
+ tick(dt:number):'event'|'pickup'|'handoff'|'complete'|'failed'|'running' {
   this.impact=undefined;this.pickedThisFrame=[];this.feedback=undefined;
   if(this.finished)return 'failed';
+  if(this.pickupWaiting)return 'pickup';
+  if(this.handoffWaiting)return 'handoff';
   const priorDistance=this.distance,priorX=this.x,priorSpeed=this.speed;
   dt=Math.max(0,Math.min(.1,dt));
   this.rideSeconds+=dt;this.messageFor=Math.max(0,this.messageFor-dt);
@@ -79,7 +98,7 @@ export class RideRun {
   // All pilot paces keep legal display speed <=25; an unhurried safe route fits the timer.
   const rate=this.pilot?this.order.distance/this.pilot.coast+
     (this.order.distance/this.pilot.fast-this.order.distance/this.pilot.coast)*(this.speed-15)/10:this.speed*.8;
-  this.distance=Math.min(this.order.distance,this.distance+Math.max(0,rate)*dt);this.time-=dt;
+  this.distance=Math.min(this.targetStop,this.distance+Math.max(0,rate)*dt);this.time-=dt;
   this.x+=((this.lane-1)*2.25-this.x)*Math.min(1,dt*10);
   const cross=(at:number)=>this.distance>priorDistance?Math.max(0,Math.min(1,(at-priorDistance)/(this.distance-priorDistance))):1;
   if(this.pilot){
@@ -110,7 +129,13 @@ export class RideRun {
    const k=cross(pickup.at),x=priorX+(this.x-priorX)*k;
    if(Math.abs(x-(pickup.lane-1)*2.25)<=.9){pickup.collected=true;this.pickedThisFrame.push(pickup)}
   }
+  if(this.mode==='pair'&&!this.secondPicked&&this.distance>=60){this.held=false;this.speed=15;this.pickupWaiting=true;return 'pickup'}
   if(!this.eventStarted&&this.distance>=this.eventAt){this.eventStarted=true;this.held=false;return 'event'}
+  if(this.mode==='pair'&&!this.firstDelivered&&this.distance>=this.firstStop){
+   if(this.lane!==1||Math.abs(this.x)>.9||this.held||this.speed>17.5){this.quality=Math.max(1,this.quality-8);this.combo=0}
+   else{this.quality=Math.min(100,this.quality+2);this.safe('slow')}
+   this.held=false;this.speed=15;this.handoffWaiting=true;return 'handoff';
+  }
   if(this.distance>=this.parkingAt)this.message=this.lane===this.stopLane?'松手减速，规范停靠':(this.lane<this.stopLane?'靠右':'靠左')+' · 绿区停车';
   if(this.distance>=this.order.distance){
    this.finished=true;
@@ -126,7 +151,9 @@ export class RideRun {
   else{this.quality=Math.max(0,this.quality-(this.event.kind==='balance'?12:6));if(this.pilot)this.combo=0;if(this.event.id==='E08'||this.event.id==='E06')this.violations++}
   return true;
  }
- result(complete:boolean){return {id:this.assignmentId,assignmentId:this.assignmentId,orderId:this.order.id,eventId:this.eventDone?this.event.id:'',eventTitle:this.eventDone?this.event.title:'',quality:this.quality,complete,good:this.good,violations:this.violations,distance:this.distance,tag:this.tag,experienceIds:this.pickups.filter(p=>p.collected).map(p=>p.id),...(this.pilot?{pilotStage:this.pilot.stage,bestCombo:this.bestCombo,safeGates:this.safeGates,rideSeconds:this.rideSeconds,eventSeconds:this.eventSeconds}:{})}}
+ confirmPickup(){if(this.mode!=='pair'||!this.pickupWaiting)return false;this.secondPicked=true;this.pickupWaiting=false;return true}
+ confirmHandoff(checkpoint:any){if(this.mode!=='pair'||!this.handoffWaiting||!checkpoint)return false;this.firstDelivered=true;this.firstQuality=checkpoint.quality;this.time=checkpoint.remaining;this.handoffWaiting=false;return true}
+ result(complete:boolean){return {id:this.assignmentId,assignmentId:this.assignmentId,orderId:this.order.id,eventId:this.eventDone?this.event.id:'',eventTitle:this.eventDone?this.event.title:'',quality:this.quality,complete,good:this.good,violations:this.violations,distance:this.distance,tag:this.tag,firstDelivered:this.firstDelivered,firstQuality:this.firstQuality,experienceIds:this.pickups.filter(p=>p.collected).map(p=>p.id),...(this.pilot?{pilotStage:this.pilot.stage,bestCombo:this.bestCombo,safeGates:this.safeGates,rideSeconds:this.rideSeconds,eventSeconds:this.eventSeconds}:{})}}
 }
 export class EventMini{
  value=.48;elapsed=0;stable=0;held=false;kind:string;constructor(kind:string){this.kind=kind}

@@ -69,5 +69,19 @@ for(const [i,[name,open]] of pages.entries()){
  open();const cn=createCanvas(W,H),ctx=cn.getContext('2d');ctx.fillStyle='#f5f1e6';ctx.fillRect(0,0,W,H);ctx.translate(W/2,H/2);draw(ctx,r.content);
  writeFileSync(out+name+'.png',cn.toBuffer('image/png'));g.drawImage(cn,i*W,0);
 }
-writeFileSync(out+'overview.jpg',overview.toBuffer('image/jpeg',92));r.onDestroy();
+writeFileSync(out+'overview.jpg',overview.toBuffer('image/jpeg',92));
+const modes=createCanvas(W*3,H),mg=modes.getContext('2d');
+for(const [i,name] of ['dispatch','urgent','pair'].entries()){
+ r.dispatch(i);const cn=createCanvas(W,H),ctx=cn.getContext('2d');ctx.fillStyle='#f5f1e6';ctx.fillRect(0,0,W,H);ctx.translate(W/2,H/2);draw(ctx,r.content);
+ writeFileSync(out+name+'.png',cn.toBuffer('image/png'));mg.drawImage(cn,i*W,0);
+}
+writeFileSync(out+'dispatch-modes.jpg',modes.toBuffer('image/jpeg',92));
+// Actual popup nodes on a neutral backing; 3D renderer is deliberately not simulated.
+const pair=C.modeOffer(r.s,'pair',now);C.accept(r.s,pair.assignmentId,now,'pair');
+const {RideRun}=await import('../assets/scripts/RideRun.ts');r.run=new RideRun(C.pick(r.s,now),r.s.xp);
+for(const [name,open] of [['pair-pickup',()=>{r.run.distance=60;r.pairPickup()}],['pair-handoff',()=>{r.run.secondPicked=true;r.run.distance=r.run.firstStop;r.pairHandoff()}]]){
+ open();const cn=createCanvas(W,H),ctx=cn.getContext('2d');ctx.fillStyle='#bcd3ca';ctx.fillRect(0,0,W,H);ctx.translate(W/2,H/2);draw(ctx,r.modal);
+ writeFileSync(out+name+'.png',cn.toBuffer('image/png'));
+}
+r.onDestroy();
 console.log(out);
