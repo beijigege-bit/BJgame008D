@@ -3,6 +3,7 @@ export type Obstacle={at:number;lane:number;type:string;hit:boolean;gateId?:stri
 export type ExperiencePickup={id:string;at:number;lane:number;passed:boolean;collected:boolean};
 export type PilotGate={id:string;at:number;lane:number;kind:'single'|'double'|'slow';type:string;passed:boolean};
 type PilotPlan={stage:number;name:string;fast:number;coast:number;deadline:number;eventAt:number;parkingAt:number;worldScale:number;gates:PilotGate[]};
+const BOOST_GAIN=.70;
 export type GateFeedback={kind:'safe'|'slow'|'impact';combo:number;loss:number;milestone:boolean};
 export class RideRun {
  impact?:Obstacle;
@@ -15,6 +16,8 @@ export class RideRun {
  pilot?:PilotPlan;worldScale=.72;combo=0;bestCombo=0;safeGates=0;rideSeconds=0;eventSeconds=0;stumble=0;
  feedback?:GateFeedback;private messageFor=0;
  mode:'normal'|'urgent'|'pair'='normal'; firstStop=0; firstDelivered=false; firstQuality=0; pairBase:any;pairSecond:any; bonus=0; private handoffWaiting=false; secondPicked=false; private pickupWaiting=false;
+ private cruiseRate=20; // Previous full throttle on orders four and up (25 * 0.8).
+ private boostGain=BOOST_GAIN;
  constructor(p:any,xp:number){
   this.order=p.order;this.event=p.event;this.index=p.index;this.assignmentId=p.assignmentId;this.mode=p.mode||'normal';this.firstStop=p.firstStop||0;this.pairBase=p.base;this.pairSecond=p.secondary;this.bonus=p.bonus||0;
   const d=C.gearFor(xp);this.gear=C.GEAR[d];this.time=Math.ceil(p.order.distance/13)+13;
@@ -22,8 +25,12 @@ export class RideRun {
   const plan=C.routePlan(p.order,p.index,d);
   this.obstacles=plan.obstacles;
   this.pickups=plan.pickups.map((v:any)=>({...v,passed:false,collected:false}));
-  if(plan.pilot){
+  if('pilot' in plan&&plan.pilot){
    this.pilot={...plan.pilot,gates:plan.pilot.gates.map((g:any)=>({...g,passed:false}))};
+   // Regular rides cruise at the previous peak. Special modes use their own timed routes.
+   const {fast,coast}=this.pilot;
+   this.cruiseRate=this.order.distance/(this.mode==='normal'?fast:coast);
+   if(this.mode!=='normal')this.boostGain=coast/fast-1;
    this.time=this.pilot.deadline;this.eventAt=this.pilot.eventAt;this.worldScale=this.pilot.worldScale;
   }
   if(this.mode==='pair'&&p.checkpoint){
@@ -56,7 +63,7 @@ export class RideRun {
   if(this.nearingFirstStop)return this.lane===1?'第一站 · 松手停靠':'第一站 · 切至中间绿区';
   if(this.distance>=this.parkingAt)return this.lane===this.stopLane?'松手减速 · 绿区停靠':(this.lane<this.stopLane?'向右':'向左')+'切道 · 绿区停车';
   const g=this.nextGate;
-  if(g&&(g.at-this.distance)*this.worldScale<34){
+  if(g&&(g.at-this.distance)*this.worldScale<42){
    if(g.kind==='slow')return '减速带 · 松手慢行';
    const dir=this.lane===g.lane?'保持车道':this.lane<g.lane?'向右切道':'向左切道';
    return (g.type==='barrier'||g.type==='cart'?'施工绕行':g.type==='water'?'避开积水':'前方障碍')+' · '+dir;
@@ -94,10 +101,8 @@ export class RideRun {
   const target=this.pilot&&this.stumble>0?12:this.held?25:15;
   this.stumble=Math.max(0,this.stumble-dt);
   this.speed+=(target-this.speed)*Math.min(1,dt*5);
-  // Separates the fictional route's measured distance from presentation speed.
-  // All pilot paces keep legal display speed <=25; an unhurried safe route fits the timer.
-  const rate=this.pilot?this.order.distance/this.pilot.coast+
-    (this.order.distance/this.pilot.fast-this.order.distance/this.pilot.coast)*(this.speed-15)/10:this.speed*.8;
+  // The 15–25 gauge interpolates between the route's cruising and boosted paces.
+  const rate=this.cruiseRate*(1+this.boostGain*(this.speed-15)/10);
   this.distance=Math.min(this.targetStop,this.distance+Math.max(0,rate)*dt);this.time-=dt;
   this.x+=((this.lane-1)*2.25-this.x)*Math.min(1,dt*10);
   const cross=(at:number)=>this.distance>priorDistance?Math.max(0,Math.min(1,(at-priorDistance)/(this.distance-priorDistance))):1;

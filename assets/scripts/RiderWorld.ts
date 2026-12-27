@@ -1,4 +1,4 @@
-import {Camera,Color,EffectAsset,Layers,Material,Mesh,MeshRenderer,Node,RenderTexture,utils,screen,Vec3} from 'cc';
+import {Camera,Color,EffectAsset,isValid,Layers,Material,Mesh,MeshRenderer,Node,RenderTexture,utils,screen,Vec3} from 'cc';
 import type {RideRun,Obstacle,ExperiencePickup,PilotGate} from './RideRun';
 import {ClayMesh} from './ClayMesh';
 import * as courier from './Courier';
@@ -17,6 +17,7 @@ const DEG=180/Math.PI;
 // Order time, collision windows and the 25 km/h speed cap stay in RideRun.
 const STREET_UNITS_PER_METRE = 0.72;
 const VISIBLE_AHEAD = 48;
+const STUDIO_LAYER=1<<10;
 const laneX=(lane:number)=>(lane-1)*LANE;
 
 export class RiderWorld {
@@ -37,6 +38,7 @@ export class RiderWorld {
     private stopPad?:Node;
     private focus=new Vec3();
     private showcase?:Node;
+    private studioCamera?:Camera;
     private preview?:RenderTexture;
     private city:Mobile[]=[];
     private elapsed=0;
@@ -61,9 +63,9 @@ export class RiderWorld {
     private experienceBursts:{pickup:ExperiencePickup,node:Node,stars:Node[],age:number}[]=[];
 
     constructor(parent:Node,clay:EffectAsset|null) {
-        this.root=this.part('ClayCity3D',parent);
+        this.root=this.part('ClayCity3D',parent,Layers.Enum.DEFAULT);
         this.camera=this.part('ChaseCamera',this.root).addComponent(Camera);
-        this.camera.priority=0;
+        this.camera.priority=1; // Offscreen studio first, street second, UI last.
         this.camera.visibility=Layers.Enum.DEFAULT;
         this.camera.clearColor=new Color(185,221,233,255);
         this.camera.clearFlags=Camera.ClearFlag.SOLID_COLOR;
@@ -100,9 +102,9 @@ export class RiderWorld {
         this.showLobby(0);
     }
 
-    private part(name:string,parent:Node){
+    private part(name:string,parent:Node,layer=parent.layer){
         const n=new Node(name);
-        n.layer=Layers.Enum.DEFAULT;
+        n.layer=layer;
         parent.addChild(n);
         return n;
     }
@@ -231,6 +233,7 @@ export class RiderWorld {
 
     /** Called every foreground frame, even in lobby and lightbox previews. */
     animate(dt:number,run?:RideRun){
+        if(this.showcase)this.syncStudioTarget();
         const step=Math.max(0,Math.min(.1,dt));
         this.elapsed+=step;
         this.updateCity();
@@ -355,21 +358,54 @@ export class RiderWorld {
         this.camera.fov=2*Math.atan((running ? .544+.064*this.rush : .487)*this.portraitFit)*DEG;
     }
 
-    // A separate camera renders the actual unlocked or previewed vehicle into the equipment card.
-    inspect(level:number) {
+    // Reuse one camera and one texture across equipment, events and reveals.
+    // Configure the target before enabling the camera so it never starts on the street window.
+    private openStudio(name:string){
         this.hidePreview();
-        const group=this.showcase=this.part('VehicleStudio',this.root);
-        const layer=1<<10;
-        const camera=this.part('StudioCamera',group).addComponent(Camera);
-        camera.visibility=layer;
-        camera.priority=1;
-        camera.clearFlags=Camera.ClearFlag.SOLID_COLOR;
-        camera.clearColor=new Color(0,0,0,0);
-        camera.fov=32;
-        camera.near=.1;
-        camera.far=18;
+        if(!this.preview){
+            this.preview=new RenderTexture();
+            this.preview.reset({width:832,height:480});
+        }
+        if(!this.studioCamera){
+            const node=this.part('StudioCamera',this.root,STUDIO_LAYER);
+            node.active=false;
+            const camera=this.studioCamera=node.addComponent(Camera);
+            camera.visibility=STUDIO_LAYER;
+            camera.priority=0;
+            camera.clearFlags=Camera.ClearFlag.SOLID_COLOR;
+            camera.clearColor=new Color(0,0,0,0);
+            camera.near=.1;camera.far=18;
+            camera.targetTexture=this.preview;
+        }
+        const group=this.showcase=this.part(name,this.root,STUDIO_LAYER);
+        return {group,camera:this.studioCamera};
+    }
+
+    private syncStudioTarget(){
+        const camera=this.studioCamera,texture=this.preview;
+        if(!isValid(camera,true)||!isValid(camera.node,true)||!texture)return;
+        if(camera.targetTexture!==texture)camera.targetTexture=texture;
+        // Editor preview can redirect the render window without changing targetTexture.
+        const output=camera.camera,target=texture.window;
+        if(!output||!target)return;
+        const redirected=output.window!==target;
+        if(redirected)output.changeTargetWindow(target);
+        if(redirected||output.width!==target.width||output.height!==target.height){
+            output.setFixedSize(target.width,target.height);
+        }
+    }
+
+    private showStudio(){
+        this.studioCamera!.node.active=true;
+        this.syncStudioTarget();
+        return this.preview!;
+    }
+
+    inspect(level:number) {
+        const {group,camera}=this.openStudio('VehicleStudio');
+        camera.fov=35;
         camera.node.setPosition(-3.79,2.05,-2.79);
-        camera.node.lookAt(new Vec3(0,.663,0));
+        camera.node.lookAt(new Vec3(0,.59,0));
         const set=this.showroomTurntable=this.part('Turntable',group);
         this.model(set,'Vehicle'+level,()=>courier.chassis(level));
         if(level===1) this.model(set,'Glass',courier.glass,true);
@@ -390,51 +426,41 @@ export class RiderWorld {
             for(const z of [-.84,.84]) m.shadow(0,.014,z,.47,.736,.55);
             return m;
         },true);
-        for(const child of set.children) child.layer=layer;
-        if(!this.preview){
-            this.preview=new RenderTexture();
-            this.preview.reset({width:832,height:480});
-        }
-        camera.targetTexture=this.preview;
-        return this.preview;
+        return this.showStudio();
     }
 
     /** The same render target also displays full 3D micro-stages for each funny order event. */
     inspectEvent(id:string,reveal:boolean){
-        this.hidePreview();
-        const group=this.showcase=this.part('EventStudio'+id,this.root);
-        const layer=1<<10;
-        const camera=this.part('EventCamera',group).addComponent(Camera);
-        camera.visibility=layer;camera.priority=1;
-        camera.clearFlags=Camera.ClearFlag.SOLID_COLOR;
-        camera.clearColor=new Color(0,0,0,0);
-        camera.fov=36;camera.near=.1;camera.far=18;
+        const {group,camera}=this.openStudio('EventStudio'+id);
+        camera.fov=36;
         camera.node.setPosition(3.7,4.4,6.4);
         camera.node.lookAt(new Vec3(0,.8,0));
         const stage=buildEventStage(id,reveal);
         const prefix='EventMesh:'+id+':'+(reveal?'reveal:':'setup:');
-        const floor=this.model(group,prefix+'base',()=>stage.base);floor.layer=layer;this.eventMeshes.push(prefix+'base');
+        this.model(group,prefix+'base',()=>stage.base);this.eventMeshes.push(prefix+'base');
         for(const spec of stage.actors){
             const key=prefix+spec.key,node=this.model(group,key,()=>spec.mesh);
-            node.layer=layer;node.setPosition(spec.x,spec.y,spec.z);
+            node.setPosition(spec.x,spec.y,spec.z);
             node.setRotationFromEuler(0,spec.yaw||0,0);
             this.eventMeshes.push(key);this.eventMotion.push({spec,node});
         }
         this.eventClock=0;
-        if(!this.preview){this.preview=new RenderTexture();this.preview.reset({width:832,height:480});}
-        camera.targetTexture=this.preview;
-        return this.preview;
+        return this.showStudio();
     }
 
     hidePreview(){
+        // Cocos can destroy the child camera before RiderEntry.onDestroy runs.
+        const camera=this.studioCamera;
+        if(isValid(camera,true)&&isValid(camera.node,true))camera.node.active=false;
+        else this.studioCamera=undefined;
         this.showroomTurntable=undefined;
         this.showroomDuck=undefined;
         this.eventMotion=[];
-        if(this.showcase){
+        if(isValid(this.showcase,true)){
             this.showcase.active=false;
             this.showcase.destroy();
-            this.showcase=undefined;
         }
+        this.showcase=undefined;
         for(const key of this.eventMeshes){this.meshes.get(key)?.destroy();this.meshes.delete(key)}
         this.eventMeshes=[];
     }
@@ -485,7 +511,7 @@ export class RiderWorld {
             const lanes=gate.kind==='slow'?[0,1,2]:[gate.lane];
             for(const lane of lanes){
                 // Two readable road markers precede the gate. Far marker gives a full reaction beat.
-                for(const offset of [13,6]){
+                for(const offset of [18,8]){
                     const at=gate.at*this.worldScale-offset;
                     const node=this.model(this.root,gate.kind==='slow'?'PilotSlowMarker':'PilotSafeMarker',()=>pilotMarker(gate.kind==='slow'));
                     this.pilotMarkers.push({gate,node,lane,at});
@@ -564,9 +590,13 @@ export class RiderWorld {
 
     destroy(){
         this.hidePreview();
-        this.root.destroy();
+        this.studioCamera=undefined;
+        if(isValid(this.root,true))this.root.destroy();
         this.preview?.destroy();
+        this.preview=undefined;
         for(const m of this.materials) m.destroy();
         for(const m of this.meshes.values()) m.destroy();
+        this.materials.length=0;
+        this.meshes.clear();
     }
 }

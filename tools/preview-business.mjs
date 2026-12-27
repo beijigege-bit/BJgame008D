@@ -11,11 +11,11 @@ const test=readFileSync(new URL('tests/native-entry.test.mjs',root),'utf8');
 let fake=test.split('const fake=`')[1].split('`;')[0];
 fake=fake.replace('export class Color{constructor(){}fromHEX(){return this}}','export class Color{constructor(){}fromHEX(hex){this.hex=hex;return this}}')
  .replace('roundRect(){}rect(){}circle(){}clear(){}','roundRect(x,y,w,h,r){this.shape={x,y,w,h,r}}rect(x,y,w,h){this.shape={x,y,w,h,r:0}}circle(){}clear(){}');
-registerHooks({resolve(spec,ctx,next){if(spec==='cc')return {url:'mock:cc',shortCircuit:true};if(spec==='cc/env')return {url:'mock:env',shortCircuit:true};if(ctx.parentURL?.includes('/assets/scripts/')&&/^\.\/\w+$/.test(spec))return next(spec+'.ts',ctx);return next(spec,ctx)},load(url,ctx,next){if(url==='mock:cc')return {format:'module',source:fake,shortCircuit:true};if(url==='mock:env')return {format:'module',source:'export const WECHAT=true,BYTEDANCE=false,HTML5=false,PREVIEW=false;',shortCircuit:true};if(url.includes('/assets/scripts/')&&url.endsWith('.ts'))return {format:'module',source:stripTypeScriptTypes(readFileSync(new URL(url),'utf8').replace(/^ *@(?:ccclass|_decorator.property).*$/gm,''),{mode:'strip'}),shortCircuit:true};return next(url,ctx)}});
+registerHooks({resolve(spec,ctx,next){if(spec==='cc')return {url:'mock:cc',shortCircuit:true};if(spec==='cc/env')return {url:'mock:env',shortCircuit:true};if(ctx.parentURL?.includes('/assets/scripts/')&&/^\.\/\w+$/.test(spec))return next(spec+'.ts',ctx);return next(spec,ctx)},load(url,ctx,next){if(url==='mock:cc')return {format:'module',source:fake,shortCircuit:true};if(url==='mock:env')return {format:'module',source:'export const WECHAT=true,BYTEDANCE=false,HTML5=false,PREVIEW=false,DEBUG=false;',shortCircuit:true};if(url.includes('/assets/scripts/')&&url.endsWith('.ts'))return {format:'module',source:stripTypeScriptTypes(readFileSync(new URL(url),'utf8').replace(/^ *@(?:ccclass|_decorator.property).*$/gm,''),{mode:'strip'}),shortCircuit:true};return next(url,ctx)}});
 const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts');
 const {default:C}=await import('../assets/scripts/RiderCore.ts');
-const {Label,UITransform,Sprite,Graphics}=await import('cc');
-const atlas=await loadImage(readFileSync(new URL('assets/Clay.png',root)));
+const {Label,UITransform,Sprite,Graphics,Mask}=await import('cc');
+const atlas=await loadImage(readFileSync(new URL('assets/resources/ui/Clay.png',root)));
 globalThis.wx={shareAppMessage(){}};
 const r=new RiderEntry();r.onLoad();await new Promise(resolve=>setImmediate(resolve));r.service.state=C.empty();
 const today=C.dayKey(r.service.now()), dayStart=Date.parse(today+'T05:00:00+08:00');
@@ -46,6 +46,7 @@ function draw(ctx,n){
  if(!n?.active||!n.isValid)return;
  ctx.save();ctx.translate(n.position.x,-n.position.y);ctx.rotate(-(n.eulerAngles?.z||0)*Math.PI/180);ctx.scale(n.scale.x,n.scale.y);
  const tr=n.getComponent(UITransform),w=tr?.width||0,h=tr?.height||0;
+ if(n.getComponent(Mask)){ctx.beginPath();ctx.rect(-w/2,0,w,h);ctx.clip()}
  for(const c of n.components){
   if(c instanceof Sprite)drawSprite(ctx,c,w,h);
   if(c instanceof Graphics&&c.shape){const {x,y,w,h,r}=c.shape;ctx.beginPath();ctx.roundRect(x,-y-h,w,h,r||0);ctx.fillStyle=c.fillColor?.hex||'#f5f1e6';ctx.fill()}

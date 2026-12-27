@@ -17,8 +17,8 @@ export const CHANNEL_CONFIG:Record<Channel,ChannelConfig>={
  web:{apiBase:''},other:{},
 };
 export const RELEASE_CHANNEL:Channel='wechat'; // Build target recommendation, NOT a runtime override.
-export const GAME_TITLE='今天我是外卖骑手';
-const SHARE_TITLE='今天我是外卖骑手，来试试你的配送技术！';
+export const GAME_TITLE='外卖千万别洒';
+const SHARE_MESSAGE='前面是减速带，后座是麻辣烫！';
 type ShareInfo={title:string;imageUrl?:string;query?:string};
 type Rect={left:number;top:number;right:number;bottom:number};
 type WindowInfo={windowWidth:number;windowHeight:number;screenTop?:number;safeArea?:Rect;statusBarHeight?:number};
@@ -77,8 +77,8 @@ export class RiderPlatform{
  makeRecorder(change:ConstructorParameters<typeof DouyinRecorder>[1]){
   return new DouyinRecorder(this.canRecordVideo?this.host as any:undefined,change);
  }
- private shareInfo(title=SHARE_TITLE):ShareInfo{
-  const info:ShareInfo={title,query:'from=share'};
+ private shareInfo(message=SHARE_MESSAGE):ShareInfo{
+  const info:ShareInfo={title:'《'+GAME_TITLE+'》'+message,query:'from=share'};
   if(this.config.shareImageUrl)info.imageUrl=this.config.shareImageUrl;
   return info;
  }
@@ -93,9 +93,9 @@ export class RiderPlatform{
  }
  /** User gesture only. Neither channel grants rewards from this share path.
   * Return only that the panel was requested, never grant a reward for sharing. */
- shareCard(title=SHARE_TITLE){
+ shareCard(message?:string){
   if(this.disposed||!this.canShareCard)return false;
-  try{this.host!.shareAppMessage!(this.shareInfo(title));return true}catch{return false}
+  try{this.host!.shareAppMessage!(this.shareInfo(message));return true}catch{return false}
  }
  /** Native window/safe areas are logical px, not physical rendering pixels. */
  insets():Insets|null{

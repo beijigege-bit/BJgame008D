@@ -1,20 +1,37 @@
+import {DEBUG,PREVIEW} from 'cc/env';
 import {createPlatform,RiderPlatform} from './RiderPlatform';
 import C from './RiderCore';
 /** API endpoints are selected in RiderPlatform.CHANNEL_CONFIG. Empty = offline mode. */
 const KEY='rider-native-v1';
 export class RiderService{
- state:any;private token:string;private platform:RiderPlatform;private pilotPreview:boolean;
+ state:any;private token:string;private platform:RiderPlatform;private previewStage:number;
  constructor(platform:RiderPlatform=createPlatform(),previewStage=0){
-  this.platform=platform;this.pilotPreview=previewStage>=1&&previewStage<=3;
-  if(this.pilotPreview){
-   this.state=C.empty();this.state.nextOrder=previewStage-1;this.state.dispatch.cursor=previewStage-1;
-   if(previewStage===3)this.state.xp=65;
-   this.token='';
-  }else{this.state=C.restore(platform.get(KEY));this.token=platform.get(KEY+'-token')}
+  this.platform=platform;this.previewStage=previewStage>=1&&previewStage<=3?previewStage:0;
+  this.state=this.previewStage?this.freshState():C.restore(platform.get(KEY));
+  this.token=this.previewStage?'':platform.get(KEY+'-token');
  }
- private get apiBase(){return this.pilotPreview?'':this.platform.config.apiBase?.replace(/\/$/,'')||''}
+ private freshState(){
+  const state=C.empty();
+  if(this.previewStage){
+   state.nextOrder=state.dispatch.cursor=this.previewStage-1;
+   if(this.previewStage===3)state.xp=65;
+  }
+  return state;
+ }
+ private get apiBase(){return this.previewStage?'':this.platform.config.apiBase?.replace(/\/$/,'')||''}
  private offset=0;now(){return Date.now()+this.offset}
- private save(){if(!this.pilotPreview)this.platform.set(KEY,JSON.stringify(this.state))}
+ private save(state=this.state){if(!this.previewStage)this.platform.set(KEY,JSON.stringify(state))}
+ get canClearProgress(){return (PREVIEW||DEBUG)&&!this.apiBase}
+ clearProgress(){
+  if(!this.canClearProgress)throw Error('当前模式不支持清除存档');
+  const fresh=this.freshState();
+  fresh.recording=this.state.recording;
+  const order=C.pick(fresh,this.now());
+  // Commit one complete save before replacing the live state. Trial stages stay in memory.
+  try{this.save(fresh)}catch{throw Error('清除失败，无法写入本机存档')}
+  this.state=fresh;
+  return order;
+ }
  private request(path:string,body?:any,token=this.token):Promise<any>{
   return this.platform.requestJson(this.apiBase+path,body,token);
  }

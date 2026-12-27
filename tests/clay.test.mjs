@@ -30,7 +30,7 @@ test('scene carries a serialized reference to the clay effect', () => {
     const asset = name => JSON.parse(readFileSync(new URL('../assets/' + name, import.meta.url), 'utf8'));
     const ref = asset('scenes/Rider.scene')[3].clay;
     assert.equal(ref.__expectedType__, 'cc.EffectAsset');
-    assert.equal(ref.__uuid__, asset('Clay.effect.meta').uuid);
+    assert.equal(ref.__uuid__, asset('resources/ui/Clay.effect.meta').uuid);
 });
 
 test('four courier variants have complete indexed surfaces and grounded tyres', () => {

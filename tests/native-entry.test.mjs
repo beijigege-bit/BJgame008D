@@ -2,6 +2,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';import {r
 // Component smoke test with a tiny Cocos API test double. Not a renderer or actual Creator build.
 const fake=`
 export const _decorator={ccclass:()=>v=>v};
+export const isValid=(obj,strict=false)=>!!obj&&obj.isValid!==false&&!(strict&&obj.pendingDestroy);
 export class Node{static EventType={TOUCH_START:'down',TOUCH_END:'up',TOUCH_MOVE:'move',TOUCH_CANCEL:'cancel'};constructor(name){this.name=name;this.children=[];this.isValid=true;this.active=true;this.listeners={};this.components=[];this.position={x:0,y:0,z:0};this.scale={x:1,y:1,z:1};this.eulerAngles={x:0,y:0,z:0}}addChild(n){this.children.push(n);n.parent=this}addComponent(C){const a=new C();a.node=this;this.components.push(a);return a}getComponent(C){return this.components.find(x=>x instanceof C)}destroyAllChildren(){for(const n of this.children)n.destroy();this.children=[]}destroy(){this.isValid=false;for(const n of this.children)n.destroy()}setPosition(x,y,z){this.position=typeof x==='object'?x:{x,y,z}}setScale(x,y,z){this.scale=typeof x==='object'?x:{x,y,z}}setRotationFromEuler(x,y,z){this.eulerAngles=typeof x==='object'?x:{x,y,z}}lookAt(){}on(e,f,c){(this.listeners[e]||=[]).push([f,c])}}
 export class Component{node=new Node('entry');scheduleOnce(f){f()}}
 export class Color{constructor(){}fromHEX(){return this}}
@@ -15,7 +16,12 @@ export const primitives={sphere:()=>({}),cylinder:()=>({}),cone:()=>({}),box:()=
 export const Layers={Enum:{UI_2D:1,DEFAULT:2}};
 export class Graphics{moveTo(){}lineTo(){}close(){}fill(){}stroke(){}roundRect(){}rect(){}circle(){}clear(){}}
 export class Label{static HorizontalAlign={LEFT:0,CENTER:1,RIGHT:2};static VerticalAlign={CENTER:1};static Overflow={SHRINK:2}}
-export class UITransform{setContentSize(width,height){this.width=width;this.height=height}}
+export class UITransform{setContentSize(width,height){this.width=width;this.height=height}setAnchorPoint(x,y){this.anchorPoint={x,y}}}
+export class Mask{}
+export class ScrollView{
+ getMaxScrollOffset(){return new Vec2(0,Math.max(0,this.content.getComponent(UITransform).height-this.node.getComponent(UITransform).height))}
+ scrollToOffset(v){this.content.setPosition(0,v.y,0)}
+}
 export class Sprite{static SizeMode={CUSTOM:0};static Type={SIMPLE:0,SLICED:1}};export class SpriteFrame{destroy(){}};export class Texture2D{};export class RenderTexture{reset(){}destroy(){}};
 export class AudioClip{}
 export class AudioSource{
@@ -29,7 +35,7 @@ export const game={on(){},off(){}};export const input={on(){},off(){}};export co
 export const screen={windowSize:{width:740,height:1334}};export const view={setDesignResolutionSize(){},on(){},off(){}};export const ResolutionPolicy={SHOW_ALL:0};
 const storage=new Map();export const sys={localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}};
 `;
-registerHooks({resolve(spec,ctx,next){if(spec==='cc')return {url:'mock:cc',shortCircuit:true};if(spec==='cc/env')return {url:'mock:env',shortCircuit:true};if(ctx.parentURL?.includes('/assets/scripts/')&&/^\.\/\w+$/.test(spec))return next(spec+'.ts',ctx);return next(spec,ctx)},load(url,ctx,next){if(url==='mock:cc')return {format:'module',source:fake,shortCircuit:true};if(url==='mock:env')return {format:'module',source:'export let WECHAT=false,BYTEDANCE=false,HTML5=true,PREVIEW=false;export function select(w,d,h,p=false){WECHAT=w;BYTEDANCE=d;HTML5=h;PREVIEW=p;}',shortCircuit:true};if(url.includes('/assets/scripts/')&&url.endsWith('.ts'))return {format:'module',source:stripTypeScriptTypes(readFileSync(new URL(url),'utf8').replace(/^ *@(?:ccclass|_decorator.property).*$/gm,''),{mode:'strip'}),shortCircuit:true};return next(url,ctx)}})
+registerHooks({resolve(spec,ctx,next){if(spec==='cc')return {url:'mock:cc',shortCircuit:true};if(spec==='cc/env')return {url:'mock:env',shortCircuit:true};if(ctx.parentURL?.includes('/assets/scripts/')&&/^\.\/\w+$/.test(spec))return next(spec+'.ts',ctx);return next(spec,ctx)},load(url,ctx,next){if(url==='mock:cc')return {format:'module',source:fake,shortCircuit:true};if(url==='mock:env')return {format:'module',source:'export let WECHAT=false,BYTEDANCE=false,HTML5=true,PREVIEW=false,DEBUG=false;export function select(w,d,h,p=false,debug=false){WECHAT=w;BYTEDANCE=d;HTML5=h;PREVIEW=p;DEBUG=debug;}',shortCircuit:true};if(url.includes('/assets/scripts/')&&url.endsWith('.ts'))return {format:'module',source:stripTypeScriptTypes(readFileSync(new URL(url),'utf8').replace(/^ *@(?:ccclass|_decorator.property).*$/gm,''),{mode:'strip'}),shortCircuit:true};return next(url,ctx)}})
 test('native component enters lobby, accepts one system order, displays event, settles and returns without reroll',async()=>{const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts');const r=new RiderEntry();r.onLoad();await new Promise(resolve=>setImmediate(resolve));assert.equal(r.page,'lobby');const first=r.service.pick();assert.equal(first.order.id,'O01');r.dispatch();await r.acceptOrder();assert.equal(r.page,'run');assert.equal(r.service.pick().accepted,true);assert.equal(r.run.assignmentId,first.assignmentId);r.pause();assert.equal(r.page,'pause');r.showRun();
  let count=0;while(r.page==='run'&&count++<1500)r.update(.1);assert.equal(r.page,'event');r.resolve(true);assert.equal(r.page,'reveal');r.showRun();while(r.page==='run'&&count++<2200){r.run.held=true;r.update(.1)}await new Promise(resolve=>setImmediate(resolve));assert.equal(r.page,'settle');assert.equal(r.s.ledger.length,1);assert.equal(r.s.ledger[0].eventId,'E01');assert.ok(r.s.ledger[0].complete);r.lobby();assert.notEqual(r.service.pick().assignmentId,first.assignmentId);r.onDestroy()})
 
@@ -90,14 +96,15 @@ test('runner pace increases visible travel, while speed display and obstacle pos
  assert.ok(Math.abs(obstacle.position.z+(hazard.at-run.distance)*run.worldScale)<1e-6);
  const before=world.playerAt,start=run.distance;
  for(let i=0;i<60;i++)r.update(1/60);
- assert.ok(world.playerAt-before>14.3);assert.ok(run.distance-start<=20);
+ assert.ok(Math.abs(world.playerAt-before-14.7*1.7)<.03);
+ assert.ok(Math.abs(run.distance-start-run.order.distance/25*1.7)<.05);
  run.distance=run.parkingAt;world.update(run);assert.ok(world.stopPad.active);
  r.onDestroy();
 });
 test('clay atlas is scene-bound, filtered and has padding between every sprite',async()=>{
  const read=path=>readFileSync(new URL('../assets/'+path,import.meta.url));
- const image=read('Clay.png'),width=image.readUInt32BE(16),height=image.readUInt32BE(20);
- const scene=JSON.parse(read('scenes/Rider.scene')),meta=JSON.parse(read('Clay.png.meta'));
+ const image=read('resources/ui/Clay.png'),width=image.readUInt32BE(16),height=image.readUInt32BE(20);
+ const scene=JSON.parse(read('scenes/Rider.scene')),meta=JSON.parse(read('resources/ui/Clay.png.meta'));
  const texture=Object.values(meta.subMetas).find(t=>t.importer==='texture');
  assert.equal(scene[3].uiTexture.__uuid__,texture.uuid);
  for(const key of ['minfilter','magfilter','mipfilter'])assert.equal(texture.userData[key],'linear');
@@ -168,6 +175,51 @@ test('clay panels expose locked dispatch, safe thumb zones, history and vehicle 
  r.history();assert.ok(labelText(r.content).includes('暂无记录'));assert.equal(button(r.content,'上一页').listeners.up,undefined);action(r.content,'生涯');assert.ok(labelText(r.content).includes('全部日期'));fire(all(r.content).find(n=>n.name==='BusinessNav0'));assert.equal(r.page,'dispatch');
  r.career();assert.ok(labelText(r.content).includes('我的最佳单次记录'));fire(all(r.content).find(n=>n.name==='BusinessNav0'));assert.equal(r.page,'dispatch');r.onDestroy();
 });
+test('preview teardown releases resources once when Cocos has already destroyed the child nodes',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts');
+ const r=new RiderEntry();r.onLoad();await flush();r.gear(2);
+ const w=r.world;
+ w.inspectEvent('E01',false);
+ const assets=[w.preview,...w.materials,...w.meshes.values()],released=new Set();
+ for(const asset of assets)asset.destroy=()=>{assert.ok(!released.has(asset));released.add(asset)};
+ // Cocos destroys child nodes before calling onDestroy on the parent component.
+ w.root.destroy();w.studioCamera.node=null;
+ for(const node of [w.root,w.showcase]){
+  node.destroy=()=>assert.fail('destroyed node visited twice');
+  Object.defineProperty(node,'active',{set:()=>assert.fail('destroyed node toggled')});
+ }
+ r.onDestroy();w.destroy();
+ assert.equal(released.size,assets.length);
+ assert.equal(w.preview,undefined);assert.equal(w.studioCamera,undefined);assert.equal(w.showcase,undefined);
+});
+
+test('one offscreen camera isolates equipment and event models and recovers a redirected preview window',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();r.gear(2);
+ const w=r.world,cam=w.studioCamera,texture=w.preview,frame=r.studioFrame;
+ const target=texture.window={width:832,height:480};
+ const redirected={width:393,height:852};
+ const output=cam.camera={window:redirected,changeTargetWindow(v){this.window=v},setFixedSize(width,height){this.width=width;this.height=height}};
+ function checkStudio(){
+  assert.equal(w.studioCamera,cam);assert.equal(cam.node.active,true);assert.equal(cam.targetTexture,texture);
+  assert.equal(r.studioFrame,frame);assert.equal(frame.texture,texture);
+  assert.ok(cam.priority<w.camera.priority);assert.equal(cam.visibility&w.camera.visibility,0);
+  assert.ok(all(w.showcase).every(n=>n.layer===cam.visibility));
+  assert.equal(output.window,target);assert.equal(output.width,832);assert.equal(output.height,480);
+ }
+ r.update(.03);checkStudio();
+ for(const level of [1,0,1,2,3]){
+  const previous=w.showcase;r.gear(level);checkStudio();assert.equal(previous.active,false);
+  assert.ok(all(w.showcase).some(n=>n.name==='Vehicle'+level));
+ }
+ output.width=740;output.height=1334;r.update(.03);checkStudio();
+ action(r.modal,'×');assert.equal(cam.node.active,false);assert.equal(w.showcase,undefined);
+ r.dispatch();await r.acceptOrder();r.run.eventStarted=true;r.event();checkStudio();
+ cam.targetTexture=null;output.window=redirected;r.update(.03);checkStudio();
+ r.resolve(true);checkStudio();r.showRun();assert.equal(cam.node.active,false);assert.equal(w.showcase,undefined);
+ r.onDestroy();
+});
+
 test('all event pages use live 3D prop studio; choice, timing, hold and receipt buttons remain operable',async()=>{
  const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts'),r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();r.dispatch();await r.acceptOrder();
  r.pause(true);checkButtons(r.modal);action(r.modal,'继续配送');assert.equal(r.page,'run');
@@ -265,7 +317,7 @@ test('WeChat build uses wx only even when tt alias exists; actual lobby and rece
  try{
   r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();
   assert.equal(r.platform.channel,'wechat');assert.equal(r.recorder.state().state,'unsupported');assert.deepEqual(calls,['register','menu']);
-  assert.ok(callbacks.share().title.includes('外卖骑手'));assert.equal(callbacks.share().query,'from=share');
+  assert.equal(callbacks.share().title,'《外卖千万别洒》前面是减速带，后座是麻辣烫！');assert.equal(callbacks.share().query,'from=share');
   assert.ok(!all(r.content).some(n=>n.name==='RecordToggle'));const share=all(r.content).find(n=>n.name==='CardShare');assert.ok(share);
   fire(share);assert.equal(calls.length,3);assert.equal(calls[2].channel,undefined);assert.equal(calls[2].title,callbacks.share().title);
   const orig=r.s.recording;r.dispatch();await r.acceptOrder();assert.equal(r.recordLabel,undefined);assert.equal(r.s.recording,orig);
@@ -275,6 +327,7 @@ test('WeChat build uses wx only even when tt alias exists; actual lobby and rece
   assert.ok(!labelText(r.modal).some(s=>/录屏|发布本单视频|抖音|¥/.test(s)));
   const xp=r.s.xp,ledger=r.s.ledger.length;
   action(r.modal,'分享给好友');assert.equal(calls.length,4);assert.equal(r.s.xp,xp);assert.equal(r.s.ledger.length,ledger);
+  assert.match(calls[3].title,/^《外卖千万别洒》.*91%/);
   assert.equal(calls[3].channel,undefined);assert.equal(calls[3].query,'from=share');action(r.modal,'再跑一单');
   assert.equal(r.page,'lobby');r.onDestroy();r=undefined;assert.equal(calls.at(-1),'unregister');
  }finally{r?.onDestroy();select(false,false,true);globalThis.wx=oldWx;globalThis.tt=oldTt}
@@ -299,6 +352,7 @@ test('Douyin build preserves real native video pipeline and never calls wx, incl
   r.receipt(out,false);r.recorder.finish(r.attempt);checkButtons(r.modal);
   assert.ok(!button(r.modal,'分享给好友'));assert.equal(r.shareLabel.string,'发布本单视频');assert.equal(calls.length,2);
   action(r.modal,'发布本单视频');assert.equal(calls[2][1].channel,'video');assert.equal(calls[2][1].extra.videoPath,'valid.mp4');
+  assert.match(calls[2][1].title,/^外卖千万别洒/);assert.ok(calls[2][1].extra.hashtag_list.includes('外卖千万别洒'));
   calls[2][1].fail({});assert.equal(r.shareLabel.string,'发布本单视频');
   action(r.modal,'再跑一单');assert.equal(r.page,'lobby');
  }finally{r?.onDestroy();select(false,false,true);globalThis.wx=oldWx;globalThis.tt=oldTt}
@@ -370,6 +424,61 @@ test('native safe area adapts tall and standard portrait while keeping browser l
  assert.equal(fallback.insets().top,44/667);
 });
 
+test('GM requires confirmation, resets an accepted order and persists fresh progress without changing recording',async()=>{
+ const {select}=await import('cc/env'),{sys}=await import('cc'),{RiderEntry}=await import('../assets/scripts/RiderEntry.ts');
+ const {RiderService}=await import('../assets/scripts/RiderService.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const key='rider-native-v1',oldSaved=sys.localStorage.getItem(key),s=C.empty(),p=C.pick(s);
+ C.accept(s,p.assignmentId);
+ C.settle(s,{id:p.assignmentId,assignmentId:p.assignmentId,orderId:p.order.id,quality:100,complete:true});
+ s.xp=400;s.recording=false;
+ assert.ok(C.setPreferences(s,{distance:'near'}).ok);
+ assert.ok(C.refuse(s,C.pick(s).assignmentId).ok);
+ assert.ok(C.accept(s,C.pick(s).assignmentId).ok);
+ select(false,false,true,true);let r;
+ try{
+  sys.localStorage.setItem(key,JSON.stringify(s));
+  r=new RiderEntry();r.onLoad();await flush();
+  const before=sys.localStorage.getItem(key);
+  assert.ok(labelText(r.content).includes('继续本单'));
+  for(const close of ['取消','×']){
+   action(r.content,'GM');assert.equal(r.page,'gm');checkButtons(r.modal);
+   assert.ok(labelText(r.modal).some(t=>t.includes('清除后无法恢复')));
+   action(r.modal,close);assert.equal(r.page,'lobby');assert.ok(r.content.active);
+   assert.equal(sys.localStorage.getItem(key),before);
+  }
+  action(r.content,'GM');action(r.modal,'确认清除');await flush();
+  assert.equal(r.page,'lobby');assert.ok(labelText(r.content).includes('开始跑单'));
+  fire(all(r.content).find(n=>n.name==='OpenDispatch'));action(r.content,'GM');action(r.modal,'取消');
+  assert.equal(r.page,'dispatch');assert.ok(button(r.content,'接单出发')?.listeners.up?.length);
+  assert.equal(r.s.xp,0);assert.equal(r.s.nextOrder,0);assert.equal(r.s.recording,false);
+  assert.deepEqual(r.s.ledger,[]);assert.equal(r.s.bestStreak,0);assert.equal(r.s.streak,0);
+  assert.deepEqual(r.s.dispatch.settings,C.empty().dispatch.settings);assert.deepEqual(r.s.dispatch.refusals,[]);
+  const reload=new RiderService(r.platform);
+  assert.deepEqual(reload.state,r.s);
+  const first=reload.pick();assert.equal(first.order.id,'O01');assert.equal(first.event.id,'E01');assert.equal(first.accepted,false);
+ }finally{r?.onDestroy();select(false,false,true);sys.localStorage.setItem(key,oldSaved)}
+});
+
+test('GM is restricted to local debug saves and keeps the current game if saving fails',async()=>{
+ const {select}=await import('cc/env'),{RiderPlatform}=await import('../assets/scripts/RiderPlatform.ts'),{RiderService}=await import('../assets/scripts/RiderService.ts');
+ const key='rider-native-v1',store=new Map([[key+'-token','token'],['rider-sfx-muted','1']]);
+ let fail=false;
+ const storage={getItem:k=>store.get(k),setItem(k,v){if(fail)throw Error('quota');store.set(k,v)}};
+ const local=new RiderService(new RiderPlatform('wechat',undefined,storage,{}));
+ try{
+  select(true,false,false);
+  assert.equal(local.canClearProgress,false);assert.throws(()=>local.clearProgress(),/不支持/);
+  select(true,false,false,false,true);
+  const online=new RiderService(new RiderPlatform('wechat',undefined,storage,{apiBase:'https://example.com'}));
+  assert.equal(online.canClearProgress,false);assert.throws(()=>online.clearProgress(),/不支持/);
+  local.state.xp=200;local.pick();const before=store.get(key);
+  fail=true;assert.throws(()=>local.clearProgress(),/写入/);
+  assert.equal(local.state.xp,200);assert.equal(store.get(key),before);
+  fail=false;local.clearProgress();assert.equal(local.state.xp,0);
+  assert.equal(store.get(key+'-token'),'token');assert.equal(store.get('rider-sfx-muted'),'1');
+ }finally{select(false,false,true)}
+});
+
 test('pilot run displays timer, safe marker and combo feedback; third-order trial can be opened without touching actual player saves',async()=>{
  const {select}=await import('cc/env'),{sys}=await import('cc'),{RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
  const before=JSON.stringify(C.empty()),oldLoc=globalThis.location,oldSaved=sys.localStorage.getItem('rider-native-v1');
@@ -388,8 +497,12 @@ test('pilot run displays timer, safe marker and combo feedback; third-order tria
   // Preview settlement never commits to the real game storage.
   run.distance=run.order.distance-.1;run.eventStarted=true;run.eventDone=true;run.lane=run.stopLane;run.x=(run.stopLane-1)*2.25;run.held=false;run.speed=15;
   r.update(.05);await flush();assert.equal(r.page,'settle');assert.ok(labelText(r.modal).some(t=>t.includes('最佳连击')));assert.equal(sys.localStorage.getItem('rider-native-v1'),before);
+  action(r.modal,'再跑一单');action(r.content,'GM');action(r.modal,'确认清除');await flush();
+  assert.equal(r.service.pick().index,2);assert.equal(r.s.xp,65);assert.deepEqual(r.s.ledger,[]);
+  assert.equal(sys.localStorage.getItem('rider-native-v1'),before);
   r.onDestroy();r=undefined;
   select(false,false,true,false);r=new RiderEntry();r.onLoad();await flush();assert.equal(r.pilotPreview,0);assert.equal(r.service.pick().index,0);
+  assert.ok(!button(r.content,'GM'));
  }finally{r?.onDestroy();select(false,false,true);globalThis.location=oldLoc;sys.localStorage.setItem('rider-native-v1',oldSaved)}
 });
 
@@ -402,17 +515,31 @@ test('redesigned business pages have one real order, live personal statistics, s
  assert.ok(!labelText(r.content).some(t=>/抢单|¥/.test(t)));
  assert.ok(button(r.content,'接单出发')?.listeners.up?.length);
  assert.ok(!button(r.content,'拒接 0'));
- for(let i=0;i<5;i++){
+ for(let i=0;i<23;i++){
   const p=C.pick(r.s,now);C.accept(r.s,p.assignmentId,now);
-  C.settle(r.s,{id:'ui-'+i,orderId:p.order.id,assignmentId:p.assignmentId,eventId:p.event.id,quality:i===1?80:100,complete:true,good:true,violations:0,distance:p.order.distance},now-(5-i)*1000);
+  C.settle(r.s,{id:'ui-'+i,orderId:p.order.id,assignmentId:p.assignmentId,eventId:p.event.id,quality:i===1?80:100,complete:true,good:true,violations:0,distance:p.order.distance},now+i);
  }
  const total=C.stats(r.s,day);r.history(day);
  assert.ok(labelText(r.content).includes(String(total.income)));
- assert.ok(labelText(r.content).some(t=>t.includes('完单 5 单')));
- assert.ok(labelText(r.content).includes('1 / 3'));action(r.content,'下一页');
- assert.ok(labelText(r.content).includes('2 / 3'));action(r.content,'下一页');assert.ok(labelText(r.content).includes('3 / 3'));
- action(r.content,'上一页');assert.ok(labelText(r.content).includes('2 / 3'));
- fire(all(r.content).find(n=>n.name==='BusinessNav2'));assert.ok(labelText(r.content).includes('生涯永久总战绩'));assert.ok(labelText(r.content).includes('5 单'));
+ assert.ok(labelText(r.content).some(t=>t.includes('完单 23 单')));
+ const {ScrollView,Mask}=await import('cc');
+ const assertHistory=(index,top=false)=>{
+  const viewport=r.historyViewport.node,scroll=viewport.getComponent(ScrollView);
+  assert.ok(viewport.getComponent(Mask));assert.ok(scroll.vertical&&!scroll.horizontal);
+  const text=labelText(scroll.content);
+  assert.ok(text.includes('跑单明细')&&text.includes('当日模拟战绩')&&text.includes('当日跑单数据'));
+  assert.ok(!text.includes('我的统计')&&!text.includes('总战绩'));
+  assert.ok(text.includes((index+1)+' / 3'));
+  assert.equal(text.filter(t=>t.endsWith(' 已送达')).length,[10,10,3][index]);
+  assert.equal(scroll.content.position.y,top?0:scroll.getMaxScrollOffset().y);
+  assert.equal(!!button(viewport,'上一页').listeners.up,index>0);
+  assert.equal(!!button(viewport,'下一页').listeners.up,index<2);
+ };
+ assertHistory(0,true);action(r.content,'下一页');assertHistory(1);action(r.content,'下一页');assertHistory(2);
+ action(r.content,'上一页');assertHistory(1);
+ action(r.content,'生涯');assert.ok(labelText(r.content).includes('1 / 3'));assert.ok(labelText(r.content).includes('全部日期'));
+ action(r.content,'今日');assertHistory(0,true);
+ fire(all(r.content).find(n=>n.name==='BusinessNav2'));assert.ok(labelText(r.content).includes('生涯永久总战绩'));assert.ok(labelText(r.content).includes('23 单'));
  assert.equal(all(r.content).filter(n=>['first','second','third'].includes(n.name)).length,3);
  action(r.content,'送餐最稳');assert.ok(labelText(r.content).includes('100%'));
  action(r.content,'最远配送');assert.ok(labelText(r.content).some(t=>/^\d+m$/.test(t)));
@@ -447,6 +574,11 @@ test('business pages reserve the native capsule and avoid overlapping touch targ
    for(const page of [()=>r.dispatch(0),()=>r.dispatch(1),()=>r.dispatch(2),()=>r.history(),()=>r.career()]){
     page();const targets=all(r.content).filter(n=>n.listeners.up?.length&&n.getComponent(UITransform)).map(n=>rect(n,r.content));
     assert.ok(targets.length>=4);
+    if(r.page==='dispatch'){
+     const nodes=all(r.content),row=rect(nodes.find(n=>n.name==='DispatchSettings'),r.content);
+     const tab=rect(nodes.find(n=>n.name==='OrderTab0'),r.content);
+     assert.ok(tab[1]-row[3]>=32*r.businessBody.scale.y,'keep a visible gap between toolbar and order tabs');
+    }
     for(const [x1,y1,x2,y2] of targets){
      assert.ok(x1>=-1&&x2<=741&&y1>=low-1&&y2<=high+1,'interactive target in safe area');
     }

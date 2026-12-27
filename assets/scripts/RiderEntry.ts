@@ -1,5 +1,6 @@
-import {_decorator,EffectAsset,Camera,Canvas,Color,Component,EventTouch,EventKeyboard,Game,game,Graphics,Input,input,KeyCode,Label,Layers,Node,ResolutionPolicy,Sprite,SpriteFrame,Texture2D,UITransform,Vec2,screen,view} from 'cc';
+import {_decorator,EffectAsset,Camera,Canvas,Color,Component,EventTouch,EventKeyboard,Game,game,Graphics,Input,input,KeyCode,Label,Layers,Mask,Node,ResolutionPolicy,ScrollView,Sprite,SpriteFrame,Texture2D,UITransform,Vec2,screen,view} from 'cc';
 import {PREVIEW,HTML5} from 'cc/env';
+import type {RenderTexture} from 'cc';
 import C from './RiderCore';
 import {ClayUI} from './ClayUI';
 import type {Tone,Icon,Skin} from './ClayUI';
@@ -13,6 +14,8 @@ import {RiderService} from './RiderService';
 const {ccclass}=_decorator;
 const W=740,H=1334,UI=Layers.Enum.UI_2D,INK='#5b3a27',CREAM='#fff8e8',GREEN='#378d79';
 const BOOST_RADIUS=90,BOOST_Y=1168,BOOST_HOME=H/2-BOOST_Y;
+const HISTORY_TOP=200,HISTORY_BOTTOM=1200,HISTORY_PAGE_SIZE=10;
+const HISTORY_DETAILS_Y=904,HISTORY_FIRST_ROW=961,HISTORY_STEP=86;
 // Creator browser preview only. Never offer this route or overwrite real progress
 // in WeChat/Douyin or a production web build.
 function previewPilotStage(){
@@ -20,7 +23,7 @@ function previewPilotStage(){
  const query=(globalThis as any).location?.search||'';
  return Number(/(?:[?&])pilot=([123])(?:&|$)/.exec(query)?.[1]||0);
 }
-type Page='loading'|'lobby'|'dispatch'|'run'|'pause'|'pickup'|'handoff'|'event'|'reveal'|'settle'|'settings'|'history'|'gear';
+type Page='loading'|'lobby'|'dispatch'|'run'|'pause'|'pickup'|'handoff'|'event'|'reveal'|'settle'|'settings'|'history'|'gear'|'gm';
 @ccclass('RiderEntry')
 export class RiderEntry extends Component {
  @_decorator.property(EffectAsset)
@@ -32,7 +35,7 @@ export class RiderEntry extends Component {
  private sounds!:RiderAudio;
  private top?:Node;private bottom?:Node;
  private platform=createPlatform();private pilotPreview=previewPilotStage();private service=new RiderService(this.platform,this.pilotPreview);private recorder!:ReturnType<RiderPlatform['makeRecorder']>;private page:Page='loading';private run?:RideRun;private mini?:EventMini;private attempt='';private busy=false;private hidden=false;
- private hud?:Label;private clock?:Label;private speed?:Label;private tip?:Label;private bar?:UITransform;private meter?:Label;private pointer?:Node;private progressText?:Label;private shareLabel?:Label;private shareShadow?:Label;private shareButton?:Node;private recordLabel?:Label;private eventFrame?:SpriteFrame;
+ private hud?:Label;private clock?:Label;private speed?:Label;private tip?:Label;private bar?:UITransform;private meter?:Label;private pointer?:Node;private progressText?:Label;private shareLabel?:Label;private shareShadow?:Label;private shareButton?:Node;private recordLabel?:Label;private studioFrame?:SpriteFrame;
  private accelerator?:Node;
  private xpHud?:Label;private xpIcon?:Node;
  private comboLabel?:Label;private phaseLabel?:Label;private pilotBanner?:{node:Node,age:number};private comboPulse=0;
@@ -106,7 +109,7 @@ export class RiderEntry extends Component {
  private infoPill(p:Node,txt:string,x:number,y:number,w:number,h:number,hex='#f4dfbb',c=INK,size=23){
   this.panel(p,x,y,w,h,hex,h/2,'#fff8e8');this.text(p,txt,x+8,y+2,w-16,h-4,size,c,true)
  }
- private clear(){this.businessBody=this.businessFooter=undefined;this.comboPulse=0;this.clearPilotFeedback();this.comboLabel=undefined;this.phaseLabel=undefined;this.clearXPFeedback();this.xpHud=undefined;this.xpIcon=undefined;this.resetInput();this.accelerator=undefined;this.wind=[];this.top=this.bottom=undefined;this.content.active=true;this.content.destroyAllChildren();this.modal.destroyAllChildren();this.hud=undefined;this.clock=undefined;this.speed=undefined;this.tip=undefined;this.bar=undefined;this.meter=undefined;this.pointer=undefined;this.progressText=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.shareButton=undefined;this.recordLabel=undefined;}
+ private clear(){this.historyViewport=undefined;this.businessBody=this.businessFooter=undefined;this.comboPulse=0;this.clearPilotFeedback();this.comboLabel=undefined;this.phaseLabel=undefined;this.clearXPFeedback();this.xpHud=undefined;this.xpIcon=undefined;this.resetInput();this.accelerator=undefined;this.wind=[];this.top=this.bottom=undefined;this.content.active=true;this.content.destroyAllChildren();this.modal.destroyAllChildren();this.hud=undefined;this.clock=undefined;this.speed=undefined;this.tip=undefined;this.bar=undefined;this.meter=undefined;this.pointer=undefined;this.progressText=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.shareButton=undefined;this.recordLabel=undefined;}
  private shade(){this.clearPilotFeedback();this.clearXPFeedback();this.resetInput();this.sounds.stopRide();this.shareButton=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.recordLabel=undefined;this.modal.destroyAllChildren();this.content.active=false;this.world.hidePreview();const n=this.panel(this.modal,-W,-H,W*3,H*3,'#35221752',0,'');n.on(Node.EventType.TOUCH_START,(e:EventTouch)=>e.propagationStopped=true)}
  private async action(fn:()=>Promise<void>){if(this.busy)return;this.busy=true;try{await fn()}catch(e){this.notice(String((e as Error)?.message||e))}finally{this.busy=false}}
  private notice(msg:string){
@@ -140,10 +143,14 @@ export class RiderEntry extends Component {
   this.top?.setPosition(0,top,0);
   this.bottom?.setPosition(0,bottom,0);
   if(this.businessBody&&this.businessFooter){
-   const start=(insets?63:105)-top,end=1312-bottom,s=Math.min(1,Math.max(.5,(end-start)/(1312-105)));
+   const firstY=this.businessTop;
+   const start=(insets?63:firstY)-top,end=1312-bottom,s=Math.min(1,Math.max(.5,(end-start)/(1312-firstY)));
    this.businessBody.setScale(s,s,1);this.businessFooter.setScale(s,s,1);
-   this.businessBody.setPosition(0,(H/2-start)-s*(H/2-105)-top,0);
+   this.businessBody.setPosition(0,(H/2-start)-s*(H/2-firstY)-top,0);
    this.businessFooter.setPosition(0,(H/2-end)-s*(H/2-1312)-bottom,0);
+   // Use the whole gap between the fixed title and navigation, including tall-screen space.
+   const extra=Math.max(0,(end-start)/s-(1312-firstY));
+   this.historyViewport?.setContentSize(W,HISTORY_BOTTOM-HISTORY_TOP+extra);
   }
  }
  private controls(){
@@ -152,7 +159,7 @@ export class RiderEntry extends Component {
   this.anchorControls();
   return {top:this.top,bottom:this.bottom};
  }
- onDestroy(){view.off('canvas-resize',this.reframe,this);input.off(Input.EventType.TOUCH_START,this.touchStart,this);input.off(Input.EventType.TOUCH_MOVE,this.touchMove,this);input.off(Input.EventType.TOUCH_END,this.touchEnd,this);input.off(Input.EventType.TOUCH_CANCEL,this.touchEnd,this);input.off(Input.EventType.KEY_DOWN,this.keyDown,this);input.off(Input.EventType.KEY_UP,this.keyUp,this);game.off(Game.EVENT_HIDE,this.onHide,this);game.off(Game.EVENT_SHOW,this.onShow,this);this.sounds.dispose();this.recorder.dispose();this.platform.dispose();this.studioFrame?.destroy();this.eventFrame?.destroy();this.ui.destroy();this.world.destroy()}
+ onDestroy(){view.off('canvas-resize',this.reframe,this);input.off(Input.EventType.TOUCH_START,this.touchStart,this);input.off(Input.EventType.TOUCH_MOVE,this.touchMove,this);input.off(Input.EventType.TOUCH_END,this.touchEnd,this);input.off(Input.EventType.TOUCH_CANCEL,this.touchEnd,this);input.off(Input.EventType.KEY_DOWN,this.keyDown,this);input.off(Input.EventType.KEY_UP,this.keyUp,this);game.off(Game.EVENT_HIDE,this.onHide,this);game.off(Game.EVENT_SHOW,this.onShow,this);this.sounds.dispose();this.recorder.dispose();this.platform.dispose();this.studioFrame?.destroy();this.ui.destroy();this.world.destroy()}
  private onHide(){this.hidden=true;this.sounds.hide();this.resetInput();if(this.mini)this.mini.held=false;this.recorder.hide()}
  private onShow(){this.hidden=false;this.sounds.show();this.recorder.show();this.anchorControls();if(this.page==='lobby')this.lobby();else if(this.page==='dispatch')this.dispatch()}
  private resetInput(){
@@ -224,7 +231,7 @@ export class RiderEntry extends Component {
   this.clear();this.page='loading';const p=this.content;
   this.shell(p,64,401,612,510);
   this.icon(p,'bike',370,464,98);
-  this.text(p,'今天我是外卖骑手',85,524,570,84,49,INK,true);
+  this.text(p,GAME_TITLE,85,524,570,84,49,INK,true);
   this.shell(p,111,628,518,88,'well',28);
   this.text(p,'正在连接骑手系统…',126,639,488,65,29,'#8d6b4c',true);
   this.clayButton(p,'重试连接',145,779,450,88,'gold',()=>void this.action(async()=>{await this.service.init();this.lobby()}),undefined,32);
@@ -258,16 +265,19 @@ export class RiderEntry extends Component {
  private raised(p:Node,txt:string,x:number,y:number,w:number,h:number,size:number,shade='#71392190',color='#fffdf3'){
   return this.softShadow(this.text(p,txt,x,y+3,w,h,size,color,true),shade);
  }
- private closeCard(y:number){
-  this.clayButton(this.modal,'×',606,y,56,56,'cream',()=>this.returnFromUtility(),undefined,37);
+ private closeCard(y:number,close=()=>this.returnFromUtility()){
+  this.clayButton(this.modal,'×',606,y,56,56,'cream',close,undefined,37);
  }
  private returnFromUtility(){if(this.utilityOrigin==='dispatch')this.dispatch(this.dispatchTab);else this.lobby()}
  private get videoEnabled(){return this.platform.canRecordVideo&&this.recorder.state().state!=='unsupported'}
  private shareCard(title?:string){if(!this.platform.shareCard(title))this.notice('暂时无法打开分享，请稍后重试')}
  private businessBody?:Node;
  private businessFooter?:Node;
+ private historyViewport?:UITransform;
+ private businessTop=105;
  private businessPage(active:number){
   this.clear();
+  this.businessTop=active===0?73:105;
   this.world.showLobby(C.gearFor(this.s.xp));
   this.world.hidePreview();
   // Fill the full visible canvas, including SHOW_ALL extensions. No baked UI or fake capsule.
@@ -327,9 +337,9 @@ export class RiderEntry extends Component {
   const d=new Date(at+8*3600000);return d.toISOString().slice(11,16);
  }
  private currentDate(){return C.dayKey(this.service.now())}
- private lobby(){
+ private lobby(p=this.service.pick()){
   this.clear();this.page='lobby';
-  const level=C.gearFor(this.s.xp),p=this.service.pick(),today=C.dayKey(this.service.now());
+  const level=C.gearFor(this.s.xp),today=C.dayKey(this.service.now());
   this.lastDay=today;this.world.showLobby(level);
   const {top,bottom:root}=this.controls();
   this.press(this.badge(34,63,204,58),()=>this.history(today));
@@ -350,7 +360,12 @@ export class RiderEntry extends Component {
    this.press(share,()=>this.shareCard());
    this.icon(top,'message',354,92,31);
   }
-  this.soundToggle(this.videoEnabled||this.platform.canShareCard?397:325,63);
+  const soundX=this.videoEnabled||this.platform.canShareCard?397:325;
+  this.soundToggle(soundX,63);
+  if(this.service.canClearProgress){
+   const gm=this.clayButton(top,'GM',soundX+68,63,55,58,'cream',()=>this.gm(),undefined,21);
+   gm.l.enableWrapText=gm.shadow.enableWrapText=false;
+  }
   if(this.pilotPreview)this.infoPill(top,'跑酷试验 · 不计入正式记录',34,137,370,40,'#e0efce','#397b56',21);
   const open=this.candy(root,'gold',164,957,412,132,()=>this.dispatch());open.name='OpenDispatch';
   this.icon(root,'bike',257,1024,78);
@@ -371,24 +386,26 @@ export class RiderEntry extends Component {
   this.dispatchTab=tab??(this.page==='dispatch'?this.dispatchTab:Math.max(0,modes.indexOf(active.mode)));
   const selected=this.dispatchTab,mode=modes[selected],offer=C.modeOffer(this.s,mode,this.service.now()),next=C.previewOffer(this.s,mode,this.service.now());
   this.page='dispatch';this.lastDay=today;
-  const b=this.businessPage(0),foot=this.businessFooter!;
-  this.refBtn(b,'‹',34,105,62,62,'refCream',()=>this.lobby(),43,'#8c7257');
-  const hearing=this.refCard(b,107,105,144,62,29,'refCream');hearing.name='DispatchSettings';this.press(hearing,()=>this.settings());
-  this.icon(b,'bolt',130,136,32);
-  this.refText(b,active.accepted?'配送中':'听单中',149,109,95,54,25,'#367c69',true);
-  this.refBtn(b,'今日模拟 '+this.money(stats.income)+' ›',267,105,220,62,'refCream',()=>this.history(today),27,'#65513a','chart');
-  let right=504;
+  const b=this.businessPage(0),foot=this.businessFooter!,headerY=this.businessTop;
+  this.refBtn(b,'‹',34,headerY,62,62,'refCream',()=>this.lobby(),43,'#8c7257');
+  const hearing=this.refCard(b,107,headerY,144,62,29,'refCream');hearing.name='DispatchSettings';this.press(hearing,()=>this.settings());
+  this.icon(b,'bolt',130,headerY+31,32);
+  this.refText(b,active.accepted?'配送中':'听单中',149,headerY+4,95,54,25,'#367c69',true);
+  const reserveGM=this.service.canClearProgress&&(this.videoEnabled||this.platform.canShareCard);
+  let right=reserveGM?435:504;
+  this.refBtn(b,'今日模拟 '+this.money(stats.income)+' ›',267,headerY,right-284,62,'refCream',()=>this.history(today),27,'#65513a',reserveGM?undefined:'chart');
   if(this.videoEnabled){
-   const rec=this.refCard(b,right,105,58,58,27,'refCream');rec.name='RecordToggle';this.icon(b,'camera',right+29,134,31);
-   if(!this.s.recording)this.panel(b,right+14,133,30,4,'#e17652',2).setRotationFromEuler(0,0,45);
+   const rec=this.refCard(b,right,headerY,58,58,27,'refCream');rec.name='RecordToggle';this.icon(b,'camera',right+29,headerY+29,31);
+   if(!this.s.recording)this.panel(b,right+14,headerY+28,30,4,'#e17652',2).setRotationFromEuler(0,0,45);
    this.press(rec,()=>{this.service.recording(!this.s.recording);this.dispatch(selected);this.notice(this.s.recording?'已开启录屏设置':'已关闭录屏设置')});right+=69;
   }else if(this.platform.canShareCard){
-   const share=this.refCard(b,right,105,58,58,27,'refCream');share.name='CardShare';this.icon(b,'message',right+29,134,31);this.press(share,()=>this.shareCard());right+=69;
+   const share=this.refCard(b,right,headerY,58,58,27,'refCream');share.name='CardShare';this.icon(b,'message',right+29,headerY+29,31);this.press(share,()=>this.shareCard());right+=69;
   }
-  const snd=this.refCard(b,right,105,58,58,27,'refCream');snd.name='SoundToggle';
-  const sndIcon=this.icon(b,this.sounds.enabled?'speaker':'muted',right+29,134,30);
+  const snd=this.refCard(b,right,headerY,58,58,27,'refCream');snd.name='SoundToggle';
+  const sndIcon=this.icon(b,this.sounds.enabled?'speaker':'muted',right+29,headerY+29,30);
   this.press(snd,()=>{this.sounds.toggle();sndIcon.spriteFrame=this.ui.frame(this.sounds.enabled?'speaker':'muted')},false);
-  const gear=this.refCard(b,right+69,105,58,58,27,'refCream');gear.name='DispatchGear';this.icon(b,'gear',right+98,134,31);this.press(gear,()=>this.gear());
+  const gear=this.refCard(b,right+69,headerY,58,58,27,'refCream');gear.name='DispatchGear';this.icon(b,'gear',right+98,headerY+29,31);this.press(gear,()=>this.gear());
+  if(this.service.canClearProgress)this.refBtn(b,'GM',right+138,headerY,64,58,'refCream',()=>this.gm(),22,'#785d43');
   // Three raised folder tabs: top rounded edge, flat lower seam and a continuous sheet.
   // Mode selection does not reroll the single system-assigned order.
   const names=['新任务 ('+(active.accepted&&active.mode!=='normal'?0:1)+')','高价急单','顺路拼单'];
@@ -409,7 +426,7 @@ export class RiderEntry extends Component {
   const banner=this.pilotPreview?'跑酷试验 · 不计入正式记录':selected===0?active.order.district+' · 系统自动派单':selected===1?'高峰急单 · 安全完成最高补贴 +8':active.checkpoint?'第一站已交付 · 继续第二单':'同路顺带 · 节省里程再获合单奖';
   this.refText(b,banner,110,270,567,49,27,selected===1?'#a45136':'#376b6d',true,Label.HorizontalAlign.CENTER);
   const isPair=mode==='pair',firstY=344,firstH=isPair?434:374,secondY=firstY+firstH+20,secondH=1111-secondY;
-  if(offer?.order)this.offerCard(b,offer,firstY,firstH,true,info);
+  if(offer&&'order' in offer&&offer.order)this.offerCard(b,offer,firstY,firstH,true,info);
   else{
    this.refCard(b,34,firstY,672,firstH,27);
    this.icon(b,'parcel',370,firstY+132,115);
@@ -421,12 +438,43 @@ export class RiderEntry extends Component {
   this.refBtn(foot,'↻ 刷新列表',34,1124,226,63,'refCream',()=>void this.action(async()=>{await this.service.init();if(this.page==='dispatch')this.dispatch(this.dispatchTab)}),29,'#73573c');
   this.refBtn(foot,active.accepted?'本单已接单':'正在听单中…',279,1124,427,63,'refTeal',undefined,29,'#fffdf6','bolt');
  }
+ private gm(){
+  const origin=this.page;
+  if((origin!=='lobby'&&origin!=='dispatch')||this.busy||!this.service.canClearProgress)return;
+  this.page='gm';this.shade();
+  const p=this.modal,stage=this.pilotPreview;
+  const cancel=()=>{
+   if(this.page!=='gm')return;
+   p.destroyAllChildren();this.content.active=true;this.page=origin;
+  };
+  this.shell(p,58,377,624,574);
+  this.titleCard('GM · 清除数据','blue',323,390,36);
+  this.closeCard(403,cancel);
+  this.shell(p,95,472,550,111,'well',26);
+  this.icon(p,'warning',151,527,64);
+  this.text(p,stage?'第 '+stage+' 单试跑存档':'本机游戏存档',202,483,420,43,29,INK,true,Label.HorizontalAlign.LEFT);
+  this.text(p,'Lv.'+(C.gearFor(this.s.xp)+1)+'   ·   '+this.s.xp+' EXP   ·   已完成 '+C.stats(this.s).orders+' 单',
+   202,528,420,40,23,'#88694f',false,Label.HorizontalAlign.LEFT);
+  this.text(p,stage?'将重新开始第 '+stage+' 单试跑':'将从第一单重新开始，清除后无法恢复',83,607,574,54,28,'#b54b37',true);
+  this.text(p,'当前订单、战绩、经验、装备和接单条件将重置',83,668,574,43,23,INK);
+  this.text(p,stage?'仅清除本次试跑进度，正式存档不受影响':'保留音效和录屏设置',83,719,574,42,23,GREEN,true);
+  this.clayButton(p,'取消',95,811,239,88,'cream',cancel,undefined,31);
+  this.clayButton(p,'确认清除',354,811,291,88,'coral',()=>void this.action(async()=>{
+   if(this.page!=='gm')return;
+   const order=this.service.clearProgress();
+   this.run=undefined;this.mini=undefined;this.attempt='';
+   this.settlingInput=this.lastResult=undefined;
+   this.lobby(order);
+   this.notice(stage?'试跑已重置':'已清除游戏进度，回到第一单');
+  }),undefined,31);
+ }
  private offerCard(b:Node,o:any,y:number,h:number,current:boolean,refusal:any){
   const mode=o.mode,pair=mode==='pair',urgent=mode==='urgent',live=current&&o.available;
   const modeColor=urgent?'#d97551':pair?'#579a98':'#dca82c',skin:Skin=urgent?'refCoral':pair?'refTeal':'refGold';
   if(urgent||pair){this.refCard(b,34,y,672,h,28,urgent?'refCoral':'refTeal');this.refCard(b,40,y+3,663,h-6,25)}
   else this.refCard(b,34,y,672,h,27);
-  const base=o.base||o.order,second=o.secondary,deadline=C.routePlan(o.order,o.index,C.gearFor(this.s.xp)).pilot?.deadline??Math.ceil(o.order.distance/13)+13;
+  const base=o.base||o.order,second=o.secondary,plan=C.routePlan(o.order,o.index,C.gearFor(this.s.xp));
+  const deadline='pilot' in plan?plan.pilot.deadline:Math.ceil(o.order.distance/13)+13;
   const badge=pair?'2单顺路':urgent?deadline+'s 急单':deadline+'s';
   this.refBtn(b,badge,58,y+20,pair?129:135,43,pair?'refTeal':'refCoral',undefined,25,'#fffdf5');
   let nameX=210;
@@ -650,7 +698,7 @@ export class RiderEntry extends Component {
   this.bar.setContentSize(width/this.bar.node.scale.x,this.bar.height);
   if(this.tip&&r.pilot)this.tip.string=r.pilotHint;
   else if(this.tip){
-   const ahead=r.obstacles.find(o=>!o.hit&&o.lane===r.lane&&o.at>r.distance&&o.at-r.distance<38);
+   const ahead=r.obstacles.find(o=>!o.hit&&o.lane===r.lane&&o.at>r.distance&&(o.at-r.distance)*r.worldScale<42);
    this.tip.string=ahead?(ahead.type==='bump'?'前方减速带 · 松手慢行':'前方有障碍 · 滑动切道'):r.message||(r.distance<38?'收集经验星 · 送达后入账':'左右滑动切道 · 松手稳餐');
   }
  }
@@ -665,16 +713,20 @@ export class RiderEntry extends Component {
   this.clayButton(p,'继续配送',100,751,540,89,home?'cream':'gold',()=>this.showRun(),'bike',33);
   this.clayButton(p,'返回大厅',100,864,540,76,home?'gold':'cream',()=>{this.recorder.finish(this.attempt);this.run=undefined;this.lobby()},'home',30);
  }
- // Real event prop studio renders the same rounded clay materials as the city;
- // no face-forward legacy illustrations are displayed.
+ // The studio renders vehicles and event props into a single reusable texture.
+ private studioSprite(node:Node,texture:RenderTexture,w:number,h:number){
+  const sp=node.addComponent(Sprite);sp.sizeMode=Sprite.SizeMode.CUSTOM;
+  if(!this.studioFrame)this.studioFrame=new SpriteFrame();
+  if(this.studioFrame.texture!==texture)this.studioFrame.texture=texture;
+  sp.spriteFrame=this.studioFrame;
+  node.getComponent(UITransform)!.setContentSize(w,h);
+ }
+
  private eventStage(e:any,x:number,y:number,w:number,reveal=false){
   const h=w*480/832;this.shell(this.modal,x-7,y-7,w+14,h+14,'well',34);
   this.panel(this.modal,x,y,w,h,'#f7e4c8',29,'#fffdf0');
-  const n=this.nodeAt(this.modal,'EventStudio',x+w/2,y+h/2,w,h),sp=n.addComponent(Sprite);sp.sizeMode=Sprite.SizeMode.CUSTOM;
-  const texture=this.world.inspectEvent(e.id,reveal);
-  if(!this.eventFrame){this.eventFrame=new SpriteFrame();this.eventFrame.texture=texture}
-  else if(this.eventFrame.texture!==texture)this.eventFrame.texture=texture;
-  sp.spriteFrame=this.eventFrame;n.getComponent(UITransform)!.setContentSize(w,h);
+  const n=this.nodeAt(this.modal,'EventStudio',x+w/2,y+h/2,w,h);
+  this.studioSprite(n,this.world.inspectEvent(e.id,reveal),w,h);
  }
  private event(){
   if(!this.run)return;this.page='event';this.run.held=false;this.shade();const e=this.run.event,p=this.modal;
@@ -800,11 +852,11 @@ export class RiderEntry extends Component {
    this.text(p,'骑行 '+r.rideSeconds+' 秒 · 最佳连击 ×'+r.bestCombo+' · 安全 '+r.safeGates+'/'+r.gateCount+'\n今日累计完成 '+today+' 单',76,855,588,58,22,'#88694f',true);
   }else this.text(p,'今日累计完成 '+today+' 单',76,862,588,42,25,'#88694f',true);
   if(video){
-   const sh=this.clayButton(p,'发布本单视频',84,916,572,88,'blue',()=>{if(this.recorder.state().state==='ready')this.recorder.share(this.attempt,GAME_TITLE+' · '+(r.eventTitle||'今日骑手'))},'camera',32);
+   const sh=this.clayButton(p,'发布本单视频',84,916,572,88,'blue',()=>{if(this.recorder.state().state==='ready')this.recorder.share(this.attempt,GAME_TITLE+' · '+(r.eventTitle||'今日骑手'),[GAME_TITLE,'骑手奇遇'])},'camera',32);
    this.shareButton=sh.n;this.shareLabel=sh.l;this.shareShadow=sh.shadow;
    this.recordLabel=this.text(p,'',82,1011,576,50,22,'#98744e',true);
   }else if(card){
-   this.clayButton(p,'分享给好友',84,916,572,88,'blue',()=>this.shareCard(r.complete?'我完成了一单安全配送，来试试吧！':'今天我是外卖骑手，来试试吧！'),'message',32);
+   this.clayButton(p,'分享给好友',84,916,572,88,'blue',()=>this.shareCard(r.complete?'这单送到了，餐品完整度 '+r.quality+'%！你能拿满分吗？':'这单有点难，你能稳稳送到吗？'),'message',32);
    this.text(p,'和好友一起体验骑手奇遇',82,1011,576,50,22,'#98744e',true);
   }
   this.clayButton(p,'再跑一单',84,video||card?1082:972,572,101,'gold',()=>{this.recorder.finish(this.attempt);this.run=undefined;this.lobby()},'bike',42);
@@ -852,7 +904,6 @@ export class RiderEntry extends Component {
   this.text(p,'条件只影响下一单 · 凌晨5点刷新拒接次数',75,986,590,60,24,'#907153',true);
   this.clayButton(p,'完成设置',91,1080,558,91,'gold',()=>this.returnFromUtility(),'check',35);
  }
- private studioFrame?:SpriteFrame;
  private gear(selected=C.gearFor(this.s.xp)){
   if(this.page!=='gear')this.utilityOrigin=this.page==='dispatch'?'dispatch':'lobby';
   this.page='gear';this.shade();
@@ -866,15 +917,7 @@ export class RiderEntry extends Component {
   this.shell(root,100,347,540,318,'well',36);
   this.panel(root,111,355,518,302,'#fff0d6',34);
   const preview=this.nodeAt(root,'Studio',370,491,505,292);
-  const sp=preview.addComponent(Sprite);
-  sp.sizeMode=Sprite.SizeMode.CUSTOM;
-  const texture=this.world.inspect(selected);
-  if(!this.studioFrame){
-   this.studioFrame=new SpriteFrame();
-   this.studioFrame.texture=texture;
-  }
-  sp.spriteFrame=this.studioFrame;
-  preview.getComponent(UITransform)!.setContentSize(505,292);
+  this.studioSprite(preview,this.world.inspect(selected),505,292);
   if(selected>0)this.box(root,'‹',115,462,60,60,()=>this.gear(selected-1));
   if(selected<C.GEAR.length-1)this.box(root,'›',565,462,60,60,()=>this.gear(selected+1));
   this.surface(root,'cream',132,626,476,56);
@@ -939,15 +982,42 @@ export class RiderEntry extends Component {
   this.refText(p,'EXP '+this.s.xp+' · '+C.GEAR[level].name,165,1106,348,40,25,'#765537');
   this.refText(p,stats.orders+' 单',504,1059,167,78,37,'#a0602b',true,Label.HorizontalAlign.RIGHT);
  }
- private history(day:string|null=this.currentDate(),index=0){
+ private historySheet(header:Node,contentBottom:number,showDetails:boolean){
+  const viewport=this.nodeAt(header,'HistoryViewport',W/2,HISTORY_TOP,W,HISTORY_BOTTOM-HISTORY_TOP);
+  viewport.active=false;
+  this.historyViewport=viewport.getComponent(UITransform)!;
+  this.historyViewport.setAnchorPoint(.5,1);
+  this.anchorControls();
+  viewport.addComponent(Mask);
+  const content=this.nodeAt(viewport,'HistoryContent',W/2,H/2,W,contentBottom-HISTORY_TOP);
+  content.getComponent(UITransform)!.setAnchorPoint(.5,1);
+  // Retain the original design coordinates inside the top-aligned scroll content.
+  const sheet=this.nodeAt(content,'HistorySheet',W/2,H-HISTORY_TOP,W,H);
+  const scroll=viewport.addComponent(ScrollView);
+  scroll.horizontal=false;scroll.vertical=true;scroll.inertia=true;scroll.elastic=false;
+  scroll.cancelInnerEvents=true;scroll.content=content;
+  viewport.active=true;
+  if(showDetails){
+   const offset=Math.min(HISTORY_DETAILS_Y-HISTORY_TOP-12,scroll.getMaxScrollOffset().y);
+   scroll.scrollToOffset(new Vec2(0,offset),0);
+  }
+  return sheet;
+ }
+ private history(day:string|null=this.currentDate(),index=0,showDetails=false){
   this.page='history';
-  const today=this.currentDate(),p=this.businessPage(1);
+  const today=this.currentDate(),header=this.businessPage(1);
   const days=[...new Set([today,...this.s.ledger.map((r:any)=>r.day),...C.dispatchState(this.s).refusals.map((r:any)=>r.day)])].sort().reverse(),st=C.stats(this.s,day);
   const settled=this.s.ledger.filter((r:any)=>!day||r.day===day);
-  this.bizTitle(p,'我的统计');
-  this.refCard(p,462,127,243,62,22,'refCream');
-  if(day)this.refBtn(p,'今日',466,131,116,54,'refGold',()=>this.history(today),27,'#543616');else this.refSegment(p,'今日',466,131,116,54,()=>this.history(today),27);
-  if(!day)this.refBtn(p,'生涯',584,131,116,54,'refGold',()=>this.history(null),27,'#543616');else this.refSegment(p,'生涯',584,131,116,54,()=>this.history(null),27);
+  this.bizTitle(header,'我的统计');
+  this.refCard(header,462,127,243,62,22,'refCream');
+  if(day)this.refBtn(header,'今日',466,131,116,54,'refGold',()=>this.history(today),27,'#543616');else this.refSegment(header,'今日',466,131,116,54,()=>this.history(today),27);
+  if(!day)this.refBtn(header,'生涯',584,131,116,54,'refGold',()=>this.history(null),27,'#543616');else this.refSegment(header,'生涯',584,131,116,54,()=>this.history(null),27);
+  const rows=[...settled.map((r:any)=>({...r,kind:'settle'})),...C.dispatchState(this.s).refusals.filter((r:any)=>!day||r.day===day).map((r:any)=>({...r,kind:'reject'}))].sort((a,b)=>b.at-a.at);
+  const maxPage=Math.max(0,Math.ceil(rows.length/HISTORY_PAGE_SIZE)-1);
+  index=Math.min(Math.max(0,index),maxPage);
+  const page=rows.slice(index*HISTORY_PAGE_SIZE,(index+1)*HISTORY_PAGE_SIZE);
+  const pagerY=page.length?HISTORY_FIRST_ROW+page.length*HISTORY_STEP+5:1135;
+  const p=this.historySheet(header,pagerY+62,showDetails);
   this.image(p,'refSunset',370,343,700,266);
   this.icon(p,'chart',82,260,47);
   this.refText(p,day?'当日模拟战绩':'生涯模拟战绩',115,240,405,52,32,'#633d22',true);
@@ -993,16 +1063,13 @@ export class RiderEntry extends Component {
    this.refText(p,label,x+52,791,144,35,24,'#756c5e',false);
    this.refText(p,value,x,828,204,43,32,'#332921',true,Label.HorizontalAlign.CENTER);
   });
-  this.refText(p,'跑单明细',37,904,230,49,32,'#332921',true);
+  this.refText(p,'跑单明细',37,HISTORY_DETAILS_Y,230,49,32,'#332921',true);
   if(day){
    const j=days.indexOf(day);
    this.refBtn(p,'‹',309,904,49,50,j<days.length-1?'refCream':'stone',j<days.length-1?()=>this.history(days[j+1] as string):undefined,30,'#795a3f');
    this.refText(p,day===today?'今日':day,362,908,246,44,25,'#77604b',true,Label.HorizontalAlign.CENTER);
    this.refBtn(p,'›',615,904,49,50,j>0?'refCream':'stone',j>0?()=>this.history(days[j-1] as string):undefined,30,'#795a3f');
   }else this.refText(p,'全部日期',423,907,246,44,25,'#77604b',true,Label.HorizontalAlign.RIGHT);
-  const rows=[...this.s.ledger.map((r:any)=>({...r,kind:'settle'})),...C.dispatchState(this.s).refusals.map((r:any)=>({...r,kind:'reject'}))].filter(r=>!day||r.day===day).sort((a,b)=>b.at-a.at);
-  const maxPage=Math.max(0,Math.ceil(rows.length/2)-1);index=Math.min(Math.max(0,index),maxPage);
-  const page=rows.slice(index*2,index*2+2);
   if(!page.length){
    this.refCard(p,38,962,664,150,22);
    this.icon(p,'parcel',125,1035,92);
@@ -1010,7 +1077,7 @@ export class RiderEntry extends Component {
    this.refText(p,'跑完第一单后，战绩会自动记录',200,1032,465,46,26,'#887a68');
   }
   page.forEach((r,i)=>{
-   const y=961+i*84;
+   const y=HISTORY_FIRST_ROW+i*HISTORY_STEP;
    this.refCard(p,38,y,664,77,21);
    this.icon(p,r.kind==='reject'?'warning':this.foodIcon(r.food),91,y+39,61);
    this.refText(p,r.food+' · '+r.place,132,y+5,409,37,27,'#322820',true);
@@ -1019,9 +1086,9 @@ export class RiderEntry extends Component {
    const score=r.kind==='reject'?'拒接':(r.income>0?'+':'')+this.money(r.income);
    this.refText(p,score,545,y+9,132,59,30,r.kind==='reject'||r.income<0?'#d47758':'#332921',true,Label.HorizontalAlign.RIGHT);
   });
-  this.refBtn(p,'上一页',38,1135,169,50,index>0?'refCream':'stone',index>0?()=>this.history(day,index-1):undefined,25,'#7b6754');
-  this.refText(p,(index+1)+' / '+(maxPage+1),220,1135,300,50,24,'#907b60',true,Label.HorizontalAlign.CENTER);
-  this.refBtn(p,'下一页',533,1135,169,50,index<maxPage?'refCream':'stone',index<maxPage?()=>this.history(day,index+1):undefined,25,'#7b6754');
+  this.refBtn(p,'上一页',38,pagerY,169,50,index>0?'refCream':'stone',index>0?()=>this.history(day,index-1,true):undefined,25,'#7b6754');
+  this.refText(p,(index+1)+' / '+(maxPage+1),220,pagerY,300,50,24,'#907b60',true,Label.HorizontalAlign.CENTER);
+  this.refBtn(p,'下一页',533,pagerY,169,50,index<maxPage?'refCream':'stone',index<maxPage?()=>this.history(day,index+1,true):undefined,25,'#7b6754');
  }
  update(dt:number){if(this.hidden)return;if((this.page==='lobby'||this.page==='dispatch')&&!this.busy&&this.lastDay!==C.dayKey(this.service.now())){if(this.page==='dispatch')this.dispatch();else this.lobby()}
   if(this.page==='run'&&this.run){const k=this.run.tick(dt);this.sounds.update(this.run,dt);this.world.update(this.run);this.updateControls(dt,this.run);this.refreshHUD();for(const pickup of this.run.pickedThisFrame)this.pickupFeedback(pickup);this.updateXPFeedback(dt);this.updatePilotFeedback(dt,this.run);if(k==='event')this.event();else if(k==='pickup')this.pairPickup();else if(k==='handoff')this.pairHandoff();else if(k==='complete'||k==='failed')this.finish(k==='complete')}

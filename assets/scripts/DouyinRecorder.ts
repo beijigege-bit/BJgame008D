@@ -61,7 +61,7 @@ export class DouyinRecorder {
   try{this.recorder.clipVideo({path,timeRange:[25,0],success:out=>{if(!this.guard(serial,id)||this.current.state!=='processing')return;if(!this.valid(out.videoPath)){fallback();return}this.clear();this.set('ready',{videoPath:out.videoPath,duration:25})},fail:fallback})}catch{fallback()}
  };
  /** Call synchronously in the user's Cocos TOUCH_END handler. DO NOT await or auto invoke. */
- share(roundId:string,title:string,topics:string[]=['今天我是外卖骑手','骑手奇遇']){if(this.current.roundId!==roundId||this.current.state!=='ready'||!this.api?.shareAppMessage)return false;const previous=this.state(),path=previous.videoPath;
+ share(roundId:string,title:string,topics:string[]=['骑手奇遇']){if(this.current.roundId!==roundId||this.current.state!=='ready'||!this.api?.shareAppMessage)return false;const previous=this.state(),path=previous.videoPath;
   if(!this.valid(path)){this.set('error',{message:'本单录屏文件已失效；请重新录制'});return false}
   const id=roundId,serial=this.serial;this.set('sharing',{videoPath:path,duration:previous.duration});
   try{this.api.shareAppMessage({title,channel:'video',extra:{videoPath:path,withVideoId:true,hashtag_list:topics},success:r=>{if(this.guard(serial,id))this.set('ready',{videoPath:path,duration:previous.duration,videoId:r.videoId,message:'发布流程已完成'})},fail:()=>{if(this.guard(serial,id))this.set('ready',{videoPath:path,duration:previous.duration,message:'发布未完成，可再次点击'})}});return true}catch{this.set('ready',{videoPath:path,duration:previous.duration,message:'无法打开发布器，可重试'});return false}
