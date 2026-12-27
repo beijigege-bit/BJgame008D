@@ -2,7 +2,7 @@ import {Color,Node,Rect,Size,Sprite,SpriteFrame,Texture2D,UITransform} from 'cc'
 import {frames} from './ClayFrames';
 
 export type Tone='gold'|'mint'|'blue'|'coral'|'cream'|'stone';
-export type Skin=Tone|'tab'|'mintBlock'|'blueBlock'|'honeyBlock'|'card'|'tile'|'well'|'flat'|'track'|'progress'|'greenBar';
+export type Skin=Tone|'tab'|'mintBlock'|'blueBlock'|'honeyBlock'|'card'|'tile'|'well'|'flat'|'track'|'progress'|'greenBar'|'refCard'|'refCream'|'refGold'|'refTeal'|'refBlue'|'refHoney'|'refCoral'|'refGoldPill'|'refTealPill'|'refBluePill'|'refCoralPill'|'refCreamPill';
 export type Icon=Exclude<keyof typeof frames,Skin>;
 
 // The scene owns the texture. Frames are shared across pages and disposed with the scene.

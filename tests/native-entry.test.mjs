@@ -51,7 +51,7 @@ test('a toast timeout cannot dereference a destroyed Label or remove a newer pag
  r.career();
  label.node=null; // Creator releases Component.node after a deferred destroy.
  assert.doesNotThrow(expire);
- assert.ok(labelText(r.modal).some(s=>s.includes('生涯总战绩')));
+ assert.ok(labelText(r.content).some(s=>s.includes('生涯永久总战绩')));
  r.onDestroy();
 });
 test('accelerator captures one finger, steers during drag and resets on release, cancellation or hide',async()=>{
@@ -158,15 +158,15 @@ test('clay panels expose locked dispatch, safe thumb zones, history and vehicle 
  // Storage is shared by the module test double; reset the second test to new player.
  const {default:C}=await import('../assets/scripts/RiderCore.ts');
  r.service.state=C.empty();r.lobby();
- r.dispatch();checkButtons(r.modal);assert.ok(button(r.modal,'接单出发'));assert.ok(!button(r.modal,'拒接 0'));
- action(r.modal,'×');assert.equal(r.page,'lobby');
+ r.dispatch();assert.ok(button(r.content,'接单出发'));assert.ok(!button(r.content,'拒接 0'));
+ const first=r.service.pick().assignmentId;action(r.content,'接单条件');assert.equal(r.page,'settings');action(r.modal,'完成设置');assert.equal(r.service.pick().assignmentId,first);
  r.settings();checkButtons(r.modal);assert.ok(button(r.modal,'短途'));assert.equal(button(r.modal,'短途').listeners.up,undefined);action(r.modal,'完成设置');
  r.s.xp=400;r.settings();checkButtons(r.modal);action(r.modal,'短途');await flush();
  assert.equal(C.dispatchState(r.s).settings.distance,'near');assert.equal(r.page,'settings');action(r.modal,'完成设置');
- r.dispatch();checkButtons(r.modal);assert.ok(button(r.modal,'拒接 3'));action(r.modal,'×');
+ r.dispatch();assert.ok(button(r.content,'拒接 3'));
  r.gear();checkButtons(r.modal);assert.ok(all(r.modal).some(n=>n.name==='Studio'));action(r.modal,'×');
- r.history();checkButtons(r.modal);assert.ok(labelText(r.modal).includes('暂无记录'));assert.equal(button(r.modal,'上一页').listeners.up,undefined);action(r.modal,'全部记录');checkButtons(r.modal);action(r.modal,'返回大厅');
- r.career();checkButtons(r.modal);action(r.modal,'×');assert.equal(r.page,'lobby');r.onDestroy();
+ r.history();assert.ok(labelText(r.content).includes('暂无记录'));assert.equal(button(r.content,'上一页').listeners.up,undefined);action(r.content,'生涯');assert.ok(labelText(r.content).includes('全部日期'));fire(all(r.content).find(n=>n.name==='BusinessNav0'));assert.equal(r.page,'lobby');
+ r.career();assert.ok(labelText(r.content).includes('我的最佳单次记录'));fire(all(r.content).find(n=>n.name==='BusinessNav0'));assert.equal(r.page,'lobby');r.onDestroy();
 });
 test('all event pages use live 3D prop studio; choice, timing, hold and receipt buttons remain operable',async()=>{
  const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts'),r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();await r.acceptOrder();
@@ -391,4 +391,69 @@ test('pilot run displays timer, safe marker and combo feedback; third-order tria
   r.onDestroy();r=undefined;
   select(false,false,true,false);r=new RiderEntry();r.onLoad();await flush();assert.equal(r.pilotPreview,0);assert.equal(r.service.pick().index,0);
  }finally{r?.onDestroy();select(false,false,true);globalThis.location=oldLoc;sys.localStorage.setItem('rider-native-v1',oldSaved)}
+});
+
+
+test('redesigned business pages have one real order, live personal statistics, safe navigation and functional pagination',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts'),{screen}=await import('cc');
+ const r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();
+ const first=r.service.pick(),now=r.service.now(),day=C.dayKey(now);
+ assert.equal(labelText(r.content).filter(t=>t===first.order.food).length,1);
+ assert.ok(!labelText(r.content).some(t=>/抢单|高价急单|顺路拼单|¥/.test(t)));
+ assert.ok(button(r.content,'接单出发')?.listeners.up?.length);
+ assert.ok(!button(r.content,'拒接 0'));
+ for(let i=0;i<5;i++){
+  const p=C.pick(r.s,now);C.accept(r.s,p.assignmentId,now);
+  C.settle(r.s,{id:'ui-'+i,orderId:p.order.id,assignmentId:p.assignmentId,eventId:p.event.id,quality:i===1?80:100,complete:true,good:true,violations:0,distance:p.order.distance},now-(5-i)*1000);
+ }
+ const total=C.stats(r.s,day);r.history(day);
+ assert.ok(labelText(r.content).includes(String(total.income)));
+ assert.ok(labelText(r.content).some(t=>t.includes('完单 5 单')));
+ assert.ok(labelText(r.content).includes('1 / 3'));action(r.content,'下一页');
+ assert.ok(labelText(r.content).includes('2 / 3'));action(r.content,'下一页');assert.ok(labelText(r.content).includes('3 / 3'));
+ action(r.content,'上一页');assert.ok(labelText(r.content).includes('2 / 3'));
+ fire(all(r.content).find(n=>n.name==='BusinessNav2'));assert.ok(labelText(r.content).includes('生涯永久总战绩'));assert.ok(labelText(r.content).includes('5 单'));
+ assert.equal(all(r.content).filter(n=>['first','second','third'].includes(n.name)).length,3);
+ action(r.content,'送餐最稳');assert.ok(labelText(r.content).includes('100%'));
+ action(r.content,'最远配送');assert.ok(labelText(r.content).some(t=>/^\d+m$/.test(t)));
+ for(const dims of [[740,1334],[393,852],[320,568],[768,1024]]){
+  screen.windowSize={width:dims[0],height:dims[1]};r.reframe();
+  for(const root of [r.businessBody,r.businessFooter]){
+   assert.ok(root.scale.x===root.scale.y&&root.scale.x>0&&root.scale.x<=1,'never deform UI');
+  }
+ }
+ screen.windowSize={width:740,height:1334};fire(all(r.content).find(n=>n.name==='BusinessNav0'));
+ const a=r.service.pick().assignmentId;assert.ok(button(r.content,'拒接 1')||button(r.content,'拒接 2')||button(r.content,'拒接 3'));
+ const refusal=all(r.content).find(n=>n.name==='ClayAction'&&n.children.some(c=>labels(c).some(l=>/^拒接 /.test(l.string))));
+ fire(refusal);await flush();assert.notEqual(r.service.pick().assignmentId,a);assert.equal(C.refusalInfo(r.s).used,1);
+ r.onDestroy();
+});
+
+test('business pages reserve the native capsule and avoid overlapping touch targets on compact and tall phones',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts'),{select}=await import('cc/env'),{screen,UITransform}=await import('cc');
+ const oldWx=globalThis.wx,old=screen.windowSize;let info,cap,r;
+ globalThis.wx={shareAppMessage(){},getWindowInfo:()=>info,getMenuButtonBoundingClientRect:()=>cap};select(true,false,false);
+ function rect(node,root){
+  let x=node.position.x,y=node.position.y,w=node.getComponent(UITransform).width,h=node.getComponent(UITransform).height,p=node.parent;
+  while(p&&p!==root){x=x*p.scale.x+p.position.x;y=y*p.scale.y+p.position.y;w*=p.scale.x;h*=p.scale.y;p=p.parent}
+  return [370+x-w/2,667-y-h/2,370+x+w/2,667-y+h/2];
+ }
+ try{
+  info={windowWidth:375,windowHeight:667,statusBarHeight:44,safeArea:{left:0,right:375,top:44,bottom:633}};cap={left:285,right:365,top:45,bottom:72};
+  r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.s.xp=400;
+  for(const [w,h,status,bottom,left,cb] of [[375,667,44,633,285,72],[393,852,59,818,290,95],[320,568,24,544,216,52],[768,1024,25,1004,630,55]]){
+   screen.windowSize={width:w,height:h};info={windowWidth:w,windowHeight:h,statusBarHeight:status,safeArea:{left:0,right:w,top:status,bottom}};cap={left,right:w-8,top:status,bottom:cb};
+   const s=Math.min(w/740,h/1334),y=(1334-h/s)/2,low=y+cb/s,high=y+bottom/s;
+   for(const page of [()=>r.lobby(),()=>r.history(),()=>r.career()]){
+    page();const targets=all(r.content).filter(n=>n.listeners.up?.length&&n.getComponent(UITransform)).map(n=>rect(n,r.content));
+    assert.ok(targets.length>=4);
+    for(const [x1,y1,x2,y2] of targets){
+     assert.ok(x1>=-1&&x2<=741&&y1>=low-1&&y2<=high+1,'interactive target in safe area');
+    }
+    for(let i=0;i<targets.length;i++)for(let j=i+1;j<targets.length;j++){
+     const a=targets[i],b=targets[j];assert.ok(a[2]<=b[0]+.5||b[2]<=a[0]+.5||a[3]<=b[1]+.5||b[3]<=a[1]+.5,'no overlapping touch areas');
+    }
+   }
+  }
+ }finally{r?.onDestroy();screen.windowSize=old;select(false,false,true);globalThis.wx=oldWx}
 });

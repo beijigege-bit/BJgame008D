@@ -7,6 +7,11 @@ const mix=(a,b,f)=>a.map((v,i)=>v+(b[i]-v)*Math.max(0,Math.min(1,f)));
 function rgb(hex){return hex.match(/[0-9a-f]{2}/gi).map(h=>parseInt(h,16))}
 const white=rgb('ffffff'),umber=rgb('714323'),shadow=rgb('714024');
 const palettes={
+ refGold:['fff4ae','ffe16a','ffd64a','ffce3e','e8ad2b'],
+ refTeal:['b2d4ce','8abbb8','73aaa9','6aa3a3','478586'],
+ refBlue:['72cced','38b5df','219ad0','1a85bb','126b9e','8dd8ef','288cbe'],
+ refHoney:['fff7cf','ffeab0','ffe190','ffd77b','e4aa43','fff7cd','efc04f'],
+ refCoral:['ffc4a8','ffa182','f68b68','ee7c5a','dc6b4b'],
  gold:['fff590','ffdd43','ffab12','ff9014','e56908','fff9da','ffdca7'],
  coral:['ffc49e','ff9e6d','ff7759','fc644e','d74731','fffbe2','ffdbaf'],
  mint:['9cf5aa','5bdd82','27bf65','18ac58','0d854a','e5ffe4','9ee6b7'],
@@ -24,11 +29,11 @@ function ramp(stops,x){
 }
 // Sample a rounded box at twice the design density. The two shadow lobes,
 // bevel, recessed seam and coloured dome follow the same continuous contour.
-function skin(name,h,r,pad,mode=name){
+function skin(name,h,r,pad,mode=name,pill=false){
  const w=2*r+12,ctx=createCanvas(1,1).getContext('2d');
  const bitmap=ctx.createImageData(2*(w+pad*2),2*(h+pad*2));
  const a=bitmap.width,b=bitmap.height,face=palettes[mode]?.map(rgb);
- const flat=mode==='flat',well=mode==='well'||mode==='track',card=mode==='card'||mode==='tile';
+ const flat=mode==='flat',well=mode==='well'||mode==='track',card=mode==='card'||mode==='tile'||mode==='refCard'||mode==='refCream';
  const lip=face?.length>5?h*.081:0;
  const D=(x,y)=>{
   const dx=Math.abs(x-w/2)-(w/2-r),dy=Math.abs(y-h/2)-(h/2-r);
@@ -50,9 +55,10 @@ function skin(name,h,r,pad,mode=name){
    const [top,high,mid,low,bottom,edge,foot]=face;
    const t=(y-lip)/(h-2*lip),z=d-lip;
    c=ramp([[0,top],[.2,high],[.65,mid],[.91,low],[1,bottom]],t);
-   c=mix(c,bottom,.55*bump(z,h*.063));
-   c=bevel(c,z,h*.044,.68);
-   c=mix(c,white,bump(z-h*.032,h*.021)*(.065+.42*Math.max(0,light)**4));
+   const ref=mode.startsWith('ref');
+   c=mix(c,bottom,(ref?.26:.55)*bump(z,h*.063));
+   c=bevel(c,z,h*(ref?.065:.044),ref?.46:.68);
+   c=mix(c,white,bump(z-h*.032,h*(ref?.026:.021))*((ref?.055:.065)+(ref?.27:.42)*Math.max(0,light)**4));
    // Concentrate the reflected light at the upper left. The central slice stays uniform.
    c=mix(c,white,.58*bump(z-h*.108,h*.02)*bump(nx-.61,.185)*Math.max(ny,0));
    if(lip){
@@ -65,7 +71,7 @@ function skin(name,h,r,pad,mode=name){
    c=mix(c,umber,(.19+.14*ny)*Math.exp(-Math.max(d,0)/(mode==='well'?5:3)));
    c=mix(c,white,.7*bump(d,.85));
   }else if(!flat){
-   c=mode==='stone'?rgb('e9e1d4'):mode==='card'?rgb('fcf6e7'):rgb('fffbef');
+   c=mode==='stone'?rgb('e9e1d4'):mode==='refCard'?rgb('fffdf4'):mode==='refCream'?rgb('fffaf0'):mode==='card'?rgb('fcf6e7'):rgb('fffbef');
    if(!card)c=mix(c,mode==='stone'?rgb('cec2b4'):rgb('f5e5ce'),u**2);
    c=bevel(c,d,mode==='card'?6:3.7,mode==='stone' ? .41 : .55);
    c=mix(c,white,Math.max(0,ny)*.55*bump(d-2,1.3));
@@ -77,7 +83,7 @@ function skin(name,h,r,pad,mode=name){
   bitmap.data.set([...col,Math.max(flat||well?1:0,255*total)],(i+j*a)*4);
  }
  const canvas=createCanvas(a,b);canvas.getContext('2d').putImageData(bitmap,0,0);
- sheets.push({name,canvas,border:[2*pad,2*(pad+r),card||flat||mode==='well'?2*(pad+r):0]});
+ sheets.push({name,canvas,border:[2*pad,2*(pad+r),!pill&&(card||flat||mode==='well'||mode.startsWith('ref'))?2*(pad+r):0]});
 }
 for(const c of ['gold','mint','blue','coral'])skin(c,96,48,20);
 for(const c of ['mint','blue','honey'])skin(c+'Block',108,34,21,c);
@@ -91,6 +97,11 @@ skin('flat',72,28,3);
 skin('track',44,22,2);
 skin('progress',28,14,0);
 skin('greenBar',50,25,0);
+// Commerce surfaces have independently preserved corner pixels and soft highlights.
+skin('refCard',88,32,20);
+skin('refCream',70,29,16);
+for(const name of ['refGold','refTeal','refBlue','refHoney','refCoral'])skin(name,76,30,16);
+for(const name of ['refGold','refTeal','refBlue','refCoral','refCream'])skin(name+'Pill',70,35,16,name,true);
 
 // Draw original icon artwork in a 100-unit box, with rounded joins and soft contact shadows.
 let g;
@@ -295,8 +306,75 @@ art('slipstream',14,()=>{
  path(V(0,100,'#fffdf000','#fffaf495','#ffffffea','#ffffff00'),'M48 0Q-22 74 47 100Q116 74 48 0');
 },164);
 
+// Hero plate: fixed native aspect, horizontal warm gradient, soft bevel at
+// all four corners. No stretched image or embedded text.
+{
+ const scale=1.5,W=700,H=266,w=680,h=242,r=32,pad=10;
+ const canvas=createCanvas(Math.round(W*scale),Math.round(H*scale)),c=canvas.getContext('2d'),buf=c.createImageData(canvas.width,canvas.height);
+ const sdf=(x,y)=>{const dx=Math.abs(x-W/2)-(w/2-r),dy=Math.abs(y-(H-4)/2)-(h/2-r);return r-Math.hypot(Math.max(dx,0),Math.max(dy,0))-Math.min(0,Math.max(dx,dy))};
+ for(let j=0;j<canvas.height;j++)for(let i=0;i<canvas.width;i++){
+  const x=(i+.5)/scale,y=(j+.5)/scale,d=sdf(x,y),a=Math.max(0,Math.min(1,d*scale+.5)),u=Math.max(0,Math.min(1,(x-10)/680));
+  const shadowAlpha=.24*Math.exp(-.5*(Math.min(0,sdf(x,y-5))/4.3)**2),alpha=a+(1-a)*shadowAlpha;
+  const v=Math.max(0,Math.min(1,y/H)),nx=sdf(x+.5,y)-sdf(x-.5,y),ny=sdf(x,y+.5)-sdf(x,y-.5);
+  let col=ramp([[0,rgb('ffd761')],[.48,rgb('ffb253')],[1,rgb('f3835f')]],u);
+  col=mix(col,rgb('ffffff'),.11*(1-v)**2);
+  const q=Math.exp(-Math.max(0,d)/3.7),light=.31*nx+.95*ny;
+  col=mix(col,light>0?white:rgb('b45e36'),q*(.11+.3*Math.abs(light)));
+  col=mix(col,white,.28*Math.exp(-.5*((d-4)/1.8)**2)*Math.max(0,light));
+  const color=alpha?mix(rgb('9b6b44'),col,a/alpha):white;
+  buf.data.set([...color,Math.round(alpha*255)],(j*canvas.width+i)*4);
+ }
+ c.putImageData(buf,0,0);sheets.push({name:'refSunset',canvas,border:[0,0,0]});
+}
+art('refBike',172,()=>{
+ const rubber=V(59,95,'#75716c','#3c3a39','#292b2c');
+ for(const x of [24,79]){
+  drop(()=>oval(rubber,x,78,13,13),3,2,'#594b4070');
+  oval(V(64,85,'#e8e7dc','#9faaa9','#616867'),x,78,7.5);
+  oval('#475152',x,78,3.5);
+ }
+ // The body is a smooth, thick side silhouette with no thin black contour.
+ drop(()=>path(R(35,48,55,'#fff2ab','#ffce55','#e9a332','#cd8530'),'M9 54Q14 43 30 43H47Q58 43 62 51Q66 60 61 68L54 76H25Q11 74 9 65Z'),3,2);
+ path(V(53,77,'#ffe478','#e6a039'),'M39 66H64Q72 66 76 55L82 58Q78 77 65 78H40Z');
+ path(R(71,36,45,'#fff3ab','#ffd158','#e6a033'),'M67 29Q73 24 82 32L85 46Q76 50 72 61L65 59Q65 42 67 29Z');
+ drop(()=>path(V(59,74,'#ffe698','#f5bc44','#d89835'),'M66 68Q77 55 90 67Q95 72 89 73H69Z'),2,1);
+ drop(()=>box(V(34,45,'#77716a','#3d3e3e'),24,33,32,12,6),2,1);
+ line('#8c7760',5,'M75 31L69 16H57');oval('#555a5a',58,15,6,3.5);
+ oval(R(79,32,10,'#fffef3','#ffe49a','#e4ac42'),83,38,7,6);
+ drop(()=>box(V(13,38,'#ffe38d','#f3bb48','#d89c35'),8,10,33,27,6),3,2);
+ path(null,'M11 20H39','#ca8f31',2);line('#fff3cf9a',2,'M13 14H35 M13 50Q20 46 38 48');
+});
+art('chart',160,()=>{
+ const bars=[[11,47,20,43,'#f99a79','#d86b50'],[40,29,20,61,'#ffdf77','#dfad32'],[69,10,20,80,'#8ec1bd','#4d9190']];
+ for(const [x,y,w,h,a,b] of bars){
+  drop(()=>box(V(y,y+h,a,b),x,y,w,h,5,b,1.3),2,2,'#61452752');
+  line('#ffffff63',2,'M'+(x+3)+' '+(y+5)+'V'+(y+h-5));
+ }
+ line('#997e65',3,'M5 94H95');
+});
+art('helmet',172,()=>{
+ // Opaque visor, three-quarter side/rear helmet; no human face.
+ drop(()=>oval('#cb9652',49,91,29,5),3,2);
+ drop(()=>path(R(38,24,65,'#fff2a2','#ffd554','#efad29','#b77520'),'M10 57Q8 14 44 9Q82 2 90 43L88 70Q84 83 65 85H37Q9 81 10 57Z','#d49b33',2),4,3);
+ path(V(26,78,'#637a80','#364b52','#293538'),'M48 28Q81 17 87 43L89 64Q72 78 44 68L39 49Q37 34 48 28Z','#ad761f',2);
+ path(null,'M46 36Q61 25 77 30','#d8eef063',4);
+ path(V(10,61,'#fff9d1','#f5cc78'),'M19 42Q22 24 35 19L39 23Q27 28 25 46Z');
+ box(V(70,88,'#ecb63a','#d28b26'),21,73,47,11,5);
+});
+art('tea',160,()=>{
+ drop(()=>path(V(23,88,'#fff0c9','#e4ad77','#c78b55'),'M19 25H81L73 85Q70 92 51 92Q30 92 27 85Z','#c19768',2),3,2);
+ path(V(43,79,'#e3a970','#bc7a48'),'M25 47H75L70 83Q51 90 30 83Z');
+ for(const [x,y] of [[40,70],[55,72],[65,67],[46,82],[60,83],[35,81]])oval('#754e42',x,y,4);
+ drop(()=>box(V(15,30,'#fffcf5','#e0d4bd'),15,18,70,12,5),2,1);
+ line('#efb19a',7,'M64 5L54 23');line('#fff3da99',2,'M61 7L53 21');
+ line('#fff7da99',3,'M29 38L34 67');
+});
+art('routeSafe',158,()=>{
+ drop(()=>path(V(6,90,'#b9e6b6','#5ba978','#39885e'),'M50 6L90 17V48Q87 75 50 94Q13 75 10 48V17Z','#438c65',2),3,2);
+ line('#fffdf4',9,'M27 49L44 66L74 33');
+});
 // Pack with gutters so the linear and mip filters never reach an adjacent frame.
-const atlas=createCanvas(2048,1024),ctx=atlas.getContext('2d'),frames={};
+const atlas=createCanvas(2048,2048),ctx=atlas.getContext('2d'),frames={};
 const skyline=new Uint16Array(2048);
 for(const {name,canvas,border} of sheets.sort((a,b)=>b.canvas.height-a.canvas.height)){
  const {width:w,height:h}=canvas;
