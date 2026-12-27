@@ -1,4 +1,4 @@
-# 《我送外卖很快》 BJgame008D
+# 《今天我是外卖骑手》 BJgame008D
 
 Cocos Creator 3.8.8 / TypeScript / 740×1334 竖屏。首版原生项目源码，不是网页试玩壳。
 
@@ -38,3 +38,6 @@ Cocos Creator 3.8.8 / TypeScript / 740×1334 竖屏。首版原生项目源码�
 - 上一版已在 Creator 3.8.8 浏览器预览中检查 740×1334 和 393×852 画面。本次29项自动测试（几何/动画/派单/原生组件模拟及录屏模拟）通过，Creator 实际渲染仍需复验。抖音小游戏包体、真机帧率、安全区、录屏授权与分享仍需在目标平台验收。
 
 官方构建说明：https://docs.cocos.com/creator/3.8/manual/zh/editor/publish/publish-bytedance-mini-game.html
+
+## 提审资料
+[基础信息与图标](doc/branding/Douyin_Submission.md)，仅供平台提交，不进入小游戏首包。

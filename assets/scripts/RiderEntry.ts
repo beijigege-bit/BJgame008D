@@ -86,7 +86,7 @@ export class RiderEntry extends Component {
   this.clear();this.page='loading';const p=this.content;
   this.shell(p,64,401,612,510);
   this.icon(p,'bike',370,464,98);
-  this.text(p,'我送外卖很快',85,524,570,84,49,INK,true);
+  this.text(p,'今天我是外卖骑手',85,524,570,84,49,INK,true);
   this.shell(p,111,628,518,88,'well',28);
   this.text(p,'正在连接骑手系统…',126,639,488,65,29,'#8d6b4c',true);
   this.clayButton(p,'重试连接',145,779,450,88,'gold',()=>void this.action(async()=>{await this.service.init();this.lobby()}),undefined,32);
@@ -351,7 +351,7 @@ export class RiderEntry extends Component {
   const summary=unlocked?'装备升级 · '+C.GEAR[C.gearFor(this.s.xp)].name:r.tag||'安全送达比什么都重要';
   this.infoPill(p,summary,75,795,590,58,unlocked?'#d3ebc8':'#f4dfbb',unlocked?'#397f57':'#89613e',27);
   this.text(p,'今日累计完成 '+C.stats(this.s,C.dayKey(this.service.now())).orders+' 单',76,862,588,42,25,'#88694f',true);
-  const sh=this.clayButton(p,'发布本单视频',84,916,572,88,'blue',()=>{if(this.recorder.state().state==='ready')this.recorder.share(this.attempt,'我送外卖很快 · '+(r.eventTitle||'今日骑手'))},'camera',32);
+  const sh=this.clayButton(p,'发布本单视频',84,916,572,88,'blue',()=>{if(this.recorder.state().state==='ready')this.recorder.share(this.attempt,'今天我是外卖骑手 · '+(r.eventTitle||'今日骑手'))},'camera',32);
   this.shareButton=sh.n;this.shareLabel=sh.l;this.shareShadow=sh.shadow;
   this.recordLabel=this.text(p,'',82,1011,576,50,22,'#98744e',true);
   this.clayButton(p,'再跑一单',84,1082,572,101,'gold',()=>{this.recorder.finish(this.attempt);this.run=undefined;this.lobby()},'bike',42);
