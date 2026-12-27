@@ -1,68 +1,112 @@
-import {_decorator,EffectAsset,Camera,Canvas,Color,Component,EventTouch,EventKeyboard,Game,game,Graphics,Input,input,KeyCode,Label,Layers,Node,ResolutionPolicy,Sprite,SpriteFrame,UITransform,view} from 'cc';
+import {_decorator,EffectAsset,Camera,Canvas,Color,Component,EventTouch,EventKeyboard,Game,game,Graphics,Input,input,KeyCode,Label,Layers,Node,ResolutionPolicy,Sprite,SpriteFrame,Texture2D,UITransform,Vec2,screen,view} from 'cc';
 import C from './RiderCore';
-import {gloss,drawIcon,mould} from './ClayUI';
-import type {Tone,Icon} from './ClayUI';
+import {ClayUI} from './ClayUI';
+import type {Tone,Icon,Skin} from './ClayUI';
 import {RideRun,EventMini} from './RideRun';
+import {RiderAudio} from './RiderAudio';
 import {RiderWorld} from './RiderWorld';
 import {DouyinRecorder} from './DouyinRecorder';
 import type {RecordResult} from './DouyinRecorder';
 import {RiderService} from './RiderService';
 const {ccclass}=_decorator;
-const W=740,H=1334,UI=Layers.Enum.UI_2D,INK='#5b3a27',CREAM='#fff8e8',GREEN='#378d79',BLUE='#437f9d',YELLOW='#f6bb43';
-const TONE_INK:Record<Tone,string>={gold:'#583019',mint:'#104b2e',blue:'#0c3c52',coral:'#602d21',cream:INK,stone:'#655d50'};
+const W=740,H=1334,UI=Layers.Enum.UI_2D,INK='#5b3a27',CREAM='#fff8e8',GREEN='#378d79';
+const BOOST_RADIUS=90,BOOST_Y=1168,BOOST_HOME=H/2-BOOST_Y;
 type Page='loading'|'lobby'|'run'|'pause'|'event'|'reveal'|'settle'|'settings'|'history'|'gear';
 @ccclass('RiderEntry')
 export class RiderEntry extends Component {
  @_decorator.property(EffectAsset)
  private clay:EffectAsset|null=null;
+ @_decorator.property(Texture2D)
+ private uiTexture!:Texture2D;
+ private ui!:ClayUI;
  private canvas!:Node;private content!:Node;private modal!:Node;private world!:RiderWorld;
+ private sounds!:RiderAudio;
+ private top?:Node;private bottom?:Node;
  private service=new RiderService();private recorder!:DouyinRecorder;private page:Page='loading';private run?:RideRun;private mini?:EventMini;private attempt='';private busy=false;private hidden=false;
- private hud?:Label;private clock?:Label;private speed?:Label;private tip?:Label;private bar?:Graphics;private meter?:Label;private pointer?:Graphics;private progressText?:Label;private shareLabel?:Label;private shareShadow?:Label;private shareButton?:Node;private recordLabel?:Label;private down?:{id:number,x:number};private eventFrame?:SpriteFrame;
+ private hud?:Label;private clock?:Label;private speed?:Label;private tip?:Label;private bar?:UITransform;private meter?:Label;private pointer?:Node;private progressText?:Label;private shareLabel?:Label;private shareShadow?:Label;private shareButton?:Node;private recordLabel?:Label;private eventFrame?:SpriteFrame;
+ private accelerator?:Node;
+ private drag?:{id:number,offsetX:number,offsetY:number,swipeX:number};
+ private down?:{id:number,x:number};
+ private returning?:{x:number,y:number,elapsed:number};
+ private spaceHeld=false;
+ private wind:{sprite:Sprite,x:number,y:number}[]=[];
+ private windColor=new Color(255,255,255,255);
  private lastDay='';private settlingInput:any;private lastResult:any;
  private get s(){return this.service.state}
  private color(hex:string){return new Color().fromHEX(hex)}
  private nodeAt(p:Node,name:string,x:number,y:number,w:number,h:number){const n=new Node(name);n.layer=UI;p.addChild(n);n.addComponent(UITransform).setContentSize(w,h);n.setPosition(x-W/2,H/2-y,0);return n}
- private panel(p:Node,x:number,y:number,w:number,h:number,fill:string=CREAM,r=28,stroke:string='#fffdf8'){const n=this.nodeAt(p,'Panel',x+w/2,y+h/2,w,h),g=n.addComponent(Graphics);
-  g.fillColor=this.color(fill);g.roundRect(-w/2,-h/2,w,h,r);g.fill();if(stroke){g.strokeColor=this.color(stroke);g.lineWidth=3;g.roundRect(-w/2+1.5,-h/2+1.5,w-3,h-3,r);g.stroke()}return n}
- private text(p:Node,str:string,x:number,y:number,w:number,h:number,size=29,hex=INK,bold=false,align=Label.HorizontalAlign.CENTER){const n=this.nodeAt(p,'Text',x+w/2,y+h/2,w,h);const l=n.addComponent(Label);l.string=str;l.fontSize=size;l.lineHeight=Math.round(size*1.25);l.color=this.color(hex);l.isBold=bold;l.horizontalAlign=align;l.verticalAlign=Label.VerticalAlign.CENTER;l.overflow=Label.Overflow.SHRINK;l.enableWrapText=true;return l}
+ private surface(p:Node,name:Skin,x:number,y:number,w:number,h:number,r?:number){
+  const n=this.nodeAt(p,'Panel',x+w/2,y+h/2,w,h);
+  this.ui.skin(n,name,w,h,r);return n;
+ }
+ private panel(p:Node,x:number,y:number,w:number,h:number,fill:string=CREAM,r=28,stroke=''){
+  const n=this.nodeAt(p,'Panel',x+w/2,y+h/2,w,h);
+  if(!r||Math.min(w,h)<=4){
+   const g=n.addComponent(Graphics);g.fillColor=this.color(fill);g.rect(-w/2,-h/2,w,h);g.fill();
+  }else{
+   const inset=stroke?2:0;
+   if(stroke)this.ui.skin(n,'flat',w,h,r,this.color(stroke));
+   this.ui.skin(n,'flat',w-inset*2,h-inset*2,r-inset,this.color(fill));
+  }
+  return n;
+ }
+ private text(p:Node,str:string,x:number,y:number,w:number,h:number,size=29,hex=INK,bold=false,align=Label.HorizontalAlign.CENTER){const n=this.nodeAt(p,'Text',x+w/2,y+h/2,w,h);const l=n.addComponent(Label);l.fontFamily='Microsoft YaHei';l.string=str;l.fontSize=size;l.lineHeight=Math.round(size*1.25);l.color=this.color(hex);l.isBold=bold;l.horizontalAlign=align;l.verticalAlign=Label.VerticalAlign.CENTER;l.overflow=Label.Overflow.SHRINK;l.enableWrapText=true;return l}
  private shell(p:Node,x:number,y:number,w:number,h:number,style:'outer'|'well'='outer',r=42){
   const n=this.nodeAt(p,style==='outer'?'ClayCard':'ClayWell',x+w/2,y+h/2,w,h);
-  mould(n.addComponent(Graphics),w,h,r,style);return n;
+  this.ui.skin(n,style==='outer'?'card':'well',w,h,r);return n;
  }
  private localLabel(p:Node,txt:string,x:number,y:number,w:number,h:number,size:number,color:string,bold=true){
   const n=new Node('ButtonLabel');n.layer=UI;p.addChild(n);n.addComponent(UITransform).setContentSize(w,h);n.setPosition(x,y,0);
-  const l=n.addComponent(Label);l.string=txt;l.fontSize=size;l.lineHeight=Math.round(size*1.15);l.color=this.color(color);l.isBold=bold;
+  const l=n.addComponent(Label);l.fontFamily='Microsoft YaHei';l.string=txt;l.fontSize=size;l.lineHeight=Math.round(size*1.15);l.color=this.color(color);l.isBold=bold;
   l.horizontalAlign=Label.HorizontalAlign.CENTER;l.verticalAlign=Label.VerticalAlign.CENTER;l.overflow=Label.Overflow.SHRINK;l.enableWrapText=true;return l;
  }
- // A button moves as one piece including its lettering, and all hit regions
- // share the rendered size. Never stretch an existing bitmap to fit.
- private clayButton(p:Node,txt:string,x:number,y:number,w:number,h:number,tone:Tone,fn?:()=>void,icon?:Icon,size=Math.min(36,h*.43),radius=Math.min(h/2,36)){
-  const n=this.nodeAt(p,'ClayAction',x+w/2,y+h/2,w,h);gloss(n.addComponent(Graphics),w,h,tone,radius);
-  const shift=icon?22:0,inset=icon?64:18;
-  if(icon){const d=new Node('ActionIcon');d.layer=UI;n.addChild(d);d.addComponent(UITransform).setContentSize(50,50);d.setPosition(-w/2+43,1,0);d.setScale(.84,.84,1);drawIcon(d.addComponent(Graphics),icon)}
-  const shadow=this.localLabel(n,txt,shift,-1,w-inset,h-12,size,'#fff8d8a5');
-  const l=this.localLabel(n,txt,shift,2,w-inset,h-12,size,TONE_INK[tone]);
-  if(fn){this.press(n,fn);n.on(Node.EventType.TOUCH_START,()=>n.setScale(.975,.975,1));n.on(Node.EventType.TOUCH_CANCEL,()=>n.setScale(1,1,1));n.on(Node.EventType.TOUCH_END,()=>n.setScale(1,1,1))}
+ private softShadow(label:Label,color='#75391872',blur=3,offset=2){
+  label.enableShadow=true;label.shadowColor=this.color(color);label.shadowBlur=blur;
+  label.shadowOffset=new Vec2(0,-offset);return label;
+ }
+ private clayButton(p:Node,txt:string,x:number,y:number,w:number,h:number,tone:Tone,fn?:()=>void,icon?:Icon,size=Math.min(36,h*.43)){
+  const n=this.nodeAt(p,'ClayAction',x+w/2,y+h/2,w,h);
+  this.ui.skin(n,tone,w,h);
+  const pale=tone==='cream'||tone==='stone',d=icon?Math.min(h*.62,57):0;
+  const width=Math.min(w-28,txt.length*size*1.06+d+(icon?12:0));
+  if(icon){
+   const child=new Node('ActionIcon');child.layer=UI;n.addChild(child);
+   child.addComponent(UITransform).setContentSize(d,d);child.setPosition((d-width)/2,2,0);
+   this.ui.sprite(child,icon);
+  }
+  const shift=icon?d+10:0,ink=tone==='stone'?'#8a7866':pale?'#76543b':'#fffdf3';
+  const shadow=this.localLabel(n,txt,shift/2,-3,w-shift-18,h-8,size,pale?'#ffffff91':'#6f31152a');
+  const l=this.localLabel(n,txt,shift/2,-1,w-shift-18,h-8,size,ink);
+  if(!pale)this.softShadow(l);
+  if(fn)this.press(n,fn);
   return {n,l,shadow};
  }
- private box(p:Node,txt:string,x:number,y:number,w:number,h:number,fill:string,fn?:()=>void,white=false){
-  const tone:Tone=fill===YELLOW?'gold':fill===BLUE?'blue':white?'mint':fill==='#b7dfba'?'mint':fill==='#eee7d5'?'stone':'cream';
-  return this.clayButton(p,txt,x,y,w,h,tone,fn,undefined,Math.min(34,h*.46),h/2)
+ private box(p:Node,txt:string,x:number,y:number,w:number,h:number,fn:()=>void){
+  return this.clayButton(p,txt,x,y,w,h,'cream',fn,undefined,Math.min(44,h*.65));
  }
  private titleCard(txt:string,tone:Tone,y:number,w=430,size=40){
-  const x=(W-w)/2;this.candy(this.modal,tone,x,y,w,98,undefined,36);
-  this.raised(this.modal,txt,x+14,y+12,w-28,70,size,'#fff8d8a5',TONE_INK[tone]);
+  const x=(W-w)/2;
+  if(tone==='blue')this.image(this.modal,'ribbon',370,y+57,w+60,133);
+  else this.candy(this.modal,tone,x,y,w,98);
+  this.raised(this.modal,txt,x+14,y+12,w-28,70,size);
  }
  private infoPill(p:Node,txt:string,x:number,y:number,w:number,h:number,hex='#f4dfbb',c=INK,size=23){
   this.panel(p,x,y,w,h,hex,h/2,'#fff8e8');this.text(p,txt,x+8,y+2,w-16,h-4,size,c,true)
  }
-  private clear(){this.content.active=true;this.content.destroyAllChildren();this.modal.destroyAllChildren();this.hud=undefined;this.clock=undefined;this.speed=undefined;this.tip=undefined;this.bar=undefined;this.meter=undefined;this.pointer=undefined;this.progressText=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.shareButton=undefined;this.recordLabel=undefined;}
- private shade(){this.shareButton=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.recordLabel=undefined;this.modal.destroyAllChildren();this.content.active=false;this.world.hidePreview();const n=this.panel(this.modal,-W,-H,W*3,H*3,'#25202065',0,'');n.on(Node.EventType.TOUCH_START,(e:EventTouch)=>e.propagationStopped=true)}
+ private clear(){this.resetInput();this.accelerator=undefined;this.wind=[];this.top=this.bottom=undefined;this.content.active=true;this.content.destroyAllChildren();this.modal.destroyAllChildren();this.hud=undefined;this.clock=undefined;this.speed=undefined;this.tip=undefined;this.bar=undefined;this.meter=undefined;this.pointer=undefined;this.progressText=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.shareButton=undefined;this.recordLabel=undefined;}
+ private shade(){this.resetInput();this.sounds.stopRide();this.shareButton=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.recordLabel=undefined;this.modal.destroyAllChildren();this.content.active=false;this.world.hidePreview();const n=this.panel(this.modal,-W,-H,W*3,H*3,'#35221752',0,'');n.on(Node.EventType.TOUCH_START,(e:EventTouch)=>e.propagationStopped=true)}
  private async action(fn:()=>Promise<void>){if(this.busy)return;this.busy=true;try{await fn()}catch(e){this.notice(String((e as Error)?.message||e))}finally{this.busy=false}}
- private notice(msg:string){const n=this.panel(this.modal,48,110,644,88,INK,26,'');const l=this.text(this.modal,msg,62,117,616,74,26,'#ffffff');this.scheduleOnce(()=>{if(n.isValid)n.destroy();if(l.node.isValid)l.node.destroy()},2.5)}
+ private notice(msg:string){
+  const toast=this.panel(this.modal,48,110,644,88,INK,26);
+  this.localLabel(toast,msg,0,0,616,74,26,'#ffffff',false);
+  // A page change can destroy the entire toast before the timeout fires.
+  this.scheduleOnce(()=>{if(toast.isValid)toast.destroy()},2.5);
+ }
  onLoad(){
   // SHOW_ALL keeps design coordinates consistent across portrait devices; 3D covers additional visible space.
   view.setDesignResolutionSize(W,H,ResolutionPolicy.SHOW_ALL);
+  this.ui=new ClayUI(this.uiTexture);
+  this.sounds=new RiderAudio(this.node);
   this.world=new RiderWorld(this.node,this.clay);
   this.canvas=new Node('RiderCanvas');this.canvas.layer=UI;this.node.addChild(this.canvas);this.canvas.addComponent(UITransform).setContentSize(W,H);
   const cameraNode=new Node('UICamera');cameraNode.layer=UI;this.canvas.addChild(cameraNode);cameraNode.setPosition(0,0,1000);const cam=cameraNode.addComponent(Camera);cam.projection=Camera.ProjectionType.ORTHO;cam.orthoHeight=H/2;cam.priority=10;cam.visibility=UI;cam.clearFlags=Camera.ClearFlag.DEPTH_ONLY;cam.near=1;cam.far=2000;const canvas=this.canvas.addComponent(Canvas);canvas.cameraComponent=cam;
@@ -73,15 +117,90 @@ export class RiderEntry extends Component {
   game.on(Game.EVENT_HIDE,this.onHide,this);game.on(Game.EVENT_SHOW,this.onShow,this);
   this.loading();void this.action(async()=>{await this.service.init();this.lobby()});
  }
- private reframe(){this.world.frame(!!this.run)}
- onDestroy(){view.off('canvas-resize',this.reframe,this);input.off(Input.EventType.TOUCH_START,this.touchStart,this);input.off(Input.EventType.TOUCH_MOVE,this.touchMove,this);input.off(Input.EventType.TOUCH_END,this.touchEnd,this);input.off(Input.EventType.TOUCH_CANCEL,this.touchEnd,this);input.off(Input.EventType.KEY_DOWN,this.keyDown,this);input.off(Input.EventType.KEY_UP,this.keyUp,this);game.off(Game.EVENT_HIDE,this.onHide,this);game.off(Game.EVENT_SHOW,this.onShow,this);this.recorder.dispose();this.studioFrame?.destroy();this.eventFrame?.destroy();this.world.destroy()}
- private onHide(){this.hidden=true;if(this.run)this.run.held=false;if(this.mini)this.mini.held=false;this.down=undefined;this.recorder.hide()}
- private onShow(){this.hidden=false;this.recorder.show();if(this.page==='lobby')this.lobby()}
- private touchStart(e:EventTouch){if(this.page==='run')this.down={id:e.getID(),x:e.getUILocation().x}}
- private touchMove(e:EventTouch){if(this.page!=='run'||!this.down||e.getID()!==this.down.id)return;const d=e.getUILocation().x-this.down.x;if(Math.abs(d)>34){this.run?.shift(d>0?1:-1);this.down.x=e.getUILocation().x}}
- private touchEnd(e:EventTouch){if(this.down?.id===e.getID())this.down=undefined;if(this.run)this.run.held=false;if(this.mini)this.mini.held=false}
- private keyDown(e:EventKeyboard){if(this.page==='run'){if(e.keyCode===KeyCode.ARROW_LEFT||e.keyCode===KeyCode.KEY_A)this.run?.shift(-1);if(e.keyCode===KeyCode.ARROW_RIGHT||e.keyCode===KeyCode.KEY_D)this.run?.shift(1);if(e.keyCode===KeyCode.SPACE&&this.run)this.run.held=true}else if(this.page==='event'&&this.mini&&e.keyCode===KeyCode.SPACE)this.mini.held=true}
- private keyUp(e:EventKeyboard){if(e.keyCode===KeyCode.SPACE){if(this.run)this.run.held=false;if(this.mini)this.mini.held=false}}
+ private reframe(){this.resetInput();this.world.frame(!!this.run);this.anchorControls()}
+ // SHOW_ALL keeps the world centred. Use some of the extra height on tall phones
+ // while leaving space for the system status area and home indicator.
+ private anchorControls(){
+  const {width,height}=screen.windowSize;
+  const extra=width?Math.max(0,height*W/width-H):0;
+  const shift=Math.min(145,Math.round(extra*.34));
+  this.top?.setPosition(0,shift,0);
+  this.bottom?.setPosition(0,-shift,0);
+ }
+ private controls(){
+  this.top=this.nodeAt(this.content,'Header',W/2,H/2,W,H);
+  this.bottom=this.nodeAt(this.content,'Footer',W/2,H/2,W,H);
+  this.anchorControls();
+  return {top:this.top,bottom:this.bottom};
+ }
+ onDestroy(){view.off('canvas-resize',this.reframe,this);input.off(Input.EventType.TOUCH_START,this.touchStart,this);input.off(Input.EventType.TOUCH_MOVE,this.touchMove,this);input.off(Input.EventType.TOUCH_END,this.touchEnd,this);input.off(Input.EventType.TOUCH_CANCEL,this.touchEnd,this);input.off(Input.EventType.KEY_DOWN,this.keyDown,this);input.off(Input.EventType.KEY_UP,this.keyUp,this);game.off(Game.EVENT_HIDE,this.onHide,this);game.off(Game.EVENT_SHOW,this.onShow,this);this.sounds.dispose();this.recorder.dispose();this.studioFrame?.destroy();this.eventFrame?.destroy();this.ui.destroy();this.world.destroy()}
+ private onHide(){this.hidden=true;this.sounds.hide();this.resetInput();if(this.mini)this.mini.held=false;this.recorder.hide()}
+ private onShow(){this.hidden=false;this.sounds.show();this.recorder.show();if(this.page==='lobby')this.lobby()}
+ private resetInput(){
+  this.drag=this.down=this.returning=undefined;
+  this.spaceHeld=false;
+  if(this.run)this.run.held=false;
+  this.accelerator?.setPosition(0,BOOST_HOME,0);
+  this.accelerator?.setScale(1,1,1);
+ }
+ private touchStart(e:EventTouch){
+  if(this.page!=='run'||this.drag?.id===e.getID()||this.down)return;
+  this.down={id:e.getID(),x:e.getUILocation().x};
+ }
+ private grabBoost(e:EventTouch){
+  const b=this.accelerator;
+  if(!b||this.page!=='run'||!this.run||this.drag)return;
+  const id=e.getID(),pos=e.getUILocation();
+  if(this.down?.id===id)this.down=undefined;
+  // Preserve the exact grab point, including a new grab partway through the return.
+  this.drag={id,offsetX:b.position.x-pos.x,offsetY:b.position.y-pos.y,swipeX:pos.x};
+  this.returning=undefined;
+  this.run.held=true;
+  b.setScale(.95,.95,1);
+ }
+ private touchMove(e:EventTouch){
+  if(this.page!=='run'||!this.run)return;
+  const id=e.getID(),p=e.getUILocation(),drag=this.drag;
+  if(drag&&drag.id===id&&this.accelerator&&this.bottom){
+   const {width,height}=screen.windowSize;
+   const limitX=W/2-BOOST_RADIUS,limitY=Math.max(H,width?height*W/width:0)/2-BOOST_RADIUS;
+   const x=Math.min(limitX,Math.max(-limitX,p.x+drag.offsetX));
+   const y=Math.min(limitY,Math.max(-limitY,p.y+drag.offsetY+this.bottom.position.y));
+   this.accelerator.setPosition(x,y-this.bottom.position.y,0);
+   const dx=p.x-drag.swipeX;
+   if(Math.abs(dx)>=48){
+    this.run.shift(Math.sign(dx));
+    drag.swipeX=p.x;
+   }
+  }else if(this.down?.id===id){
+   const dx=p.x-this.down.x;
+   if(Math.abs(dx)>34){this.run.shift(Math.sign(dx));this.down.x=p.x}
+  }
+ }
+ private touchEnd(e:EventTouch){
+  const id=e.getID();
+  if(this.down?.id===id)this.down=undefined;
+  if(this.drag?.id===id&&this.accelerator){
+   this.drag=undefined;
+   if(this.run)this.run.held=this.spaceHeld;
+   const {x,y}=this.accelerator.position;
+   this.returning={x,y,elapsed:0};
+  }
+  if(this.mini)this.mini.held=false;
+ }
+ private keyDown(e:EventKeyboard){
+  if(this.page==='run'){
+   if(e.keyCode===KeyCode.ARROW_LEFT||e.keyCode===KeyCode.KEY_A)this.run?.shift(-1);
+   if(e.keyCode===KeyCode.ARROW_RIGHT||e.keyCode===KeyCode.KEY_D)this.run?.shift(1);
+   if(e.keyCode===KeyCode.SPACE&&this.run)this.run.held=this.spaceHeld=true;
+  }else if(this.page==='event'&&this.mini&&e.keyCode===KeyCode.SPACE)this.mini.held=true;
+ }
+ private keyUp(e:EventKeyboard){
+  if(e.keyCode!==KeyCode.SPACE)return;
+  this.spaceHeld=false;
+  if(this.run)this.run.held=!!this.drag;
+  if(this.mini)this.mini.held=false;
+ }
  private loading(){
   this.clear();this.page='loading';const p=this.content;
   this.shell(p,64,401,612,510);
@@ -91,53 +210,63 @@ export class RiderEntry extends Component {
   this.text(p,'正在连接骑手系统…',126,639,488,65,29,'#8d6b4c',true);
   this.clayButton(p,'重试连接',145,779,450,88,'gold',()=>void this.action(async()=>{await this.service.init();this.lobby()}),undefined,32);
  }
+ private image(p:Node,kind:Icon,x:number,y:number,w:number,h:number){
+  const n=this.nodeAt(p,kind,x,y,w,h);
+  return this.ui.sprite(n,kind);
+ }
  private icon(p:Node,kind:Icon,x:number,y:number,size:number){
-  const n=this.nodeAt(p,kind,x,y,50,50);
-  n.setScale(size/50,size/50,1);
-  drawIcon(n.addComponent(Graphics),kind);
-  return n;
+  return this.image(p,kind,x,y,size,size);
  }
- private press(n:Node,fn:()=>void){
-  n.on(Node.EventType.TOUCH_START,(e:EventTouch)=>{e.propagationStopped=true});
-  n.on(Node.EventType.TOUCH_END,(e:EventTouch)=>{e.propagationStopped=true;fn()});
+ private press(n:Node,fn:()=>void,click=true){
+  const release=()=>n.setScale(1,1,1);
+  n.on(Node.EventType.TOUCH_START,(e:EventTouch)=>{e.propagationStopped=true;n.setScale(.97,.97,1)});
+  n.on(Node.EventType.TOUCH_CANCEL,release);
+  n.on(Node.EventType.TOUCH_END,(e:EventTouch)=>{e.propagationStopped=true;release();if(click)this.sounds.play('tap');fn()});
  }
- private candy(p:Node,tone:Tone,x:number,y:number,w:number,h:number,fn?:()=>void,r=h/2){
+ private soundToggle(x:number,y:number){
+  const button=this.badge(x,y,58,58);
+  button.name='SoundToggle';
+  const kind=()=>this.sounds.enabled?'speaker':'muted';
+  const icon=this.icon(this.top!,kind(),x+29,y+29,31);
+  this.press(button,()=>{this.sounds.toggle();icon.spriteFrame=this.ui.frame(kind())},false);
+ }
+ private candy(p:Node,tone:Skin,x:number,y:number,w:number,h:number,fn?:()=>void){
   const n=this.nodeAt(p,'Button',x+w/2,y+h/2,w,h);
-  gloss(n.addComponent(Graphics),w,h,tone,r);
+  this.ui.skin(n,tone,w,h);
   if(fn)this.press(n,fn);
   return n;
  }
- private raised(p:Node,txt:string,x:number,y:number,w:number,h:number,size:number,shade='#76432770',color='#fffdf0'){
-  this.text(p,txt,x,y+3,w,h,size,shade,true);
-  return this.text(p,txt,x,y,w,h,size,color,true);
+ private raised(p:Node,txt:string,x:number,y:number,w:number,h:number,size:number,shade='#71392190',color='#fffdf3'){
+  return this.softShadow(this.text(p,txt,x,y+3,w,h,size,color,true),shade);
  }
  private closeCard(y:number){
-  this.clayButton(this.modal,'×',606,y,56,56,'cream',()=>this.lobby(),undefined,37,28);
+  this.clayButton(this.modal,'×',606,y,56,56,'cream',()=>this.lobby(),undefined,37);
  }
  private lobby(){
   this.clear();this.page='lobby';
   const level=C.gearFor(this.s.xp),p=this.service.pick(),today=C.dayKey(this.service.now());
   this.lastDay=today;this.world.showLobby(level);
-  const root=this.content;
-  this.press(this.badge(34,63,204,58,23),()=>this.history(today));
-  this.icon(root,'calendar',63,92,33);
-  this.text(root,'今日 ¥'+C.stats(this.s,today).income,84,67,140,49,25,'#906846',true);
+  const {top,bottom:root}=this.controls();
+  this.press(this.badge(34,63,204,58),()=>this.history(today));
+  this.icon(top,'calendar',63,92,33);
+  this.text(top,'今日 ¥'+C.stats(this.s,today).income,84,67,140,49,25,'#906846',true);
   this.press(this.badge(253,63,57,58),()=>this.settings());
-  this.icon(root,'gear',281,92,31);
+  this.icon(top,'gear',281,92,31);
   this.press(this.badge(325,63,57,58),()=>{
    this.service.recording(!this.s.recording);this.lobby();
    this.notice(this.s.recording?'已开启录屏设置':'已关闭录屏设置');
   });
-  this.icon(root,'camera',354,92,31);
-  if(!this.s.recording)this.panel(root,340,90,28,4,'#ff6742',2,'').setRotationFromEuler(0,0,45);
+  this.icon(top,'camera',354,92,31);
+  if(!this.s.recording)this.panel(top,338,89,32,5,'#ff6742',2.5).setRotationFromEuler(0,0,45);
+  this.soundToggle(397,63);
   this.candy(root,'gold',164,957,412,132,()=>this.dispatch());
   this.icon(root,'bike',257,1024,78);
   this.raised(root,p.accepted?'继续本单':'开始跑单',302,980,220,80,46);
-  this.candy(root,'mint',78,1133,280,132,()=>this.gear(),43);
+  this.candy(root,'mintBlock',78,1133,280,132,()=>this.gear());
   this.icon(root,'arrow',143,1198,62);
   this.raised(root,'Lv.'+(level+1),171,1150,152,50,34);
   this.raised(root,'装备成长',170,1197,154,47,27);
-  this.candy(root,'blue',382,1133,280,132,()=>this.career(),43);
+  this.candy(root,'blueBlock',382,1133,280,132,()=>this.career());
   this.icon(root,'cup',444,1198,64);
   this.raised(root,'¥'+C.stats(this.s).income,481,1150,148,50,34);
   this.raised(root,'总战绩',478,1197,154,47,27);
@@ -166,71 +295,92 @@ export class RiderEntry extends Component {
   this.text(root,refuse?'今日剩余拒接 '+info.remaining+' / '+info.limit:'新手骑手 · 完单积累经验解锁拒接条件',88,930,564,45,22,'#947653',true);
  }
  private async acceptOrder(){await this.action(async()=>{if(this.page!=='lobby')return;let p=this.service.pick();if(!p.accepted){const r=await this.service.command('accept',{assignmentId:p.assignmentId});if(!r.ok){this.notice(r.message);return}}
-  p=this.service.pick();if(!p.accepted)return;this.run=new RideRun(p,this.s.xp);this.attempt=p.assignmentId+'-'+Date.now();this.world.start(this.run);this.showRun();this.recorder.begin(this.attempt,this.s.recording)})}
- private badge(x:number,y:number,w:number,h:number,r=h/2){
-  for(let i=3;i>0;i--){
-   this.panel(this.content,x-i,y+i*2,w+i*2,h+i*2,'#60371417',r+i,'');
-  }
-  return this.panel(this.content,x,y,w,h,CREAM,r,'#fffdf2');
+  p=this.service.pick();if(!p.accepted)return;this.run=new RideRun(p,this.s.xp);this.attempt=p.assignmentId+'-'+Date.now();this.world.start(this.run);this.showRun();this.sounds.play('bell');this.recorder.begin(this.attempt,this.s.recording)})}
+ private badge(x:number,y:number,w:number,h:number){
+  return this.surface(this.top!,'cream',x,y,w,h);
  }
- private symbol(kind:'clock'|'bolt'|'fire',x:number,y:number){
-  const g=this.nodeAt(this.content,kind,x,y,50,50).addComponent(Graphics);
-  const disk=(c:string,a:number,b:number,r:number)=>{g.fillColor=this.color(c);g.circle(a,b,r);g.fill()};
-  const line=(c:string,width:number,...points:number[])=>{
-   g.strokeColor=this.color(c);g.lineWidth=width;g.moveTo(points[0],points[1]);
-   for(let i=2;i<points.length;i+=2)g.lineTo(points[i],points[i+1]);g.stroke();
-  };
-  const poly=(c:string,...points:number[])=>{
-   g.fillColor=this.color(c);g.moveTo(points[0],points[1]);
-   for(let i=2;i<points.length;i+=2)g.lineTo(points[i],points[i+1]);g.close();g.fill();
-  };
-  if(kind==='clock'){
-   disk('#718499',0,-1,15);disk('#fffef6',0,-1,12);line('#718499',3,0,8,0,-1,7,-3);
-   line('#718499',4,-4,16,4,16);
-  }else if(kind==='bolt'){
-   poly('#db8324',4,18,-12,-3,-2,-3,-6,-18,13,5,3,5);
-   poly('#ffc530',3,16,-10,-2,0,-2,-4,-14,11,4,2,4);
-  }else{
-   disk('#e9531e',0,-5,18);
-   poly('#e9531e',-18,-5,-15,10,-9,5,-3,26,10,10,13,3,16,9,18,-5);
-   disk('#ffb529',0,-6,14);
-   poly('#ffb529',-14,-6,-12,4,-8,1,-3,19,6,8,10,-1,13,3,14,-6);
-   disk('#fff3a5',0,-10,8);poly('#fff3a5',-8,-10,2,4,8,-10);
+ private boostControls(root:Node){
+  for(const dir of [-1,1]){
+   const hint=this.nodeAt(root,'LaneHint',W/2+dir*228,BOOST_Y,156,116);
+   const arrow=this.image(hint,'chevrons',W/2,H/2,108,66);
+   arrow.node.setScale(dir,1,1);
+   this.press(hint,()=>this.run?.shift(dir));
+  }
+  const size=BOOST_RADIUS*2;
+  const b=this.accelerator=this.nodeAt(root,'Accelerator',W/2,BOOST_Y,size,size);
+  this.ui.skin(b,'coral',size,size);
+  this.icon(b,'fire',W/2,H/2-23,72);
+  this.softShadow(this.localLabel(b,'按住加速',0,-29,132,43,27,'#fffdf3'));
+  b.on(Node.EventType.TOUCH_START,this.grabBoost,this);
+  b.on(Node.EventType.TOUCH_MOVE,this.touchMove,this);
+  b.on(Node.EventType.TOUCH_END,this.touchEnd,this);
+  b.on(Node.EventType.TOUCH_CANCEL,this.touchEnd,this);
+ }
+ private updateControls(dt:number,run:RideRun){
+  const back=this.returning,b=this.accelerator;
+  if(b&&back){
+   back.elapsed+=dt;
+   const k=Math.max(0,1-back.elapsed/.16)**3;
+   b.setPosition(back.x*k,BOOST_HOME+(back.y-BOOST_HOME)*k,0);
+   b.setScale(1-.05*k,1-.05*k,1);
+   if(!k)this.returning=undefined;
+  }
+  // Sparse streaks move out from the horizon, leaving the rider and the road clear.
+  const intensity=Math.max(0,Math.min(1,(run.speed-17)/8));
+  for(let i=0;i<this.wind.length;i++){
+   const {sprite,x,y}=this.wind[i],n=sprite.node;
+   n.active=intensity>0;
+   if(!n.active)continue;
+   const t=(run.distance/9+i*.381966)%1;
+   const ray=.61+t*t*.63;
+   n.setPosition(x*ray,310-y*ray,0);
+   n.setScale(1,ray*intensity,1);
+   this.windColor.a=Math.round(142*intensity*Math.sin(t*Math.PI));
+   sprite.color=this.windColor;
   }
  }
  private showRun(){
   this.clear();this.world.hidePreview();this.page='run';
-  const root=this.content;
-  this.press(this.badge(34,60,57,57),()=>this.pause(true));
-  this.icon(root,'home',62,88,31);
-  this.box(root,'',107,60,57,57,CREAM,()=>this.pause());
-  for(const x of [125,139])this.panel(root,x,77,7,22,'#906645',3,'');
-  this.recordLabel=this.text(root,'',181,69,305,40,20,INK,true,Label.HorizontalAlign.LEFT);
-  this.badge(33,154,105,105);
-  this.panel(root,39,160,93,93,'#ff9260',46,'#ffddae');
-  this.icon(root,'bowl',86,191,55);
-  this.hud=this.text(root,'',43,208,86,38,24,'#fffcf1',true);
-  this.meter=this.text(root,'',151,147,208,42,29,INK,true,Label.HorizontalAlign.LEFT);
-  this.icon(root,'bike',381,168,45);
-  this.badge(151,193,308,20,10);
-  this.bar=this.nodeAt(root,'Progress',305,203,302,15).addComponent(Graphics);
-  this.badge(151,226,102,39);this.symbol('clock',172,246);
-  this.clock=this.text(root,'',189,227,61,37,19,INK,true);
-  this.badge(263,226,80,39);this.icon(root,'coin',282,246,24);
-  this.text(root,'¥'+this.run!.order.fare,294,227,45,37,19,INK,true);
-  this.badge(353,226,114,39);this.symbol('bolt',372,245);
-  this.speed=this.text(root,'',386,227,77,37,18,INK,true);
-  this.badge(382,306,323,54,19);
-  this.icon(root,'star',411,333,28);
-  this.tip=this.text(root,'左右滑动切道 · 松手稳餐',428,307,267,51,22,INK,true);
-  this.box(root,'‹',47,1162,80,80,CREAM,()=>this.run?.shift(-1));
-  this.box(root,'›',613,1162,80,80,CREAM,()=>this.run?.shift(1));
-  const b=this.candy(root,'coral',188,1144,364,116);
-  this.symbol('fire',264,1200);
-  this.raised(root,'按住加速',285,1167,196,66,37);
-  b.on(Node.EventType.TOUCH_START,(e:EventTouch)=>{if(this.run)this.run.held=true;this.touchStart(e)});
-  b.on(Node.EventType.TOUCH_MOVE,this.touchMove,this);b.on(Node.EventType.TOUCH_END,this.touchEnd,this);b.on(Node.EventType.TOUCH_CANCEL,this.touchEnd,this);
-  this.text(this.content,'游戏模拟 · 遵守现实交通规则',30,1280,680,32,20,'#fff8e8',true);
+  this.sounds.startRide(this.run!);
+  for(let i=0;i<14;i++){
+   const x=(i%2?1:-1)*W/2,y=50+((i*311)%810);
+   const line=this.image(this.content,'slipstream',W/2,H/2,3+i%3,88+(i*47)%97);
+   line.node.setRotationFromEuler(0,0,Math.atan2(x,y)*180/Math.PI);
+   line.node.active=false;
+   this.wind.push({sprite:line,x,y});
+  }
+  const {top,bottom:root}=this.controls();
+  this.press(this.badge(34,64,58,58),()=>this.pause(true));
+  this.icon(top,'home',63,93,30);
+  this.press(this.badge(107,64,58,58),()=>this.pause());
+  this.icon(top,'pause',136,93,29);
+  this.soundToggle(180,64);
+  this.recordLabel=this.text(top,'',253,72,260,40,20,INK,true,Label.HorizontalAlign.LEFT);
+  this.icon(top,'bubble',85,210,128);
+  this.hud=this.raised(top,'',43,215,84,37,23);
+  this.meter=this.softShadow(this.text(top,'',150,151,58,42,28,INK,true,Label.HorizontalAlign.RIGHT),'#fff9e3d0',3,1);
+  this.softShadow(this.text(top,'/'+this.run!.order.distance+'m',209,154,91,39,23,'#80634b',true,Label.HorizontalAlign.LEFT),'#fff9e3d0',3,1);
+  this.icon(top,'bike',323,172,44);
+  this.badge(151,195,314,23);
+  this.surface(top,'track',154,198,308,17);
+  const progress=this.nodeAt(top,'Progress',154,206.5,308,17);
+  this.bar=this.ui.skin(progress,'progress',308,17);
+  for(const percent of [35,70]){
+   const x=154+308*percent/100;
+   this.panel(top,x,199,2,15,'#966d4360',1);
+   this.text(top,percent+'%',x+4,194,37,23,13,'#624531',false);
+  }
+  this.badge(151,226,102,39);this.icon(top,'clock',170,245,25);
+  this.clock=this.text(top,'',183,227,64,37,19,INK,true);
+  this.badge(263,226,80,39);this.icon(top,'coin',282,245,25);
+  this.text(top,'¥'+this.run!.order.fare,294,227,43,37,19,INK,true);
+  this.badge(353,226,120,39);this.icon(top,'bolt',372,245,24);
+  this.speed=this.text(top,'',385,227,80,37,18,INK,true);
+  this.image(this.content,'talk',539,356,350,94);
+  this.icon(this.content,'spark',410,347,32);
+  this.tip=this.text(this.content,'左右滑动切道 · 松手稳餐',427,320,271,53,22,INK,true);
+  this.raised(root,'游戏模拟 · 遵守现实交通规则',30,1280,680,32,19);
+  this.boostControls(root);
   this.refreshHUD();this.refreshRecording(this.recorder.state());
  }
  private refreshHUD(){
@@ -238,13 +388,11 @@ export class RiderEntry extends Component {
   this.hud.string=Math.round(r.quality)+'%';
   this.clock.string=Math.max(0,r.time).toFixed(1)+'s';
   this.speed.string=Math.round(r.speed)+' km/h';
-  this.meter.string=Math.floor(r.distance)+' / '+r.order.distance+' m';
-  const g=this.bar;g.clear();g.fillColor=this.color('#ebddc6');g.roundRect(-151,-7,302,14,7);g.fill();
-  const width=302*r.distance/r.order.distance;
-  if(width>0){
-   g.fillColor=this.color('#f5a32a');g.roundRect(-151,-7,width,14,Math.min(7,width/2));g.fill();
-   g.fillColor=this.color('#ffd765');g.roundRect(-151,-3,width,10,Math.min(5,width/2));g.fill();
-  }
+  this.meter.string=String(Math.floor(r.distance));
+  const width=308*Math.max(0,Math.min(1,r.distance/r.order.distance));
+  this.bar.node.active=width>0;
+  this.bar.node.setPosition(width/2,0,0);
+  this.bar.setContentSize(width/this.bar.node.scale.x,this.bar.height);
   if(this.tip){
    const ahead=r.obstacles.find(o=>!o.hit&&o.lane===r.lane&&o.at>r.distance&&o.at-r.distance<38);
    this.tip.string=ahead?(ahead.type==='bump'?'前方减速带 · 松手慢行':'前方有障碍 · 滑动切道'):r.message||'左右滑动切道 · 松手稳餐';
@@ -274,6 +422,7 @@ export class RiderEntry extends Component {
  }
  private event(){
   if(!this.run)return;this.page='event';this.run.held=false;this.shade();const e=this.run.event,p=this.modal;
+  this.sounds.play('event');
   this.shell(p,38,173,664,1048);this.titleCard(e.title,'gold',124,480,41);
   this.icon(p,'spark',115,173,48);this.icon(p,'spark',625,173,39);
   const mode=e.kind==='choice'?'选择应对':e.kind==='timing'?'时机挑战':'平稳挑战';
@@ -286,17 +435,20 @@ export class RiderEntry extends Component {
   if(e.kind==='choice'){
    e.options.forEach((o:string,i:number)=>{
     const y=853+i*104;
-    this.clayButton(p,o,83,y,574,83,'cream',()=>this.resolve(i===e.correct),undefined,31,29);
+    this.clayButton(p,o,83,y,574,83,'cream',()=>this.resolve(i===e.correct),undefined,31);
     this.infoPill(p,String(i+1),95,y+18,48,48,'#f5c97b','#85522f',23);
    });
   }else{
    this.mini=new EventMini(e.kind);
    this.shell(p,75,861,590,72,'well',26);
-   this.pointer=this.nodeAt(p,'Timing',370,897,554,42).addComponent(Graphics);
+   this.surface(p,'track',93,876,554,42);
+   const zone=546*(e.kind==='timing' ? .24 : .42);
+   this.surface(p,'greenBar',370-zone/2,880,zone,34);
+   this.pointer=this.icon(p,'coin',370,897,42).node;
    this.progressText=this.text(p,'',78,944,584,65,28);
    const btn=this.clayButton(p,e.kind==='timing'?'安全确认':'长按校正 · 松手回弹',83,1025,574,92,'mint',e.kind==='timing'?()=>this.resolve(!!this.mini?.timingOK()):undefined,e.kind==='timing'?'check':'bowl',34);
    if(e.kind==='balance'){
-    btn.n.on(Node.EventType.TOUCH_START,(ev:EventTouch)=>{ev.propagationStopped=true;btn.n.setScale(.98,.98,1);if(this.mini)this.mini.held=true});
+    btn.n.on(Node.EventType.TOUCH_START,(ev:EventTouch)=>{ev.propagationStopped=true;btn.n.setScale(.98,.98,1);this.sounds.play('tap');if(this.mini)this.mini.held=true});
     const up=()=>{btn.n.setScale(1,1,1);if(this.mini)this.mini.held=false};btn.n.on(Node.EventType.TOUCH_END,up);btn.n.on(Node.EventType.TOUCH_CANCEL,up);
    }
   }
@@ -304,6 +456,7 @@ export class RiderEntry extends Component {
  }
  private resolve(ok:boolean){
   if(this.page!=='event'||!this.run?.resolve(ok))return;this.page='reveal';this.mini=undefined;this.pointer=undefined;this.progressText=undefined;this.recorder.mark(this.attempt);this.shade();const e=this.run.event,p=this.modal;
+  this.sounds.play(ok?'clear':'miss');
   this.shell(p,39,180,662,1007);this.titleCard(ok?'神反转！':'稳住 · 安全第一',ok?'mint':'coral',132,508,39);
   this.icon(p,ok?'star':'warning',103,181,59);if(ok)this.icon(p,'spark',632,170,47);
   this.text(p,e.title,70,248,600,65,42,INK,true);
@@ -328,6 +481,7 @@ export class RiderEntry extends Component {
  private async finishRequest(){await this.action(async()=>{const old=C.gearFor(this.s.xp);const result=await this.service.settle(this.settlingInput);this.lastResult=result;this.receipt(result,C.gearFor(this.s.xp)>old);const attempt=this.attempt;this.scheduleOnce(()=>this.recorder.finish(attempt),1.1)})}
  private receipt(r:any,unlocked:boolean){
   this.page='settle';this.shade();const p=this.modal;
+  this.sounds.play(!r.complete?'miss':unlocked?'upgrade':'delivery');
   this.shell(p,38,174,664,1050);this.titleCard('骑手配送小票','blue',124,486,39);
   this.icon(p,r.complete?'check':'warning',120,270,70);
   this.text(p,r.complete?'送达成功！':'本单已结束',168,238,484,63,47,INK,true,Label.HorizontalAlign.LEFT);
@@ -392,7 +546,7 @@ export class RiderEntry extends Component {
    labels.forEach((label,j)=>{
     const selected=draft[key]===values[j];
     this.clayButton(p,label,ox+j*(bw+gap),y+75,bw,69,locked?'stone':selected?'mint':'cream',
-     locked?undefined:()=>void this.action(async()=>{draft[key]=values[j];const r=await this.service.command('preferences',{preferences:draft});this.settings();if(!r.ok)this.notice(r.message)}),undefined,26,23);
+     locked?undefined:()=>void this.action(async()=>{draft[key]=values[j];const r=await this.service.command('preferences',{preferences:draft});this.settings();if(!r.ok)this.notice(r.message)}),undefined,26);
    });
   });
   this.text(p,'条件只影响下一单 · 凌晨5点刷新拒接次数',75,986,590,60,24,'#907153',true);
@@ -403,13 +557,13 @@ export class RiderEntry extends Component {
   this.page='gear';this.shade();
   const root=this.modal,level=C.gearFor(this.s.xp),g=C.GEAR[selected],next=C.GEAR[level+1];
   this.shell(root,58,256,624,938,'outer',48);
-  this.candy(root,'mint',186,177,368,143,undefined,43);
+  this.candy(root,'mintBlock',186,177,368,143);
   this.raised(root,'装备成长 · Lv.'+(selected+1),200,193,340,45,31,'#256c40','#fff4ad');
   this.raised(root,g.name,195,235,350,65,46,'#256c40','#ffe98b');
   this.icon(root,'star',173,251,58);this.icon(root,'star',565,209,38);
   this.closeCard(276);
   this.shell(root,100,347,540,318,'well',36);
-  this.panel(root,111,355,518,302,'#ffefd1',34,'');
+  this.panel(root,111,355,518,302,'#fff0d6',34);
   const preview=this.nodeAt(root,'Studio',370,491,505,292);
   const sp=preview.addComponent(Sprite);
   sp.sizeMode=Sprite.SizeMode.CUSTOM;
@@ -420,19 +574,19 @@ export class RiderEntry extends Component {
   }
   sp.spriteFrame=this.studioFrame;
   preview.getComponent(UITransform)!.setContentSize(505,292);
-  if(selected>0)this.box(root,'‹',115,462,57,60,CREAM,()=>this.gear(selected-1));
-  if(selected<C.GEAR.length-1)this.box(root,'›',568,462,57,60,CREAM,()=>this.gear(selected+1));
-  this.panel(root,132,626,476,56,'#fffaf0',28,'#f4e1bf');
+  if(selected>0)this.box(root,'‹',115,462,60,60,()=>this.gear(selected-1));
+  if(selected<C.GEAR.length-1)this.box(root,'›',565,462,60,60,()=>this.gear(selected+1));
+  this.surface(root,'cream',132,626,476,56);
   this.text(root,g.model+' · '+g.bag+(selected>level?'  '+g.xp+' XP 解锁':selected===level?'  已装备':'  已解锁'),140,629,460,48,23,INK,true);
   const xp=this.s.xp,target=next?.xp;
-  this.panel(root,109,710,522,65,'#e8d3af',32,'#fffefa');
+  this.surface(root,'track',109,710,522,65);
   const width=508*(target?xp/target:1);
-  if(width>0)this.panel(root,116,717,width,51,'#50c572',Math.min(25,width/2),'');
-  this.text(root,target?'经验 '+xp+' / '+target+' · 下一级 '+next.name:'经验 '+xp+' · 已满级',116,714,508,55,24,INK,true);
+  if(width>0)this.surface(root,'greenBar',116,717,width,51);
+  this.softShadow(this.text(root,target?'经验 '+xp+' / '+target+' · 下一级 '+next.name:'经验 '+xp+' · 已满级',116,714,508,55,24,INK,true),'#ffffffbf',2,1);
   for(let i=0;i<2;i++){
    const x=106+272*i,c=i?'#ea8655':'#43b473';
    this.panel(root,x,801,251,209,c,33,'');
-   this.panel(root,x+8,808,235,191,'#fffaf0',28);
+   this.surface(root,'tile',x+8,808,235,191,28);
    this.icon(root,i?'coin':'parcel',x+126,850,69);
    this.text(root,i?'扣减倍率':'餐损减免',x+9,889,233,42,26,INK,true);
    this.text(root,i?g.risk+'×':Math.round(g.steady*100)+'%',x+8,931,235,56,43,c,true);
@@ -444,44 +598,54 @@ export class RiderEntry extends Component {
  private career(tab=0){
   this.page='history';this.shade();
   const root=this.modal,stats=C.stats(this.s);
-  this.shell(root,52,331,636,896,'outer',47);
-  this.icon(root,'cup',370,211,148);
-  this.icon(root,'star',269,207,42);this.icon(root,'star',479,223,35);
-  this.candy(root,'blue',145,275,450,108,undefined,34);
-  this.raised(root,'生涯总战绩',158,293,424,67,40);
-  this.closeCard(353);
-  this.panel(root,89,419,562,176,'#fffdf6',26,'#f2dfbe');
+  this.shell(root,65,358,610,866,'outer',44);
+  this.icon(root,'cup',370,236,162);
+  this.icon(root,'spark',273,198,46);this.icon(root,'spark',460,262,40);
+  this.icon(root,'star',443,157,24);
+  this.image(root,'ribbon',370,352,496,130);
+  this.raised(root,'生涯总战绩 · 个人榜',185,300,370,74,38,'#104480bb');
+  this.closeCard(349);
+  this.surface(root,'tile',94,428,552,182,25);
   const values=['¥'+stats.income,stats.orders+'单',(this.s.bestStreak||0)+'连单'];
   for(let i=0;i<3;i++){
-   const x=91+i*186;
-   if(i)this.panel(root,x,443,2,125,'#eadac1',1,'');
-   this.icon(root,(['coin','parcel','bowl'] as const)[i],x+92,457,57);
-   this.text(root,['总战绩','累计完单','最长零洒'][i],x,489,184,41,23,'#936f4e',true);
-   this.text(root,values[i],x+3,526,179,53,32,INK,true);
+   const x=94+i*184;
+   if(i)this.panel(root,x,456,2,127,'#e6daca',1);
+   this.icon(root,(['coins','parcel','bowl'] as const)[i],x+92,481,68);
+   if(i===2)this.icon(root,'check',x+112,499,30);
+   this.text(root,['总战绩','累计完单','最长零洒'][i],x,512,184,41,23,'#896c51',true);
+   this.text(root,values[i],x+3,548,178,50,32,INK,true);
   }
   const tabs=['单笔收入','送餐最稳','最远配送'];
   tabs.forEach((t,i)=>{
-   const x=88+i*192;
-   if(tab===i){this.candy(root,'blue',x,627,179,67);this.raised(root,t,x,637,179,45,24)}
-   else this.box(root,t,x,629,179,60,CREAM,()=>this.career(i));
+   const x=94+i*189,chosen=tab===i;
+   this.candy(root,chosen?'tab':'cream',x,637,174,61,chosen?undefined:()=>this.career(i));
+   if(chosen){
+    this.icon(root,'star',x+30,667,30);this.raised(root,t,x+42,644,116,46,25,'#115391ba');
+   }else this.text(root,t,x,644,174,46,25,'#795b41',true);
   });
   const key=['income','quality','distance'][tab];
   const rows=this.s.ledger.filter((r:any)=>r.complete).sort((a:any,b:any)=>b[key]-a[key]||b.at-a.at).slice(0,3);
   if(!rows.length){
-   this.icon(root,'parcel',370,811,100);
-   this.text(root,'完成第一单，留下你的配送纪录',102,885,536,64,27,'#946d49',true);
+   this.icon(root,'parcel',370,833,117);
+   this.icon(root,'spark',290,801,39);this.icon(root,'spark',451,855,35);
+   this.text(root,'完成第一单，留下你的配送纪录',102,901,536,64,27,'#946d49',true);
   }
   rows.forEach((r:any,i:number)=>{
-   const y=723+i*106;
-   this.panel(root,90,y,560,91,'#fffdf5',24,'#f3dfbf');
-   this.panel(root,110,y+17,55,55,['#ffca4f','#c8d3dd','#eaaa73'][i],27,'#ffefd6');
-   this.text(root,String(i+1),112,y+19,51,50,29,INK,true);
-   this.text(root,r.food,184,y+6,300,46,26,INK,true,Label.HorizontalAlign.LEFT);
-   this.text(root,r.day,185,y+48,296,34,20,'#9b785b',false,Label.HorizontalAlign.LEFT);
-   this.text(root,['¥'+r.income,r.quality+'%',r.distance+'m'][tab],480,y+12,148,67,28,INK,true,Label.HorizontalAlign.RIGHT);
+   const y=723+i*113;
+   this.surface(root,'tile',94,y,552,97,23);
+   this.icon(root,(['first','second','third'] as const)[i],144,y+48,71);
+   this.raised(root,String(i+1),124,y+15,40,50,30);
+   this.text(root,r.food,193,y+9,262,46,28,INK,true,Label.HorizontalAlign.LEFT);
+   this.text(root,r.day,195,y+54,260,32,20,'#967451',false,Label.HorizontalAlign.LEFT);
+   const score=['¥'+r.income,r.quality+'%',r.distance+'m'][tab];
+   const valueWidth=Math.min(136,score.length*18+8);
+   this.icon(root,(['coin','bowl','bike'] as const)[tab],605-valueWidth,y+49,39);
+   this.text(root,score,627-valueWidth,y+16,valueWidth,64,30,INK,true,Label.HorizontalAlign.RIGHT);
   });
-  this.candy(root,'gold',95,1062,550,106,()=>this.history());
-  this.raised(root,'骑手日志   ›',107,1080,526,65,33);
+  this.candy(root,'honeyBlock',87,1080,566,112,()=>this.history());
+  this.icon(root,'list',142,1136,47);
+  this.text(root,'骑手日志',183,1102,267,64,32,INK,true,Label.HorizontalAlign.LEFT);
+  this.text(root,'查看全部  ›',443,1108,171,52,25,'#8a5524',true,Label.HorizontalAlign.RIGHT);
  }
  private history(day:string|null=C.dayKey(this.service.now()),index=0){
   this.page='history';this.shade();const p=this.modal;
@@ -489,13 +653,13 @@ export class RiderEntry extends Component {
   const days=[...new Set([today,...this.s.ledger.map((r:any)=>r.day),...C.dispatchState(this.s).refusals.map((r:any)=>r.day)])].sort().reverse(),st=C.stats(this.s,day);
   this.shell(p,38,160,664,1066);this.titleCard('骑手日志','blue',111,436,42);
   this.icon(p,'list',109,174,55);this.closeCard(186);
-  this.clayButton(p,'按日记录',70,256,292,72,day?'blue':'cream',()=>this.history(today),'calendar',28,27);
-  this.clayButton(p,'全部记录',378,256,292,72,day?'cream':'blue',()=>this.history(null),'list',28,27);
+  this.clayButton(p,'按日记录',70,256,292,72,day?'blue':'cream',()=>this.history(today),'calendar',28);
+  this.clayButton(p,'全部记录',378,256,292,72,day?'cream':'blue',()=>this.history(null),'list',28);
   this.shell(p,72,346,596,66,'well',27);
   this.text(p,day===today?'今日 · '+today:day||'全部日期',155,352,430,53,28,INK,true);
   if(day){
-   const i=days.indexOf(day);this.clayButton(p,'‹',78,352,58,54,i<days.length-1?'cream':'stone',i<days.length-1?()=>this.history(days[i+1] as string):undefined,undefined,34,27);
-   this.clayButton(p,'›',604,352,58,54,i>0?'cream':'stone',i>0?()=>this.history(days[i-1] as string):undefined,undefined,34,27);
+   const i=days.indexOf(day);this.clayButton(p,'‹',78,352,58,54,i<days.length-1?'cream':'stone',i<days.length-1?()=>this.history(days[i+1] as string):undefined,undefined,34);
+   this.clayButton(p,'›',604,352,58,54,i>0?'cream':'stone',i>0?()=>this.history(days[i-1] as string):undefined,undefined,34);
   }
   this.panel(p,72,431,596,196,'#ead4ab',31,'#fffdf1');this.panel(p,79,439,582,180,'#fff5dc',28,'');
   this.icon(p,'coin',118,480,66);
@@ -521,13 +685,19 @@ export class RiderEntry extends Component {
    const status=r.kind==='reject'?'拒接':r.complete?'¥'+r.income:'未完成';
    this.text(p,status,470,y+8,178,55,27,r.kind==='reject'||!r.complete?'#b47950':GREEN,true,Label.HorizontalAlign.RIGHT);
   });
-  this.clayButton(p,'上一页',72,1015,185,64,index>0?'cream':'stone',index>0?()=>this.history(day,index-1):undefined,undefined,25,24);
+  this.clayButton(p,'上一页',72,1015,185,64,index>0?'cream':'stone',index>0?()=>this.history(day,index-1):undefined,undefined,25);
   this.text(p,(index+1)+' / '+(maxPage+1),267,1018,206,59,25,'#9b7854',true);
-  this.clayButton(p,'下一页',483,1015,185,64,index<maxPage?'cream':'stone',index<maxPage?()=>this.history(day,index+1):undefined,undefined,25,24);
+  this.clayButton(p,'下一页',483,1015,185,64,index<maxPage?'cream':'stone',index<maxPage?()=>this.history(day,index+1):undefined,undefined,25);
   this.clayButton(p,'返回大厅',84,1102,572,88,'gold',()=>this.lobby(),'home',34);
  }
- update(dt:number){if(this.hidden)return;this.world.animate(dt,this.run);if(this.page==='lobby'&&!this.busy&&this.lastDay!==C.dayKey(this.service.now()))this.lobby();
-  if(this.page==='run'&&this.run){const k=this.run.tick(dt);this.world.update(this.run);this.refreshHUD();if(k==='event')this.event();else if(k==='complete'||k==='failed')this.finish(k==='complete')}
-  else if(this.page==='event'&&this.mini&&this.pointer){const v=this.mini,m=v.step(Math.min(.1,dt)),g=this.pointer;g.clear();g.fillColor=this.color('#c8a77e');g.roundRect(-277,-21,554,42,21);g.fill();g.fillColor=this.color('#e4d2b4');g.roundRect(-273,-17,546,34,17);g.fill();const span=v.kind==='timing' ? .24 : .42;g.fillColor=this.color('#42b874');g.roundRect(-273*span,-17,546*span,34,12);g.fill();g.fillColor=this.color('#99e4aa');g.roundRect(-273*span+3,7,546*span-6,7,3.5);g.fill();const needle=-265+530*v.value;g.fillColor=this.color('#a96d37');g.circle(needle,-2,17);g.fill();g.fillColor=this.color('#ffc64d');g.circle(needle,1,15);g.fill();g.fillColor=this.color('#fff2ac');g.circle(needle-4,6,5);g.fill();if(this.progressText)this.progressText.string=v.kind==='timing'?'绿色区域内安全确认':'稳定时间 '+v.stable.toFixed(1)+' / 3 秒';if(m!==null)this.resolve(m)}
+ update(dt:number){if(this.hidden)return;if(this.page==='lobby'&&!this.busy&&this.lastDay!==C.dayKey(this.service.now()))this.lobby();
+  if(this.page==='run'&&this.run){const k=this.run.tick(dt);this.sounds.update(this.run,dt);this.world.update(this.run);this.updateControls(dt,this.run);this.refreshHUD();if(k==='event')this.event();else if(k==='complete'||k==='failed')this.finish(k==='complete')}
+  else if(this.page==='event'&&this.mini&&this.pointer){
+   const v=this.mini,result=v.step(Math.min(.1,dt));
+   this.pointer.setPosition(-265+530*v.value,H/2-897,0);
+   if(this.progressText)this.progressText.string=v.kind==='timing'?'绿色区域内安全确认':'稳定时间 '+v.stable.toFixed(1)+' / 3 秒';
+   if(result!==null)this.resolve(result);
+  }
+  this.world.animate(dt,this.run);
  }
 }

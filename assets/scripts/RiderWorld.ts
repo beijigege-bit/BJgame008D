@@ -13,6 +13,10 @@ type Leg={side:number, thigh:Node, shin:Node, boot:Node, crank?:Node};
 type Mobile={spec:StreetActor,node:Node,body:Node,wheels:Node[],limbs:Node[],tail?:Node,rotor?:Node};
 type EventMotion={spec:EventActor,node:Node};
 const DEG=180/Math.PI;
+// One fixed visual scale keeps the rider, scenery, obstacles and stop pad together.
+// Order time, collision windows and the 25 km/h speed cap stay in RideRun.
+const STREET_UNITS_PER_METRE = 0.72;
+const VISIBLE_AHEAD = 48;
 const laneX=(lane:number)=>(lane-1)*LANE;
 
 export class RiderWorld {
@@ -37,6 +41,8 @@ export class RiderWorld {
     private city:Mobile[]=[];
     private elapsed=0;
     private playerAt=0;
+    private portraitFit=1;
+    private rush=0;
     private riding=false;
     private cargo?:Node;
     private soup?:Node;
@@ -265,12 +271,12 @@ export class RiderWorld {
         const bike=this.gear===0;
         const spin=travel/(bike?.43:.33);
         for(const w of this.wheels) w.setRotationFromEuler(-spin*DEG,0,0);
-        const bob=Math.sin(travel*3.7);
+        const bob=Math.sin(travel*2.4);
         this.torso.setPosition(0,.012*bob,0);
         this.head.setRotationFromEuler(.64*bob,-lean*.32,0);
         this.lastLean=lean;
         for(const {side,thigh,shin,boot,crank} of this.legs){
-            const a=side*(bike?.229:.312), angle=.85-travel/1.04+(side<0?Math.PI:0);
+            const a=side*(bike?.229:.312), angle=.85-travel/1.42+(side<0?Math.PI:0);
             const y=bike?.592-.157*Math.cos(angle):.558;
             const z=bike?-.012-.157*Math.sin(angle):-.261;
             const hipY=1.158,hipZ=.086;
@@ -308,8 +314,9 @@ export class RiderWorld {
 
     frame(running:boolean){
         const size=screen.windowSize;
-        const fit=Math.max(1,size.height/size.width*740/1334);
-        this.camera.fov=2*Math.atan((running?.544:.487)*fit)*DEG;
+        this.portraitFit=size.width?Math.max(1,size.height/size.width*740/1334):1;
+        if(!running)this.rush=0;
+        this.camera.fov=2*Math.atan((running ? .544+.064*this.rush : .487)*this.portraitFit)*DEG;
     }
 
     // A separate camera renders the actual unlocked or previewed vehicle into the equipment card.
@@ -443,7 +450,7 @@ export class RiderWorld {
     }
 
     update(run:RideRun){
-        const pos=run.distance/3, x=run.x*LANE/2.25;
+        const pos=run.distance*STREET_UNITS_PER_METRE, x=run.x*LANE/2.25;
         this.playerAt=pos;
         this.scroll(pos);
         const lean=Math.max(-11,Math.min(11,(x-laneX(run.lane))*10));
@@ -455,19 +462,24 @@ export class RiderWorld {
         this.shadow.setPosition(px,0,pz);
         this.shadow.setRotationFromEuler(0,heading,0);
         this.pose(pos,lean);
+        const rush=Math.max(0,Math.min(1,(run.speed-15)/10));
+        if(Math.abs(rush-this.rush)>.001){
+            this.rush=rush;
+            this.camera.fov=2*Math.atan((.544+.064*rush)*this.portraitFit)*DEG;
+        }
         // Keep the chase camera behind the active lane. Side framing is confined to the lobby.
         const offset=x*.76, aim=x*.76;
-        this.camera.node.setPosition(path.x+offset*path.cos+9.36*path.sin,5.33,9.36*path.cos-offset*path.sin);
+        this.camera.node.setPosition(path.x+offset*path.cos+9.36*path.sin,5.33-.35*rush,9.36*path.cos-offset*path.sin);
         this.focus.set(path.x+aim*path.cos,2.36,-aim*path.sin);
         this.camera.node.lookAt(this.focus);
         if(this.stopPad){
-            this.onLane(this.stopPad,run.stopLane,run.order.distance/3,pos);
-            this.stopPad.active=run.order.distance-run.distance<90;
+            this.onLane(this.stopPad,run.stopLane,run.order.distance*STREET_UNITS_PER_METRE,pos);
+            this.stopPad.active=(run.order.distance-run.distance)*STREET_UNITS_PER_METRE<VISIBLE_AHEAD;
         }
         for(const [o,n] of this.obstacles){
-            const z=(run.distance-o.at)/3;
-            n.active=!o.hit && z>-46;
-            if(n.active) this.onLane(n,o.lane,o.at/3,pos);
+            const at=o.at*STREET_UNITS_PER_METRE;
+            n.active=!o.hit && at-pos<VISIBLE_AHEAD;
+            if(n.active) this.onLane(n,o.lane,at,pos);
         }
     }
 

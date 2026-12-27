@@ -5,5 +5,10 @@
   "uuid": "08251d71-ffab-49cb-9ffb-e6d30ad5d97d",
   "files": [],
   "subMetas": {},
-  "userData": {}
+  "userData": {
+    "isBundle": true,
+    "bundleConfigID": "default",
+    "bundleName": "resources",
+    "priority": 8
+  }
 }

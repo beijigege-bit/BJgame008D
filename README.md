@@ -5,10 +5,11 @@ Cocos Creator 3.8.8 / TypeScript / 740×1334 竖屏。首版原生项目源码�
 ## 打开项目
 1. 在 Cocos Dashboard 添加本仓库**根目录**，使用 Creator 3.8.8。
 2. 双击 `assets/scenes/Rider.scene`，点击预览。大厅、3D 街区、骑手和 UI 由 `RiderEntry` / `RiderWorld` 运行时创建。
-3. 手机横向滑动切道，底部按住加速、松手减速；桌面 A/D、左右键、空格。系统首单固定，新手只能接受，经验解锁权限。
+3. 手机横向滑动或点按左右虚影箭头切道。按住底部圆形火焰键加速，拖动时按钮跟手，横拖可同时切道。松手减速，按钮自动归位。桌面使用 A/D 或左右键切道，空格加速。系统首单固定，新手只能接受，经验解锁权限。
 4. 抖音：构建发布面板选择 **抖音小游戏**，竖屏并填写自己的 AppID，再用抖音开发者工具打开生成的 `build/bytedance-mini-game`。录屏与视频发布调用真实 `tt` 接口，结算由玩家点击发布。非抖音环境会明确提示不可用。
 
 ## 已入工程
+- 大厅和配送页顶部的喇叭按钮可开关音效，静音偏好保存在本机。骑行时轮胎声与风声跟随车速变化，切道、碰撞、奇遇和结算各有提示音。音量和触发间隔在 `assets/scripts/RiderAudio.ts` 调整，音频在 `assets/resources/sfx`。
 - 30 笔系统订单、15 个奇遇事件、4 个职业阶段、3 种事件交互。配送包含 3D 街区、车道、障碍、餐品损耗、限时及到达停靠引导。
 - 独立原生大厅、配送 HUD、奇遇及反转、小票、成长、接单条件、历史日志；15 个实时 3D 软陶奇遇微缩场景（含30个开场/反转状态）。原事件图保留为设计素材，不再在奇遇 UI 显示。
 - XP 解锁装备与逐级接单条件；拒单 0/1/2/3 次；北京时间 05:00 重置当日数据，历史不删除；返回大厅保留已接单。
@@ -18,24 +19,27 @@ Cocos Creator 3.8.8 / TypeScript / 740×1334 竖屏。首版原生项目源码�
 ## 3D 画面预览
 [接单大厅](doc/previews/lobby.png) · [新手单车](doc/previews/bicycle.png) · [小电驴](doc/previews/scooter.png) · [青绿电动车](doc/previews/mint.png) · [熊猫战车](doc/previews/panda.png)
 
-上述截图来自上一版 Creator 3.8.8 浏览器预览，分别使用 0、65、175 和 360 XP 查看四级装备；本次动画和镜头改造后的实际 Creator 截图待复验。
+上述截图来自 Creator 3.8.8 浏览器预览。四张骑行截图分别使用 0、65、175 和 360 XP 查看四级装备。大厅和战绩截图使用独立预览存档中三单的结算记录。
 本次新增 [15个奇遇3D模型总览](doc/previews/events_3d_mesh.jpg)，使用项目真实索引网格及顶点颜色在 Blender 离线渲染，不是游戏截图。预览图均不随游戏资源加载。
 
 - `Courier.ts` 定义骑手、头盔、车辆与餐箱。主角头盔使用不透明护目面罩，去除眼睛、嘴和面部特征。共享单车的方便袋轻摆、电动车内部食材随车辆姿态晃动、传奇鸭风车转动。`RiderWorld.ts` 负责跟随镜头、轮胎转动、脚踏动作与街区循环。
 - `Street.ts` 定义街区、车辆和障碍物。新增 `CityMotion.ts` / `CityActors.ts`：双向机动车道6辆移动汽车（轿车/出租车/送货车）、6名步行路人、2只散步宠物和3处店铺风车；独立车轮、摆臂迈步和尾巴摇摆，同一车道间距固定，远端/镜头后轮换，不侵入主角自行车道。动态背景不计入障碍碰撞；鹅仅在既有棋道范围内摆动、水洼微动。`ClayMesh.ts` 生成曲面网格并计算局部遮蔽。远景使用低面数版本。
 - `Rider.scene` 的 RiderEntry 组件通过 `clay` 属性引用 `assets/Clay.effect`，负责暖光、雾和透明材质。弯道由 `Street.ts` 按固定路线生成，骑手、镜头、障碍物和停车区共用同一路径与切线。
+- 骑行表显最高 25 km/h。街景推进速度由 `RiderWorld.ts` 的 `STREET_UNITS_PER_METRE` 控制，骑手、路面、障碍和停车区共用换算比例。提速时镜头略微降低并拉宽视野，屏幕两侧加入速度线。订单距离与时间仍由 `RideRun.ts` 计算。
 
 ## UI 风格基准
-[接单大厅](doc/previews/lobby.png) · [配送界面](doc/previews/scooter.png) · [装备成长](doc/previews/gear.png) · [生涯战绩](doc/previews/career.png)
+[接单大厅](doc/previews/lobby.png) · [配送界面](doc/previews/scooter.png) · [装备成长](doc/previews/gear.png) · [生涯战绩](doc/previews/career.png) · [长屏配送](doc/previews/ride-tall.png) · [长屏战绩](doc/previews/career-tall.png)
 
 - 沿用奶油色圆角卡片、暖棕字、柔和阴影和软陶图标。主操作用金黄，装备成长用绿色，战绩用蓝色，骑行加速用珊瑚橙。共用按钮与图标在 `ClayUI.ts`。
+- 场景的 `uiTexture` 引用 `assets/Clay.png`。卡片使用九宫格，胶囊按钮仅横向拉伸中段，阴影在触摸范围外单独绘制。图集开启线性过滤与多级纹理过滤。
+- 运行游戏直接使用已生成的图集。修改美术时，可在项目根目录运行 `npm install --no-save --package-lock=false @napi-rs/canvas@1.2.1` 和 `node tools/bake-clay.cjs`，同步生成图集与 `assets/scripts/ClayFrames.ts`。保留现有的 `.meta` 文件以维持场景引用。
 - 大厅采用侧后视角展示骑手，点击“开始跑单”查看派单详情。配送时保持镜头沿车道方向，顶部信息避开右上角平台区域。
 - 装备卡预览实际车辆的轻微转台动作，达到经验阈值后自动换装。奇遇与反转通过同一软陶材质和独立 3D 渲染相机展示道具场景，不再出现人物正脸；接单、暂停、设置、日志、小票等复用统一卡片、层叠按压反馈与按钮颜色。生涯页按收入、餐品完整度和距离展示个人最佳订单。
 
 ## API / 测试
 - Node.js 24+: `npm test`。覆盖订单、日界、成长、派单、SQLite、原生路线逻辑、事件控制、场景资源引用、录屏 SDK 模拟。
 - 可选开发后台：`npm run backend`，仅监听 127.0.0.1:8080。Creator 浏览器预览测试时将 `RiderService.ts` 的 `API_BASE` 改为本地 HTTP 地址，并设置环境变量 `RIDER_DEV_ORIGIN` 为实际预览 Origin。启用服务端模式后不静默降级为本地。正式端必须使用自有 HTTPS 服务、真实抖音登录与防作弊校验。
-- 上一版已在 Creator 3.8.8 浏览器预览中检查 740×1334 和 393×852 画面。本次29项自动测试（几何/动画/派单/原生组件模拟及录屏模拟）通过，Creator 实际渲染仍需复验。抖音小游戏包体、真机帧率、安全区、录屏授权与分享仍需在目标平台验收。
+- 已在 Creator 3.8.8 浏览器预览检查 740×1334 和 393×852 画面与触摸操作。自动测试覆盖图集引用、切片间距、长屏布局与进度条定位。抖音小游戏包体、真机帧率、安全区、录屏授权与分享仍需在目标平台验收。
 
 官方构建说明：https://docs.cocos.com/creator/3.8/manual/zh/editor/publish/publish-bytedance-mini-game.html
 

@@ -101,6 +101,7 @@
   {
     "__type__": "c4105eSyWlEyITDe103przN",
     "clay": {"__uuid__": "7abef94a-62c6-4dbf-b43b-42eeab938841", "__expectedType__": "cc.EffectAsset"},
+    "uiTexture": {"__uuid__": "4638414c-dffa-42b7-8281-d696d0ee1ee9@6c48a", "__expectedType__": "cc.Texture2D"},
     "_name": "",
     "_objFlags": 0,
     "node": {

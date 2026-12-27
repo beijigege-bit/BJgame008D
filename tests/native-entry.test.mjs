@@ -6,6 +6,9 @@ export class Node{static EventType={TOUCH_START:'down',TOUCH_END:'up',TOUCH_MOVE
 export class Component{node=new Node('entry');scheduleOnce(f){f()}}
 export class Color{constructor(){}fromHEX(){return this}}
 export class Vec3{constructor(){}set(){}}
+export class Vec2{constructor(x,y){this.x=x;this.y=y}}
+export class Rect{constructor(x,y,width,height){Object.assign(this,{x,y,width,height})}}
+export class Size{constructor(width,height){Object.assign(this,{width,height})}}
 export class Camera{static ClearFlag={SOLID_COLOR:7,DEPTH_ONLY:2};static ProjectionType={ORTHO:0}}
 export class EffectAsset{};export class Canvas{};export class DirectionalLight{};export class Material{initialize(){}setProperty(){}destroy(){}};export class Mesh{destroy(){}};export class MeshRenderer{setMaterial(){}}
 export const primitives={sphere:()=>({}),cylinder:()=>({}),cone:()=>({}),box:()=>({})};export const utils={createMesh:()=>new Mesh()};
@@ -13,8 +16,14 @@ export const Layers={Enum:{UI_2D:1,DEFAULT:2}};
 export class Graphics{moveTo(){}lineTo(){}close(){}fill(){}stroke(){}roundRect(){}rect(){}circle(){}clear(){}}
 export class Label{static HorizontalAlign={LEFT:0,CENTER:1,RIGHT:2};static VerticalAlign={CENTER:1};static Overflow={SHRINK:2}}
 export class UITransform{setContentSize(width,height){this.width=width;this.height=height}}
-export class Sprite{static SizeMode={CUSTOM:0}};export class SpriteFrame{destroy(){}};export class Texture2D{};export class RenderTexture{reset(){}destroy(){}};
-export const resources={load:(path,type,cb)=>cb(null,new Texture2D())};
+export class Sprite{static SizeMode={CUSTOM:0};static Type={SIMPLE:0,SLICED:1}};export class SpriteFrame{destroy(){}};export class Texture2D{};export class RenderTexture{reset(){}destroy(){}};
+export class AudioClip{}
+export class AudioSource{
+ playing=false;starts=0;
+ play(){this.playing=true;this.starts++}
+ stop(){this.playing=false}
+}
+export const resources={load:(path,type,cb)=>cb(null,new type())};
 export class EventTouch{};export class EventKeyboard{};export class Game{static EVENT_HIDE='hide';static EVENT_SHOW='show'};
 export const game={on(){},off(){}};export const input={on(){},off(){}};export const Input={EventType:{}};export const KeyCode={};
 export const screen={windowSize:{width:740,height:1334}};export const view={setDesignResolutionSize(){},on(){},off(){}};export const ResolutionPolicy={SHOW_ALL:0};
@@ -31,6 +40,101 @@ const button=(p,t)=>all(p).find(n=>n.name==='ClayAction'&&n.children.some(c=>lab
 function fire(b,kind='up'){assert.ok(b,'target button exists');for(const [fn,ctx] of b.listeners[kind]||[])fn.call(ctx,{propagationStopped:false,getID:()=>0,getUILocation:()=>({x:0,y:0})});}
 function action(p,t){const b=button(p,t);assert.ok(b?.listeners.up?.length,'active button '+t);fire(b);}
 const flush=()=>new Promise(r=>setImmediate(r));
+test('a toast timeout cannot dereference a destroyed Label or remove a newer page',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts');
+ const r=new RiderEntry();r.onLoad();await flush();
+ let expire;
+ r.scheduleOnce=fn=>{expire=fn};
+ r.notice('已关闭录屏设置');
+ const label=all(r.modal).flatMap(labels).find(l=>l.string==='已关闭录屏设置');
+ assert.ok(label);
+ r.career();
+ label.node=null; // Creator releases Component.node after a deferred destroy.
+ assert.doesNotThrow(expire);
+ assert.ok(labelText(r.modal).some(s=>s.includes('生涯总战绩')));
+ r.onDestroy();
+});
+test('accelerator captures one finger, steers during drag and resets on release, cancellation or hide',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();await r.acceptOrder();
+ const b=r.accelerator,home={...b.position};
+ const send=(type,x,y,id=1)=>{
+  for(const [fn,ctx] of b.listeners[type])fn.call(ctx,{getID:()=>id,getUILocation:()=>({x,y})});
+ };
+ assert.ok(labelText(b).includes('按住加速'));
+ assert.equal(all(r.content).filter(n=>n.name==='LaneHint').length,2);
+ send('down',350,150);send('move',285,230);
+ assert.equal(r.run.lane,0);assert.equal(b.position.x,home.x-65);assert.equal(b.position.y,home.y+80);
+ send('move',285,230);assert.equal(r.run.lane,0);
+ r.touchEnd({getID:()=>2});assert.ok(r.run.held);
+ send('move',353,181);assert.equal(r.run.lane,1);
+ send('up',353,181);assert.equal(r.run.held,false);
+ r.update(.08);r.update(.08);assert.deepEqual(b.position,home);
+ send('down',350,150);send('move',530,350);send('cancel',530,350);
+ assert.equal(r.run.held,false);r.update(.08);r.update(.08);assert.deepEqual(b.position,home);
+ send('down',350,150);send('move',270,250);r.onHide();
+ assert.equal(r.run.held,false);assert.deepEqual(b.position,home);
+ r.onShow();r.onDestroy();
+});
+test('runner pace increases visible travel, while speed display and obstacle positions stay tied to the run',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();await r.acceptOrder();
+ const run=r.run,world=r.world,normal=world.camera.fov;
+ run.held=true;
+ for(let i=0;i<60;i++){r.update(1/60);assert.ok(run.speed<=25)}
+ assert.equal(r.speed.string,'25 km/h');
+ assert.ok(world.camera.fov>normal);
+ assert.ok(Math.abs(world.playerAt-run.distance*.72)<1e-6);
+ const hazard=run.obstacles[0],obstacle=world.obstacles.get(hazard);
+ assert.ok(obstacle.active);
+ assert.ok(Math.abs(obstacle.position.z+(hazard.at-run.distance)*.72)<1e-6);
+ const before=world.playerAt,start=run.distance;
+ for(let i=0;i<60;i++)r.update(1/60);
+ assert.ok(world.playerAt-before>14.3);assert.ok(run.distance-start<=20);
+ run.distance=run.order.distance-63;world.update(run);assert.ok(world.stopPad.active);
+ r.onDestroy();
+});
+test('clay atlas is scene-bound, filtered and has padding between every sprite',async()=>{
+ const read=path=>readFileSync(new URL('../assets/'+path,import.meta.url));
+ const image=read('Clay.png'),width=image.readUInt32BE(16),height=image.readUInt32BE(20);
+ const scene=JSON.parse(read('scenes/Rider.scene')),meta=JSON.parse(read('Clay.png.meta'));
+ const texture=Object.values(meta.subMetas).find(t=>t.importer==='texture');
+ assert.equal(scene[3].uiTexture.__uuid__,texture.uuid);
+ for(const key of ['minfilter','magfilter','mipfilter'])assert.equal(texture.userData[key],'linear');
+ const {frames}=await import('../assets/scripts/ClayFrames.ts');
+ const entries=Object.entries(frames);
+ for(const [i,[name,[x,y,w,h,pad,sx,sy]]] of entries.entries()){
+  assert.ok(x>=6&&y>=6&&x+w<=width-6&&y+h<=height-6,name+' inside atlas');
+  assert.ok(2*sx<w&&2*sy<h&&pad<=sx&&(!sy||pad<=sy),name+' valid insets');
+  for(const [other,[l,t,a,b]] of entries.slice(0,i)){
+   assert.ok(x+w+12<=l||l+a+12<=x||y+h+12<=t||t+b+12<=y,name+' overlaps '+other);
+  }
+ }
+});
+test('aspect changes move the HUD and controls together with their touch bounds, progress stays anchored',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{screen}=await import('cc');
+ const {default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();
+ const original=screen.windowSize;
+ try{
+  assert.equal(r.top.position.y,0);
+  screen.windowSize={width:393,height:852};r.reframe();
+  assert.ok(r.top.position.y>0&&r.bottom.position.y===-r.top.position.y);
+  const frame=r.ui.frame('cream');
+  await r.acceptOrder();
+  assert.equal(r.ui.frame('cream'),frame);
+  assert.equal(r.bar.node.active,false);
+  for(const fraction of [.001,.35,.7,1]){
+   r.run.distance=r.run.order.distance*fraction;r.refreshHUD();
+   const bar=r.bar,width=bar.width*bar.node.scale.x;
+   assert.equal(bar.node.active,true);
+   assert.ok(Math.abs(width-308*fraction)<.001);
+   assert.ok(Math.abs(bar.node.position.x-width/2)<.001);
+  }
+  screen.windowSize=original;r.reframe();
+  assert.equal(r.top.position.y,0);
+ }finally{screen.windowSize=original;r.onDestroy()}
+});
 function boundsFor(p){
  // Check actual node positions/sizes for modal touch targets; exclude the
  // intentionally oversized dimmer and visual-only background decoration.
@@ -91,4 +195,46 @@ test('lobby street is animated rather than baked; event previews release mesh re
  r.run.event=C.events[0];r.run.eventStarted=true;r.event();assert.ok(world.eventMotion.length>0);
  const actor=world.eventMotion[0],node=actor.node,rotation={...node.eulerAngles},position={...node.position};r.update(.1);assert.ok(JSON.stringify(rotation)!==JSON.stringify(node.eulerAngles)||JSON.stringify(position)!==JSON.stringify(node.position));
  r.resolve(true);const eventKeys=[...world.eventMeshes];r.showRun();assert.equal(world.eventMotion.length,0);assert.ok(eventKeys.every(k=>!world.meshes.has(k)));r.onDestroy();
+});
+
+test('ride sounds follow controls, impacts and page transitions, with persistent mute',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts');
+ const {default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();
+ const source=key=>r.sounds.sources.get(key);
+ const toggle=()=>fire(all(r.content).find(n=>n.name==='SoundToggle'));
+ const stopped=()=>[...r.sounds.sources.values()].every(s=>!s.playing);
+ assert.ok(stopped());
+ for(const key of r.sounds.sources.keys()){
+  const path=new URL('../assets/resources/sfx/'+key+'.mp3',import.meta.url);
+  assert.ok(readFileSync(path).length>0);
+  assert.equal(JSON.parse(readFileSync(new URL(path.href+'.meta'),'utf8')).importer,'audio-clip');
+ }
+ toggle();assert.equal(r.sounds.enabled,false);
+ await r.acceptOrder();assert.ok(stopped());
+ toggle();assert.equal(r.sounds.enabled,true);
+ const wind=source('wind'),rolling=source('rolling');
+ assert.ok(wind.playing&&rolling.playing&&wind.loop&&rolling.loop);
+ const quiet=wind.volume;
+ r.run.held=true;r.run.shift(1);r.update(.05);
+ r.run.shift(1);r.update(.08);r.update(.08);
+ assert.equal(source('turn').starts,1);assert.equal(source('boost').starts,1);
+ assert.ok(wind.volume>quiet);assert.equal(wind.starts,1);
+ r.run.held=false;
+ const cross=(type,lane)=>{
+  r.run.obstacles=[{type,lane,at:r.run.distance+.01,hit:false}];r.update(.02);r.update(.02);
+ };
+ cross('cone',0);cross('bump',2);
+ assert.equal(source('bump').starts,0);
+ cross('water',2);cross('box',2);
+ assert.equal(source('water').starts,1);assert.equal(source('bump').starts,1);
+ r.onHide();assert.ok(stopped());r.onShow();assert.ok(wind.playing&&rolling.playing);
+ r.pause();assert.ok(!wind.playing&&!rolling.playing);
+ r.onHide();r.onShow();assert.ok(stopped());
+ r.showRun();r.run.distance=r.run.eventAt-.01;r.update(.02);
+ assert.equal(source('event').starts,1);assert.ok(!wind.playing&&!rolling.playing);
+ r.resolve(true);assert.equal(source('clear').starts,1);
+ r.showRun();toggle();assert.ok(stopped());r.onDestroy();
+ const next=new RiderEntry();next.onLoad();await flush();
+ assert.equal(next.sounds.enabled,false);next.sounds.toggle();next.onDestroy();
 });
