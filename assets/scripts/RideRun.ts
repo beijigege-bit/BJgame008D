@@ -1,6 +1,9 @@
 import C from './RiderCore';
-export type Obstacle={at:number;lane:number;type:string;hit:boolean};
+export type Obstacle={at:number;lane:number;type:string;hit:boolean;gateId?:string};
 export type ExperiencePickup={id:string;at:number;lane:number;passed:boolean;collected:boolean};
+export type PilotGate={id:string;at:number;lane:number;kind:'single'|'double'|'slow';type:string;passed:boolean};
+type PilotPlan={stage:number;name:string;fast:number;coast:number;deadline:number;eventAt:number;parkingAt:number;worldScale:number;gates:PilotGate[]};
+export type GateFeedback={kind:'safe'|'slow'|'impact';combo:number;loss:number;milestone:boolean};
 export class RideRun {
  impact?:Obstacle;
  pickups:ExperiencePickup[]=[];
@@ -9,6 +12,8 @@ export class RideRun {
  distance=0;time:number;quality=100;lane=1;x=0;speed=15;held=false;
  eventDone=false;eventStarted=false;good=false;violations=0;finished=false;obstacles:Obstacle[]=[];
  eventAt:number;stopLane:number;gear:any;order:any;event:any;assignmentId:string;index:number;tag='';message='';
+ pilot?:PilotPlan;worldScale=.72;combo=0;bestCombo=0;safeGates=0;rideSeconds=0;eventSeconds=0;stumble=0;
+ feedback?:GateFeedback;private messageFor=0;
  constructor(p:any,xp:number){
   this.order=p.order;this.event=p.event;this.index=p.index;this.assignmentId=p.assignmentId;
   const d=C.gearFor(xp);this.gear=C.GEAR[d];this.time=Math.ceil(p.order.distance/13)+13;
@@ -16,42 +21,112 @@ export class RideRun {
   const plan=C.routePlan(p.order,p.index,d);
   this.obstacles=plan.obstacles;
   this.pickups=plan.pickups.map((v:any)=>({...v,passed:false,collected:false}));
+  if(plan.pilot){
+   this.pilot={...plan.pilot,gates:plan.pilot.gates.map((g:any)=>({...g,passed:false}))};
+   this.time=this.pilot.deadline;this.eventAt=this.pilot.eventAt;this.worldScale=this.pilot.worldScale;
+  }
+ }
+ get parkingAt(){return this.pilot?.parkingAt??this.order.distance-65}
+ get nextGate(){return this.pilot?.gates.find(g=>!g.passed&&g.at>=this.distance)}
+ get phase(){
+  if(!this.pilot)return '';
+  if(this.distance>=this.parkingAt)return '安全停靠';
+  if(this.eventDone)return this.pilot.stage===3?'雨后挑战':'连续避障';
+  if(this.distance>=this.order.distance*.13)return this.pilot.stage===2?'施工绕行':'交错切道';
+  return '热身出发';
+ }
+ get pilotHint(){
+  if(!this.pilot)return '';
+  if(this.distance>=this.parkingAt)return this.lane===this.stopLane?'松手减速 · 绿区停靠':(this.lane<this.stopLane?'向右':'向左')+'切道 · 绿区停车';
+  const g=this.nextGate;
+  if(g&&(g.at-this.distance)*this.worldScale<34){
+   if(g.kind==='slow')return '减速带 · 松手慢行';
+   const dir=this.lane===g.lane?'保持车道':this.lane<g.lane?'向右切道':'向左切道';
+   return (g.type==='barrier'||g.type==='cart'?'施工绕行':g.type==='water'?'避开积水':'前方障碍')+' · '+dir;
+  }
+  if(this.messageFor>0)return this.message;
+  return this.distance<this.order.distance*.13?'跟随经验星 · 滑动切道':'跟随绿色指引，保持餐品平稳';
  }
  shift(dir:number){this.lane=Math.max(0,Math.min(2,this.lane+dir));}
+ private safe(kind:'safe'|'slow',gate=false){
+  if(!this.pilot)return;
+  this.combo++;this.bestCombo=Math.max(this.bestCombo,this.combo);if(gate)this.safeGates++;
+  this.feedback={kind,combo:this.combo,loss:0,milestone:[3,5,10,15].includes(this.combo)};
+  this.message=kind==='slow'?'平稳通过 · 安全连击':'安全通过 · 连击 +1';this.messageFor=1;
+ }
+ private hit(o:Obstacle){
+  this.impact=o;
+  let loss=({water:10,bump:14,goose:7,cone:9,box:9,barrier:11,cart:12}[o.type]||9)*this.order.fragility*(1-this.gear.steady)*(this.held?1.25:.65);
+  // Harder pilot stages keep serious mistakes meaningful even after a sturdier bag unlocks.
+  if(this.pilot)loss=Math.max(loss,[5,7,9][this.pilot.stage-1]*(this.held?1.4:1));
+  const previous=this.quality;this.quality=Math.max(0,this.quality-loss);
+  this.message=o.type==='goose'?'减速礼让，安全通行':'餐品晃动，松开加速';
+  if(this.pilot){
+   this.combo=0;this.stumble=.5;this.speed=Math.min(15,this.speed);this.messageFor=1.2;
+   this.feedback={kind:'impact',combo:0,loss:Math.max(1,Math.round(previous-this.quality)),milestone:false};
+  }
+ }
  tick(dt:number):'event'|'complete'|'failed'|'running' {
-  this.impact=undefined;this.pickedThisFrame=[];
+  this.impact=undefined;this.pickedThisFrame=[];this.feedback=undefined;
   if(this.finished)return 'failed';
-  const priorDistance=this.distance,priorX=this.x;
-  dt=Math.max(0,Math.min(.1,dt));this.speed+=( (this.held?25:15)-this.speed)*Math.min(1,dt*5);
-  this.distance=Math.min(this.order.distance,this.distance+this.speed*dt*.8);this.time-=dt;
+  const priorDistance=this.distance,priorX=this.x,priorSpeed=this.speed;
+  dt=Math.max(0,Math.min(.1,dt));
+  this.rideSeconds+=dt;this.messageFor=Math.max(0,this.messageFor-dt);
+  const target=this.pilot&&this.stumble>0?12:this.held?25:15;
+  this.stumble=Math.max(0,this.stumble-dt);
+  this.speed+=(target-this.speed)*Math.min(1,dt*5);
+  // Separates the fictional route's measured distance from presentation speed.
+  // All pilot paces keep legal display speed <=25; an unhurried safe route fits the timer.
+  const rate=this.pilot?this.order.distance/this.pilot.coast+
+    (this.order.distance/this.pilot.fast-this.order.distance/this.pilot.coast)*(this.speed-15)/10:this.speed*.8;
+  this.distance=Math.min(this.order.distance,this.distance+Math.max(0,rate)*dt);this.time-=dt;
   this.x+=((this.lane-1)*2.25-this.x)*Math.min(1,dt*10);
-  for(const o of this.obstacles)if(!o.hit&&o.at<=this.distance){o.hit=true;if(o.lane!==this.lane)continue;
+  const cross=(at:number)=>this.distance>priorDistance?Math.max(0,Math.min(1,(at-priorDistance)/(this.distance-priorDistance))):1;
+  if(this.pilot){
+   for(const g of this.pilot.gates){
+    if(g.passed||g.at>this.distance)continue;
+    g.passed=true;
+    const members=this.obstacles.filter(o=>o.gateId===g.id);members.forEach(o=>o.hit=true);
+    // Only a real crossing counts. Do not replay earlier gates after a resumed/debug position jump.
+    if(!members.length||g.at<priorDistance)continue;
+    const k=cross(g.at),actualX=priorX+(this.x-priorX)*k,actualSpeed=priorSpeed+(this.speed-priorSpeed)*k;
+    const lane=Math.max(0,Math.min(2,Math.round(actualX/2.25)+1));
+    const collided=members.find(o=>o.lane===lane);
+    if(g.kind==='slow'){
+     if(!this.held&&actualSpeed<=17.5)this.safe('slow',true);else this.hit(collided||members[0]);
+    }else if(collided)this.hit(collided);else this.safe('safe',true);
+   }
+  }
+  // Preserve all legacy routes from order four onward, including their collision rules.
+  for(const o of this.obstacles)if(!o.hit&&!o.gateId&&o.at<=this.distance){o.hit=true;if(o.lane!==this.lane)continue;
    if(o.type==='bump'&&!this.held){this.message='平稳通过减速带';continue;}
-   this.impact=o;
-   const loss=({water:10,bump:14,goose:7,cone:9,box:9} as Record<string,number>)[o.type]*this.order.fragility*(1-this.gear.steady)*(this.held?1.25:.65);
-   this.quality=Math.max(0,this.quality-loss);this.message=o.type==='goose'?'减速礼让，安全通行':'餐品晃动，松开加速';
+   this.hit(o);
   }
   if(this.quality<=0||this.time<=0){this.finished=true;return 'failed'}
   for(const pickup of this.pickups){
    if(pickup.passed||pickup.at>this.distance)continue;
    pickup.passed=true;
    if(pickup.at<priorDistance||this.distance<=priorDistance)continue;
-   // Continuous crossing at the actual smoothed lateral position, not the target lane.
-   const k=(pickup.at-priorDistance)/(this.distance-priorDistance);
-   const x=priorX+(this.x-priorX)*k;
+   const k=cross(pickup.at),x=priorX+(this.x-priorX)*k;
    if(Math.abs(x-(pickup.lane-1)*2.25)<=.9){pickup.collected=true;this.pickedThisFrame.push(pickup)}
   }
   if(!this.eventStarted&&this.distance>=this.eventAt){this.eventStarted=true;this.held=false;return 'event'}
-  if(this.order.distance-this.distance<65)this.message=this.lane===this.stopLane?'松手减速，规范停靠':(this.lane<this.stopLane?'靠右':'靠左')+' · 绿区停车';
-  if(this.distance>=this.order.distance){this.finished=true;if(this.lane===this.stopLane&&!this.held)this.quality=Math.min(100,this.quality+2);else this.quality=Math.max(1,this.quality-8);return 'complete'}
+  if(this.distance>=this.parkingAt)this.message=this.lane===this.stopLane?'松手减速，规范停靠':(this.lane<this.stopLane?'靠右':'靠左')+' · 绿区停车';
+  if(this.distance>=this.order.distance){
+   this.finished=true;
+   const parked=this.lane===this.stopLane&&!this.held&&(!this.pilot||(Math.abs(this.x-(this.stopLane-1)*2.25)<=.9&&this.speed<=17.5));
+   if(parked){this.quality=Math.min(100,this.quality+2);this.safe('slow')}
+   else{this.quality=Math.max(1,this.quality-8);if(this.pilot)this.combo=0}
+   return 'complete';
+  }
   return 'running';
  }
  resolve(ok:boolean){if(!this.eventStarted||this.eventDone)return false;this.eventDone=true;this.good=ok;
-  if(ok){this.quality=Math.min(100,this.quality+3);this.tag=this.event.tag}
-  else{this.quality=Math.max(0,this.quality-(this.event.kind==='balance'?12:6));if(this.event.id==='E08'||this.event.id==='E06')this.violations++}
+  if(ok){this.quality=Math.min(100,this.quality+3);this.tag=this.event.tag;this.safe('safe')}
+  else{this.quality=Math.max(0,this.quality-(this.event.kind==='balance'?12:6));if(this.pilot)this.combo=0;if(this.event.id==='E08'||this.event.id==='E06')this.violations++}
   return true;
  }
- result(complete:boolean){return {id:this.assignmentId,assignmentId:this.assignmentId,orderId:this.order.id,eventId:this.eventDone?this.event.id:'',eventTitle:this.eventDone?this.event.title:'',quality:this.quality,complete,good:this.good,violations:this.violations,distance:this.distance,tag:this.tag,experienceIds:this.pickups.filter(p=>p.collected).map(p=>p.id)}}
+ result(complete:boolean){return {id:this.assignmentId,assignmentId:this.assignmentId,orderId:this.order.id,eventId:this.eventDone?this.event.id:'',eventTitle:this.eventDone?this.event.title:'',quality:this.quality,complete,good:this.good,violations:this.violations,distance:this.distance,tag:this.tag,experienceIds:this.pickups.filter(p=>p.collected).map(p=>p.id),...(this.pilot?{pilotStage:this.pilot.stage,bestCombo:this.bestCombo,safeGates:this.safeGates,rideSeconds:this.rideSeconds,eventSeconds:this.eventSeconds}:{})}}
 }
 export class EventMini{
  value=.48;elapsed=0;stable=0;held=false;kind:string;constructor(kind:string){this.kind=kind}

@@ -29,7 +29,7 @@ export const game={on(){},off(){}};export const input={on(){},off(){}};export co
 export const screen={windowSize:{width:740,height:1334}};export const view={setDesignResolutionSize(){},on(){},off(){}};export const ResolutionPolicy={SHOW_ALL:0};
 const storage=new Map();export const sys={localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}};
 `;
-registerHooks({resolve(spec,ctx,next){if(spec==='cc')return {url:'mock:cc',shortCircuit:true};if(spec==='cc/env')return {url:'mock:env',shortCircuit:true};if(ctx.parentURL?.includes('/assets/scripts/')&&/^\.\/\w+$/.test(spec))return next(spec+'.ts',ctx);return next(spec,ctx)},load(url,ctx,next){if(url==='mock:cc')return {format:'module',source:fake,shortCircuit:true};if(url==='mock:env')return {format:'module',source:'export let WECHAT=false,BYTEDANCE=false,HTML5=true;export function select(w,d,h){WECHAT=w;BYTEDANCE=d;HTML5=h;}',shortCircuit:true};if(url.includes('/assets/scripts/')&&url.endsWith('.ts'))return {format:'module',source:stripTypeScriptTypes(readFileSync(new URL(url),'utf8').replace(/^ *@(?:ccclass|_decorator.property).*$/gm,''),{mode:'strip'}),shortCircuit:true};return next(url,ctx)}})
+registerHooks({resolve(spec,ctx,next){if(spec==='cc')return {url:'mock:cc',shortCircuit:true};if(spec==='cc/env')return {url:'mock:env',shortCircuit:true};if(ctx.parentURL?.includes('/assets/scripts/')&&/^\.\/\w+$/.test(spec))return next(spec+'.ts',ctx);return next(spec,ctx)},load(url,ctx,next){if(url==='mock:cc')return {format:'module',source:fake,shortCircuit:true};if(url==='mock:env')return {format:'module',source:'export let WECHAT=false,BYTEDANCE=false,HTML5=true,PREVIEW=false;export function select(w,d,h,p=false){WECHAT=w;BYTEDANCE=d;HTML5=h;PREVIEW=p;}',shortCircuit:true};if(url.includes('/assets/scripts/')&&url.endsWith('.ts'))return {format:'module',source:stripTypeScriptTypes(readFileSync(new URL(url),'utf8').replace(/^ *@(?:ccclass|_decorator.property).*$/gm,''),{mode:'strip'}),shortCircuit:true};return next(url,ctx)}})
 test('native component enters lobby, accepts one system order, displays event, settles and returns without reroll',async()=>{const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts');const r=new RiderEntry();r.onLoad();await new Promise(resolve=>setImmediate(resolve));assert.equal(r.page,'lobby');const first=r.service.pick();assert.equal(first.order.id,'O01');await r.acceptOrder();assert.equal(r.page,'run');assert.equal(r.service.pick().accepted,true);assert.equal(r.run.assignmentId,first.assignmentId);r.pause();assert.equal(r.page,'pause');r.showRun();
  let count=0;while(r.page==='run'&&count++<1500)r.update(.1);assert.equal(r.page,'event');r.resolve(true);assert.equal(r.page,'reveal');r.showRun();while(r.page==='run'&&count++<2200){r.run.held=true;r.update(.1)}await new Promise(resolve=>setImmediate(resolve));assert.equal(r.page,'settle');assert.equal(r.s.ledger.length,1);assert.equal(r.s.ledger[0].eventId,'E01');assert.ok(r.s.ledger[0].complete);r.lobby();assert.notEqual(r.service.pick().assignmentId,first.assignmentId);r.onDestroy()})
 
@@ -84,14 +84,14 @@ test('runner pace increases visible travel, while speed display and obstacle pos
  for(let i=0;i<60;i++){r.update(1/60);assert.ok(run.speed<=25)}
  assert.equal(r.speed.string,'25 km/h');
  assert.ok(world.camera.fov>normal);
- assert.ok(Math.abs(world.playerAt-run.distance*.72)<1e-6);
+ assert.ok(Math.abs(world.playerAt-run.distance*run.worldScale)<1e-6);
  const hazard=run.obstacles[0],obstacle=world.obstacles.get(hazard);
  assert.ok(obstacle.active);
- assert.ok(Math.abs(obstacle.position.z+(hazard.at-run.distance)*.72)<1e-6);
+ assert.ok(Math.abs(obstacle.position.z+(hazard.at-run.distance)*run.worldScale)<1e-6);
  const before=world.playerAt,start=run.distance;
  for(let i=0;i<60;i++)r.update(1/60);
  assert.ok(world.playerAt-before>14.3);assert.ok(run.distance-start<=20);
- run.distance=run.order.distance-63;world.update(run);assert.ok(world.stopPad.active);
+ run.distance=run.parkingAt;world.update(run);assert.ok(world.stopPad.active);
  r.onDestroy();
 });
 test('clay atlas is scene-bound, filtered and has padding between every sprite',async()=>{
@@ -368,4 +368,27 @@ test('native safe area adapts tall and standard portrait while keeping browser l
  const original=controlAnchors(393,852,740,1334,null);assert.equal(original.top,-original.bottom);
  const fallback=new RiderPlatform('wechat',{getSystemInfoSync:()=>({windowWidth:375,windowHeight:667,statusBarHeight:44}),getMenuButtonBoundingClientRect(){throw Error('unsupported')}},storage,{});
  assert.equal(fallback.insets().top,44/667);
+});
+
+test('pilot run displays timer, safe marker and combo feedback; third-order trial can be opened without touching actual player saves',async()=>{
+ const {select}=await import('cc/env'),{sys}=await import('cc'),{RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const before=JSON.stringify(C.empty()),oldLoc=globalThis.location,oldSaved=sys.localStorage.getItem('rider-native-v1');
+ sys.localStorage.setItem('rider-native-v1',before);
+ globalThis.location={search:'?pilot=3'};select(false,false,true,true);
+ let r;
+ try{
+  r=new RiderEntry();r.onLoad();await flush();assert.equal(r.pilotPreview,3);
+  assert.equal(r.service.pick().index,2);assert.ok(labelText(r.content).some(t=>t.includes('跑酷试验')));
+  await r.acceptOrder();const run=r.run;assert.equal(run.pilot.stage,3);assert.equal(r.clock.string,'00:54');
+  assert.ok(labelText(r.content).includes('稳行连击'));assert.ok(r.world.pilotMarkers.length>0);
+  const gate=run.pilot.gates[0];run.distance=gate.at-.05;run.lane=gate.lane;run.x=(gate.lane-1)*2.25;run.combo=2;r.update(.03);
+  assert.equal(run.combo,3);assert.equal(r.comboLabel.string,'×3');assert.ok(all(r.content).some(n=>n.name==='PilotFlash'));
+  const elapsed=run.rideSeconds;r.onHide();r.update(.1);assert.equal(run.rideSeconds,elapsed);r.onShow();
+  r.pause();assert.equal(r.pilotBanner,undefined);r.showRun();
+  // Preview settlement never commits to the real game storage.
+  run.distance=run.order.distance-.1;run.eventStarted=true;run.eventDone=true;run.lane=run.stopLane;run.x=(run.stopLane-1)*2.25;run.held=false;run.speed=15;
+  r.update(.05);await flush();assert.equal(r.page,'settle');assert.ok(labelText(r.modal).some(t=>t.includes('最佳连击')));assert.equal(sys.localStorage.getItem('rider-native-v1'),before);
+  r.onDestroy();r=undefined;
+  select(false,false,true,false);r=new RiderEntry();r.onLoad();await flush();assert.equal(r.pilotPreview,0);assert.equal(r.service.pick().index,0);
+ }finally{r?.onDestroy();select(false,false,true);globalThis.location=oldLoc;sys.localStorage.setItem('rider-native-v1',oldSaved)}
 });

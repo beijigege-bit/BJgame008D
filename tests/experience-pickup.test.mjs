@@ -5,8 +5,8 @@ const {RideRun}=await import('../assets/scripts/RideRun.ts');
 const {experienceStar}=await import('../assets/scripts/Street.ts');
 const {Ledger}=await import('../server/ledger.mjs');
 
-test('every order and career stage has four visible, safe trails with 12 experience stars',()=>{
- for(const order of C.orders)for(let idx=0;idx<15;idx++)for(let level=0;level<4;level++){
+test('unmodified routes from order four onward have four safe trails with 12 experience stars',()=>{
+ for(const order of C.orders)for(let idx=3;idx<18;idx++)for(let level=0;level<4;level++){
   const p=C.routePlan(order,idx,level);
   assert.equal(p.pickups.length,12);assert.equal(new Set(p.pickups.map(x=>x.id)).size,12);
   for(const x of p.pickups){

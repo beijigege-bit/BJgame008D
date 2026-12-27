@@ -1,8 +1,8 @@
 import {Camera,Color,EffectAsset,Layers,Material,Mesh,MeshRenderer,Node,RenderTexture,utils,screen,Vec3} from 'cc';
-import type {RideRun,Obstacle,ExperiencePickup} from './RideRun';
+import type {RideRun,Obstacle,ExperiencePickup,PilotGate} from './RideRun';
 import {ClayMesh} from './ClayMesh';
 import * as courier from './Courier';
-import {block,obstacle,parking,LANE,BLOCK,BLOCKS,route,trafficBody,trafficWheel,experienceStar,experienceShadow} from './Street';
+import {block,obstacle,parking,LANE,BLOCK,BLOCKS,route,trafficBody,trafficWheel,experienceStar,experienceShadow,pilotMarker} from './Street';
 import {CITY_ACTORS,actorPose} from './CityMotion';
 import type {StreetActor} from './CityMotion';
 import * as life from './CityActors';
@@ -43,6 +43,9 @@ export class RiderWorld {
     private playerAt=0;
     private portraitFit=1;
     private rush=0;
+    private worldScale=STREET_UNITS_PER_METRE;
+    private impactPulse=0;
+    private pilotMarkers:{gate:PilotGate,node:Node,lane:number,at:number}[]=[];
     private riding=false;
     private cargo?:Node;
     private soup?:Node;
@@ -237,9 +240,11 @@ export class RiderWorld {
             this.head?.setRotationFromEuler(.7*Math.sin(t*1.7),1.4*Math.sin(t*1.2),0);
         }
         const pace=run&&!run.finished?Math.max(0,Math.min(1,run.speed/25)):0;
-        const swing=this.riding?Math.sin(t*6.5)*2.2*pace+this.lastLean*.27:Math.sin(t*1.9)*.8;
+        this.impactPulse=Math.max(0,this.impactPulse-step*2.25);
+        const jolt=this.impactPulse*Math.sin(t*29);
+        const swing=this.riding?Math.sin(t*6.5)*2.2*pace+this.lastLean*(run?.pilot?.stage ? .36:.27)+jolt*13:Math.sin(t*1.9)*.8;
         this.cargo?.setRotationFromEuler(0,0,swing);
-        this.soup?.setRotationFromEuler(Math.sin(t*5.4)*pace*2,0,-swing*.75);
+        this.soup?.setRotationFromEuler(Math.sin(t*5.4)*pace*2+jolt*8,0,-swing*.75);
         this.duck?.setRotationFromEuler(0,0,(t*(this.riding?280+pace*420:105))%360);
         for(const [hazard,body] of this.obstacleVisual){
             if(!body.isValid||hazard.hit)continue;
@@ -247,6 +252,15 @@ export class RiderWorld {
                 // Keep collision placement on its original lane; only visual body waddles.
                 body.setPosition(.08*Math.sin(t*4.4+hazard.at),.018*Math.abs(Math.sin(t*8.8)),0);
                 body.setRotationFromEuler(0,8*Math.sin(t*4.4+hazard.at),2.5*Math.sin(t*8.8));
+            }else if(hazard.type==='cart'){
+                // Small, predictable motion wholly inside the blocked lane.
+                const approach=Math.max(0,Math.min(1,(hazard.at*this.worldScale-this.playerAt)/20));
+                // Cart rolls along the occupied lane toward its marked crossing. At the
+                // actual collision distance its body reaches exactly the registered gate.
+                body.setPosition(.18*Math.sin(t*2.5+hazard.at)*approach,.025*Math.abs(Math.sin(t*5))*approach,-2.8*approach);
+                body.setRotationFromEuler(0,5*Math.sin(t*2.5+hazard.at),1.5*Math.sin(t*5));
+            }else if(hazard.type==='barrier'){
+                body.setRotationFromEuler(0,0,.7*Math.sin(t*2.2+hazard.at));
             }else if(hazard.type==='water'){
                 const scale=1+.013*Math.sin(t*2.6+hazard.at);body.setScale(scale,1,scale);
             }
@@ -260,7 +274,7 @@ export class RiderWorld {
         for(let i=this.experienceBursts.length-1;i>=0;i--){
             const b=this.experienceBursts[i];b.age+=step;const k=Math.min(1,b.age/.43);
             if(k>=1){b.node.destroy();this.experienceBursts.splice(i,1);continue}
-            this.onLane(b.node,b.pickup.lane,b.pickup.at*STREET_UNITS_PER_METRE,this.playerAt);
+            this.onLane(b.node,b.pickup.lane,b.pickup.at*this.worldScale,this.playerAt);
             b.stars.forEach((n,j)=>{const a=j*Math.PI*2/5,spread=.09+.66*k;
                 n.setPosition(Math.cos(a)*spread,1.08+Math.sin(a)*spread+k*.32,0);
                 const size=.36*(1-k)*(.9+.1*Math.sin(k*8));n.setScale(size,size,size);n.setRotationFromEuler(0,j*23,k*160+j*26);
@@ -311,6 +325,7 @@ export class RiderWorld {
     private clearObstacles(){
         this.stopPad?.destroy();
         this.stopPad=undefined;
+        for(const mark of this.pilotMarkers)mark.node.destroy();this.pilotMarkers=[];this.impactPulse=0;
         for(const n of this.obstacles.values()) n.destroy();
         this.obstacles.clear();
         this.obstacleVisual.clear();
@@ -428,7 +443,7 @@ export class RiderWorld {
         this.hidePreview();
         this.clearObstacles();
         this.setGear(level);
-        this.riding=false;this.playerAt=0;
+        this.riding=false;this.playerAt=0;this.worldScale=STREET_UNITS_PER_METRE;
         this.scroll(0);
         this.pose(0,0);
         this.rider.setPosition(0,0,0);
@@ -448,6 +463,7 @@ export class RiderWorld {
         this.hidePreview();
         this.riding=true;
         this.clearObstacles();
+        this.worldScale=run.worldScale;
         for(const o of run.obstacles){
             const n=this.part(o.type,this.root);
             this.obstacles.set(o,n);
@@ -465,6 +481,17 @@ export class RiderWorld {
             star.setPosition(0,1.05,0);this.model(node,'ExperienceShadow',experienceShadow,true);
             this.experienceNodes.set(pickup,{node,star});
         }
+        for(const gate of run.pilot?.gates||[]){
+            const lanes=gate.kind==='slow'?[0,1,2]:[gate.lane];
+            for(const lane of lanes){
+                // Two readable road markers precede the gate. Far marker gives a full reaction beat.
+                for(const offset of [13,6]){
+                    const at=gate.at*this.worldScale-offset;
+                    const node=this.model(this.root,gate.kind==='slow'?'PilotSlowMarker':'PilotSafeMarker',()=>pilotMarker(gate.kind==='slow'));
+                    this.pilotMarkers.push({gate,node,lane,at});
+                }
+            }
+        }
         this.stopPad=this.model(this.root,'DesignatedParking',parking);
         this.frame(true);
         this.update(run);
@@ -477,10 +504,13 @@ export class RiderWorld {
     }
 
     update(run:RideRun){
-        const pos=run.distance*STREET_UNITS_PER_METRE, x=run.x*LANE/2.25;
+        const pos=run.distance*this.worldScale, x=run.x*LANE/2.25;
         this.playerAt=pos;
         this.scroll(pos);
-        const lean=Math.max(-11,Math.min(11,(x-laneX(run.lane))*10));
+        const maxLean=run.pilot?18:11;
+        const lean=Math.max(-maxLean,Math.min(maxLean,(x-laneX(run.lane))*(run.pilot?15:10)));
+        if(run.pilot&&run.impact)this.impactPulse=1;
+        const shake=this.impactPulse*Math.sin(this.elapsed*34)*.12;
         const path=route(pos);
         const heading=path.yaw*DEG+lean*1.7;
         const px=path.x+x*path.cos,pz=-x*path.sin;
@@ -496,26 +526,30 @@ export class RiderWorld {
         }
         // Keep the chase camera behind the active lane. Side framing is confined to the lobby.
         const offset=x*.76, aim=x*.76;
-        this.camera.node.setPosition(path.x+offset*path.cos+9.36*path.sin,5.33-.35*rush,9.36*path.cos-offset*path.sin);
+        this.camera.node.setPosition(path.x+offset*path.cos+9.36*path.sin+shake,5.33-.35*rush+Math.abs(shake)*.6,9.36*path.cos-offset*path.sin);
         this.focus.set(path.x+aim*path.cos,2.36,-aim*path.sin);
         this.camera.node.lookAt(this.focus);
         if(this.stopPad){
-            this.onLane(this.stopPad,run.stopLane,run.order.distance*STREET_UNITS_PER_METRE,pos);
-            this.stopPad.active=(run.order.distance-run.distance)*STREET_UNITS_PER_METRE<VISIBLE_AHEAD;
+            this.onLane(this.stopPad,run.stopLane,run.order.distance*this.worldScale,pos);
+            this.stopPad.active=(run.order.distance-run.distance)*this.worldScale<VISIBLE_AHEAD;
         }
         for(const [pickup,v] of this.experienceNodes){
-            const at=pickup.at*STREET_UNITS_PER_METRE;
+            const at=pickup.at*this.worldScale;
             v.node.active=!pickup.passed&&at-pos<VISIBLE_AHEAD&&at>=pos;
             if(v.node.active)this.onLane(v.node,pickup.lane,at,pos);
         }
         for(const pickup of run.pickedThisFrame){
-            const node=this.part('ExperienceBurst',this.root);this.onLane(node,pickup.lane,pickup.at*STREET_UNITS_PER_METRE,pos);
+            const node=this.part('ExperienceBurst',this.root);this.onLane(node,pickup.lane,pickup.at*this.worldScale,pos);
             const stars:Node[]=[];
             for(let i=0;i<5;i++){const n=this.model(node,'ExperienceStar',experienceStar);n.setPosition(0,1.05,0);n.setScale(.36,.36,.36);stars.push(n)}
             this.experienceBursts.push({pickup,node,stars,age:0});
         }
+        for(const mark of this.pilotMarkers){
+            mark.node.active=!mark.gate.passed&&mark.at>=pos&&mark.at-pos<VISIBLE_AHEAD;
+            if(mark.node.active)this.onLane(mark.node,mark.lane,mark.at,pos);
+        }
         for(const [o,n] of this.obstacles){
-            const at=o.at*STREET_UNITS_PER_METRE;
+            const at=o.at*this.worldScale;
             n.active=!o.hit && at-pos<VISIBLE_AHEAD;
             if(n.active) this.onLane(n,o.lane,at,pos);
         }
@@ -523,7 +557,7 @@ export class RiderWorld {
 
     /** The exact 3D pickup position projected to the same UI layer as the flying feedback. */
     experienceUI(pickup:ExperiencePickup,ui:Node){
-        const at=pickup.at*STREET_UNITS_PER_METRE,path=route(at),x=laneX(pickup.lane);
+        const at=pickup.at*this.worldScale,path=route(at),x=laneX(pickup.lane);
         const p=new Vec3(path.x+x*path.cos,1.05,this.playerAt-at-x*path.sin);
         return this.camera.convertToUINode(p,ui);
     }

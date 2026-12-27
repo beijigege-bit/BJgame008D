@@ -81,8 +81,50 @@ function refuse(s,id,now=Date.now()){
  assign(s,now,o.id);return {ok:true,remaining:refusalInfo(s,now).remaining};
 }
 function stats(s, day=null){const l=day?s.ledger.filter(r=>r.day===day):s.ledger;const d=dispatchState(s);return l.reduce((a,r)=>{a.orders+=r.complete?1:0;a.attempts++;a.income+=r.income;a.penalty+=r.penalty;a.distance+=r.distance;a.good+=r.good?1:0;a.events+=r.eventId?1:0;a.violations+=r.violations||0;a.exp+=r.xp;return a},{orders:0,attempts:0,income:0,penalty:0,distance:0,good:0,events:0,violations:0,exp:0,refused:d.refusals.filter(r=>!day||r.day===day).length})}
+/** First three settled-order slots only. Use authored, time-normalized beats so
+ * a changed system-assigned distance does not change the intended pacing.
+ * Times below are reference seconds at full legal acceleration, not a speed reward.
+ * A complete safe route is always marked in green; slow gates span all lanes. */
+const PILOT_ROUTES=[
+ {name:'初次跑单',fast:25,coast:31,event:13,park:22,
+  gates:[[3.6,2,'single','cone'],[6.8,0,'double','box'],[9.3,1,'double','cone'],[11,1,'slow','bump'],
+   [15.5,2,'double','barrier'],[18.7,0,'double','cart'],[21,1,'double','water']],
+  stars:[[[.8,1],[1.6,1],[2.4,1]],[[4.35,2],[5.2,1],[6.1,0]],[[16.25,2],[17.05,1],[17.9,0]],[[19.35,0],[20.15,1],[21.35,1]]]},
+ {name:'施工绕行',fast:31,coast:38,event:15.5,park:28,
+  gates:[[3.7,2,'single','cone'],[6.4,0,'double','barrier'],[9,1,'double','cart'],[11.6,1,'slow','bump'],[13.6,2,'double','box'],
+   [18,0,'double','cart'],[20.5,1,'double','barrier'],[22.9,2,'double','box'],[25,1,'slow','bump'],[27,0,'double','cone']],
+  stars:[[[.8,1],[1.6,1],[2.4,1]],[[4.35,2],[5.15,1],[5.9,0]],[[18.7,0],[19.55,1],[20.85,1]],[[23.5,2],[24.3,1],[26.1,0]]]},
+ {name:'雨后街巷',fast:35,coast:43,event:17.7,park:32.6,
+  gates:[[3.7,2,'single','water'],[6.3,0,'double','water'],[8.7,1,'double','barrier'],[11.1,1,'slow','bump'],[13.7,2,'double','water'],[15.7,1,'double','cart'],
+   [20.1,0,'double','water'],[22.5,2,'double','cart'],[25,1,'double','water'],[27.2,1,'slow','bump'],[29.4,0,'double','water'],[31.4,1,'double','barrier']],
+  stars:[[[.8,1],[1.6,1],[2.4,1]],[[4.4,2],[5.2,1],[5.9,0]],[[20.75,0],[21.55,1],[23.15,2]],[[28,1],[29.85,0],[31.9,1]]]}
+];
+function pilotRoute(order,index){
+ if(!Number.isInteger(index)||index<0||index>=PILOT_ROUTES.length)return null;
+ const design=PILOT_ROUTES[index],distance=order.distance,at=t=>distance*t/design.fast;
+ const gates=design.gates.map(([t,lane,kind,type],i)=>({id:'gate-'+i,at:at(t),lane,kind,type}));
+ const obstacles=[];
+ for(const gate of gates){
+  const lanes=gate.kind==='slow'?[0,1,2]:gate.kind==='single'?[1]:[0,1,2].filter(lane=>lane!==gate.lane);
+  for(let i=0;i<lanes.length;i++){
+   // Alternate the paired prop without moving the collision lane. Puddles and bumps
+   // retain their coherent across-lane appearance.
+   let type=gate.type;
+   if(i&&type==='cart')type='barrier';
+   if(i&&type==='box')type='cone';
+   obstacles.push({at:gate.at,lane:lanes[i],type,hit:false,gateId:gate.id});
+  }
+ }
+ const pickups=design.stars.flatMap((row,g)=>row.map(([t,lane],i)=>({id:'xp-'+g+'-'+i,at:at(t),lane})));
+ return {obstacles,pickups,pilot:{stage:index+1,name:design.name,fast:design.fast,coast:design.coast,
+  deadline:Math.ceil(design.coast*1.25),eventAt:at(design.event),parkingAt:at(design.park),
+  // Preserve the established visual peak speed (~14.4 world units/s) while keeping
+  // the distance and pricing data intact. Each route uses one internally unified scale.
+  worldScale:14.7*design.fast/distance,gates}};
+}
 /** One shared route definition for the 3D run and settlement validation. */
 function routePlan(order,index,gearLevel){
+ const pilot=pilotRoute(order,index);if(pilot)return pilot;
  const obstacles=[],distance=order.distance,eventAt=distance*.57;
  const types=['cone','bump','water','goose','box'],count=8+gearLevel*2;
  for(let n=0;n<count;n++){
@@ -131,6 +173,15 @@ function settle(s,input,now=Date.now()){
  const xp=xpBase+xpPickup;
  const r={id:input.id,assignmentId:p.assignmentId,day:dayKey(now),at:now,orderId:o.id,eventId:input.eventId||'',eventTitle:input.eventTitle||'',food:o.food,place:o.place,complete:completed,
  quality,good:!!input.good&&completed,violations,penalty:deduction,gross,income:gross-deduction,distance:Math.round(Math.max(0,Math.min(o.distance,input.distance||0))),xp,xpBase,xpPickup,tag:String(input.tag||'')};
+ // Optional new receipt fields are display/QA metadata, never additional XP or income.
+ const pilot=pilotRoute(o,p.index)?.pilot;
+ if(pilot&&input.pilotStage===pilot.stage){
+  const bound=(n,max)=>Number.isFinite(n)?Math.max(0,Math.min(max,Math.floor(n))):0;
+  r.pilotStage=pilot.stage;r.bestCombo=bound(input.bestCombo,pilot.gates.length+2);
+  r.safeGates=bound(input.safeGates,pilot.gates.length);r.gateCount=pilot.gates.length;
+  r.rideSeconds=Number.isFinite(input.rideSeconds)?Math.round(Math.max(0,Math.min(pilot.deadline,input.rideSeconds))*10)/10:0;
+  r.eventSeconds=Number.isFinite(input.eventSeconds)?Math.round(Math.max(0,Math.min(600,input.eventSeconds))*10)/10:0;
+ }
  s.ledger.push(r);s.xp+=xp;s.nextOrder++;d.cursor=(d.assigned.orderIndex+1)%orders.length;d.assigned=null;
  s.streak=completed&&quality===100&&violations===0?s.streak+1:0;s.bestStreak=Math.max(s.bestStreak,s.streak)
  return r

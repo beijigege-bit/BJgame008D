@@ -287,6 +287,30 @@ export function obstacle(type:string) {
     }else if(type==='bump'){
         m.box(iron,0,.093,0,1.536,.174,.64,.118);
         for(let j=-2;j<=2;j++) m.box(sun,j*.298,.098,0,.164,.188,.66,.074);
+    }else if(type==='barrier'){
+        // Rounded portable roadwork barricade with reflective stripes, feet and amber safety lamps.
+        for(const x of [-.47,.47]){
+            m.box(0x71564a,x,.11,0,.28,.18,.86,.075);
+            m.box(0xe18a37,x,.52,0,.105,.81,.15,.04);
+            m.ball(0xffe19b,x,.96,0,.185,.126,.185,14);
+        }
+        m.box(0xf4a53c,0,.54,0,1.25,.51,.19,.075,3);
+        m.box(0xffedd3,0,.54,.105,1.13,.36,.022,.034);
+        for(let i=-1;i<=1;i++)m.box(0xeb7133,i*.35,.54,.129,.17,.32,.026,.022);
+        m.box(0x9e5c39,0,.31,.11,1.11,.06,.03,.018);
+    }else if(type==='cart'){
+        // Small soft-clay municipal maintenance trolley. Stays inside its marked closed lane.
+        m.box(0x858e82,0,.18,0,1.12,.15,.91,.085,3);
+        m.box(0xe6a248,0,.48,0,1.02,.57,.76,.13,4);
+        m.box(0xffdc86,0,.78,0,1.09,.115,.8,.052,3);
+        m.box(0xfdf3d9,0,.53,.395,.71,.28,.026,.055);
+        for(let i=-1;i<=1;i++)m.box(0xe47831,i*.22,.53,.416,.11,.24,.024,.018);
+        for(const x of [-.47,.47])for(const z of [-.32,.32]){
+            m.ball(0x564b42,x,.145,z,.18,.24,.24,16);
+            m.ball(0xb9ab91,x+(x<0?-.07:.07),.145,z,.045,.14,.14,12);
+        }
+        m.tube(0x87674d,[[0,.79,-.32],[0,1.05,-.32],[0,1.05,-.50]],.05);
+        m.ball(0xffcb5b,0,1.06,.13,.22,.20,.22,18);
     }else if(type==='goose'){
         for(const s of sides) m.ball(orange,s*.126,.085,.021,.189,.133,.31);
         m.ball(ivory,0,.409,-.058,.664,.557,.892,20);
@@ -303,6 +327,22 @@ export function obstacle(type:string) {
     }
     if(type!=='water') shade.shadow(.19,.029,-.04,1.79,1.332,.47,-.219);
     return {m,shade};
+}
+
+// Flat raised navigation chevrons stay within the safe lane and never block touch.
+export function pilotMarker(slow:boolean){
+    const m=new ClayMesh();m.gloss=.02;
+    if(slow){
+        m.box(0xfabf59,0,.031,0,1.31,.033,1.42,.11,3);
+        for(let z=-.4;z<=.4;z+=.4)m.box(0xfff4d6,0,.057,z,1.05,.022,.12,.045,2);
+    }else{
+        m.box(0x4e9778,0,.032,0,1.13,.043,1.36,.14,3);
+        m.box(0x9ce8be,0,.059,0,1.01,.025,1.24,.11,3);
+        // Shaft and bevelled arrowhead orient towards negative-Z travel.
+        m.box(0xfffae7,0,.081,.18,.16,.03,.51,.06,2);
+        m.tube(0xfffae7,[[-.32,.09,-.08],[0,.09,-.48],[.32,.09,-.08]],.078,12);
+    }
+    return m;
 }
 
 export function parking(){

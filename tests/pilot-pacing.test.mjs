@@ -1,0 +1,110 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+registerHooks({resolve(s,c,n){if(c.parentURL?.includes('/assets/scripts/')&&/^\.\/\w+$/.test(s))return n(s+'.ts',c);return n(s,c)}});
+const {default:C}=await import('../assets/scripts/RiderCore.ts');
+const {RideRun}=await import('../assets/scripts/RideRun.ts');
+const {obstacle,pilotMarker}=await import('../assets/scripts/Street.ts');
+const {Ledger}=await import('../server/ledger.mjs');
+
+// A legal controller selects the next marked route point, releases well ahead
+// of the yellow slow markers and never accelerates in the parking approach.
+// This verifies feasibility, not real-player completion rates.
+function safeRun(order,index,xp,mode='mixed'){
+ const run=new RideRun({order,event:C.events[index],index,assignmentId:'pilot-'+index},xp);
+ const plan=run.pilot;
+ const points=[...plan.gates.map(g=>({at:g.at,lane:g.lane,kind:g.kind,id:g.id})),
+   ...run.pickups.map(p=>({at:p.at,lane:p.lane,kind:'star',id:p.id}))].sort((a,b)=>a.at-b.at);
+ let result,dt=1/60;
+ for(let i=0;i<6000;i++){
+  const next=points.find(p=>p.at>=run.distance-1e-7);
+  const slow=plan.gates.some(g=>!g.passed&&g.kind==='slow'&&(g.at-run.distance)*run.worldScale<=15);
+  const parking=run.distance>=run.parkingAt;
+  if(parking)run.lane=run.stopLane;
+  else if(next)run.lane=next.lane;
+  run.held=!slow&&!parking&&(mode==='boost'||mode==='mixed'&&Math.floor(run.rideSeconds*1.15)%3!==0);
+  const before=run.time;
+  result=run.tick(dt);
+  assert.ok(run.speed<=25.0001);
+  if(result==='event'){
+   assert.ok(run.resolve(true));assert.ok(before-run.time<=dt+1e-5);
+  }
+  if(result==='complete'||result==='failed')break;
+ }
+ return {run,result};
+}
+
+test('pilot only covers onboarding slots 0/1/2, with authored gate spacing, 12 unique stars, and a safe opening before parking',()=>{
+ for(const o of C.orders)for(let i=0;i<3;i++)for(let g=0;g<4;g++){
+  const plan=C.routePlan(o,i,g),p=plan.pilot;
+  assert.equal(p.stage,i+1);assert.equal(p.gates.length,[7,10,12][i]);
+  assert.equal(plan.pickups.length,12);assert.equal(new Set(plan.pickups.map(v=>v.id)).size,12);
+  assert.ok(p.eventAt>o.distance*.45&&p.eventAt<o.distance*.56);
+  assert.ok(p.deadline>=p.coast*1.2&&p.deadline<=p.coast*1.3);
+  assert.ok(p.gates.some(g=>g.kind==='slow')&&p.gates.some(g=>g.kind==='double'));
+  for(let j=0;j<p.gates.length;j++){
+   const gate=p.gates[j],members=plan.obstacles.filter(x=>x.gateId===gate.id);
+   assert.ok(gate.at<p.parkingAt&&Math.abs(gate.at-p.eventAt)*p.worldScale>21);
+   assert.equal(members.length,gate.kind==='slow'?3:gate.kind==='double'?2:1);
+   if(gate.kind!=='slow')assert.ok(!members.some(x=>x.lane===gate.lane));
+   if(j)assert.ok((gate.at-p.gates[j-1].at)*p.worldScale>=24);
+  }
+  for(const star of plan.pickups){
+   assert.ok(star.at>0&&star.at<p.parkingAt);
+   assert.ok(Math.abs(star.at-p.eventAt)*p.worldScale>=20);
+   assert.ok(plan.obstacles.every(x=>x.lane!==star.lane||Math.abs(star.at-x.at)*p.worldScale>=4));
+  }
+ }
+ for(let i=3;i<35;i++){const route=C.routePlan(C.orders[i%30],i,0);assert.equal(route.pilot,undefined);assert.equal(route.pickups.length,12);assert.equal(route.obstacles.some(o=>o.gateId),false)}
+});
+
+test('safe mixed routes and legal coasting complete every potential onboarding order, collecting all stars and not losing quality',()=>{
+ const ranges=[[25,34],[31,41],[35,46]];
+ for(const order of C.orders)for(let index=0;index<3;index++)for(const xp of [0,65,175,360])for(const mode of ['mixed','coast','boost']){
+  const {run,result}=safeRun(order,index,xp,mode);
+  const msg=order.id+' '+index+' '+xp+' '+mode+' '+run.rideSeconds.toFixed(2)+' '+run.quality+' XP '+run.experience;
+  assert.equal(result,'complete',msg);assert.equal(run.quality,100,msg);assert.equal(run.experience,12,msg);
+  assert.equal(run.safeGates,run.pilot.gates.length,msg);assert.equal(run.bestCombo,run.pilot.gates.length+2,msg);
+  assert.ok(run.rideSeconds>=ranges[index][0]&&run.rideSeconds<=ranges[index][1],msg);
+  assert.ok(run.time>0,msg);
+ }
+});
+
+test('collision uses actual lateral position, paired obstacles count once, slow gate requires releasing, and combo resets without changing income',()=>{
+ const order=C.orders[0],p={order,event:C.events[0],index:0,assignmentId:'pilot'},r=new RideRun(p,0);
+ const first=r.pilot.gates[0];
+ r.distance=first.at-.2;r.lane=2;r.x=0;r.held=true;r.tick(.03);
+ assert.ok(first.passed&&r.impact);assert.equal(r.combo,0);assert.ok(r.feedback.loss>0);assert.equal(r.feedback.kind,'impact');assert.ok(r.stumble>0);
+ const gate=r.pilot.gates[1];r.distance=gate.at-.2;r.lane=gate.lane;r.x=(gate.lane-1)*2.25;r.held=false;r.tick(.03);
+ assert.equal(r.combo,1);assert.equal(r.feedback.kind,'safe');assert.equal(r.safeGates,1);
+ const slow=r.pilot.gates.find(g=>g.kind==='slow');
+ r.distance=slow.at-.2;r.held=false;r.speed=15;r.tick(.03);
+ assert.equal(r.combo,2);assert.equal(r.feedback.kind,'slow');assert.equal(r.safeGates,2);
+ const b=new RideRun(p,0);const slow2=b.pilot.gates.find(g=>g.kind==='slow');b.distance=slow2.at-.2;b.speed=25;b.held=true;b.tick(.03);
+ assert.ok(b.impact&&b.feedback.kind==='impact');assert.ok(b.quality>60&&b.quality<100,'three bump props cause one loss, not three');
+ assert.equal(b.pilot.gates.filter(g=>g.passed).length,4);
+ b.tick(.03);assert.equal(b.feedback,undefined);
+});
+
+test('pilot settlement persists bounded route stats and unchanged IDs/XP/income, including SQLite replays',()=>{
+ const l=new Ledger(':memory:'),a=l.create(),p=C.pick(a.state);l.dispatch(a.token,{opId:'accept-p',action:'accept',assignmentId:p.assignmentId});
+ const run=safeRun(p.order,0,0).run;run.assignmentId=p.assignmentId;run.eventSeconds=6.7;
+ const input=run.result(true),original=C.restore(JSON.stringify(l.snapshot(a.token).state)),baseline=C.settle(original,{...input,pilotStage:undefined});
+ const r=l.settle(a.token,input).result;
+ assert.equal(r.pilotStage,1);assert.equal(r.safeGates,7);assert.equal(r.bestCombo,9);assert.equal(r.eventSeconds,6.7);
+ assert.equal(r.rideSeconds,Math.round(run.rideSeconds*10)/10);assert.equal(r.xpPickup,12);assert.equal(r.xp,baseline.xp);assert.equal(r.income,baseline.income);
+ assert.ok(l.settle(a.token,input).duplicate);
+ const p2=C.pick(l.snapshot(a.token).state);l.dispatch(a.token,{opId:'accept-p2',action:'accept',assignmentId:p2.assignmentId});
+ const malicious=l.settle(a.token,{...input,id:p2.assignmentId,assignmentId:p2.assignmentId,orderId:p2.order.id,eventId:p2.event.id,pilotStage:2,bestCombo:999,safeGates:999,rideSeconds:999,eventSeconds:999,distance:p2.order.distance}).result;
+ assert.equal(malicious.bestCombo,12);assert.equal(malicious.safeGates,10);assert.equal(malicious.rideSeconds,48);assert.equal(malicious.eventSeconds,600);
+ l.close();
+});
+
+test('new clay barrier, cart and road indicators are finite indexed 3D meshes',()=>{
+ for(const m of [obstacle('cart').m,obstacle('barrier').m,pilotMarker(true),pilotMarker(false)]){
+  assert.ok(m.indices.length>0);assert.equal(m.positions.length,m.normals.length);
+  const n=m.positions.length/3;assert.equal(m.colors.length,n*4);
+  assert.ok([...m.positions,...m.normals,...m.colors].every(Number.isFinite));
+  assert.ok(m.indices.every(i=>i>=0&&i<n&&Number.isInteger(i)));
+ }
+});

@@ -3,11 +3,18 @@ import C from './RiderCore';
 /** API endpoints are selected in RiderPlatform.CHANNEL_CONFIG. Empty = offline mode. */
 const KEY='rider-native-v1';
 export class RiderService{
- state:any;private token:string;private platform:RiderPlatform;
- constructor(platform:RiderPlatform=createPlatform()){this.platform=platform;this.state=C.restore(platform.get(KEY));this.token=platform.get(KEY+'-token')}
- private get apiBase(){return this.platform.config.apiBase?.replace(/\/$/,'')||''}
+ state:any;private token:string;private platform:RiderPlatform;private pilotPreview:boolean;
+ constructor(platform:RiderPlatform=createPlatform(),previewStage=0){
+  this.platform=platform;this.pilotPreview=previewStage>=1&&previewStage<=3;
+  if(this.pilotPreview){
+   this.state=C.empty();this.state.nextOrder=previewStage-1;this.state.dispatch.cursor=previewStage-1;
+   if(previewStage===3)this.state.xp=65;
+   this.token='';
+  }else{this.state=C.restore(platform.get(KEY));this.token=platform.get(KEY+'-token')}
+ }
+ private get apiBase(){return this.pilotPreview?'':this.platform.config.apiBase?.replace(/\/$/,'')||''}
  private offset=0;now(){return Date.now()+this.offset}
- private save(){this.platform.set(KEY,JSON.stringify(this.state))}
+ private save(){if(!this.pilotPreview)this.platform.set(KEY,JSON.stringify(this.state))}
  private request(path:string,body?:any,token=this.token):Promise<any>{
   return this.platform.requestJson(this.apiBase+path,body,token);
  }
