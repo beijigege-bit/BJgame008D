@@ -19,10 +19,13 @@ export class DouyinRecorder {
  private current:RecordResult={roundId:'',state:'idle'};private startAt=0;private stopRequested=false;
  private serial=0;private highlightAt=0;private blockedAfterError=false;private timer:ReturnType<typeof setTimeout>|undefined;
  private change:(v:RecordResult)=>void;private clock:()=>number;private destroyed=false;private paused=false;private pausedAt=0;private pausedMs=0;
- constructor(api:TT|undefined=(globalThis as any).tt,change:(v:RecordResult)=>void=()=>{},clock:()=>number=Date.now){
+ constructor(api:TT|undefined=undefined,change:(v:RecordResult)=>void=()=>{},clock:()=>number=Date.now){
   this.change=change;this.clock=clock;this.api=api;try{this.recorder=api?.getGameRecorderManager?.()}catch{}
   if(!this.recorder||!api?.shareAppMessage){this.current={roundId:'',state:'unsupported',message:'当前环境不支持抖音录屏'};return}
-  this.recorder.onStart(this.onStart);this.recorder.onStop(this.onStop);this.recorder.onError(this.onError);
+  try{this.recorder.onStart(this.onStart);this.recorder.onStop(this.onStop);this.recorder.onError(this.onError)}catch{
+   try{this.recorder.offStart?.(this.onStart);this.recorder.offStop?.(this.onStop);this.recorder.offError?.(this.onError)}catch{}
+   this.recorder=undefined;this.current={roundId:'',state:'unsupported',message:'当前环境不支持抖音录屏'};
+  }
  }
  state(){return {...this.current}}
  private set(state:RecordState,extra:Partial<RecordResult>={}){if(this.destroyed)return;this.current={roundId:this.current.roundId,state,...extra};this.change(this.state())}
@@ -63,5 +66,7 @@ export class DouyinRecorder {
   const id=roundId,serial=this.serial;this.set('sharing',{videoPath:path,duration:previous.duration});
   try{this.api.shareAppMessage({title,channel:'video',extra:{videoPath:path,withVideoId:true,hashtag_list:topics},success:r=>{if(this.guard(serial,id))this.set('ready',{videoPath:path,duration:previous.duration,videoId:r.videoId,message:'发布流程已完成'})},fail:()=>{if(this.guard(serial,id))this.set('ready',{videoPath:path,duration:previous.duration,message:'发布未完成，可再次点击'})}});return true}catch{this.set('ready',{videoPath:path,duration:previous.duration,message:'无法打开发布器，可重试'});return false}
  }
- dispose(){this.destroyed=true;this.clear();this.recorder?.offStart?.(this.onStart);this.recorder?.offStop?.(this.onStop);this.recorder?.offError?.(this.onError)}
+ dispose(){this.destroyed=true;this.clear();try{this.recorder?.offStart?.(this.onStart);this.recorder?.offStop?.(this.onStop);this.recorder?.offError?.(this.onError)}catch{}
+  if(this.current.state==='starting'||this.current.state==='recording')try{this.recorder?.stop()}catch{}
+ }
 }

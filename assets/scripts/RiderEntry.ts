@@ -6,8 +6,8 @@ import {RideRun,EventMini} from './RideRun';
 import type {ExperiencePickup} from './RideRun';
 import {RiderAudio} from './RiderAudio';
 import {RiderWorld} from './RiderWorld';
-import {DouyinRecorder} from './DouyinRecorder';
-import type {RecordResult} from './DouyinRecorder';
+import {createPlatform,controlAnchors,RiderPlatform,GAME_TITLE} from './RiderPlatform';
+import type {RecordResult} from './RiderPlatform';
 import {RiderService} from './RiderService';
 const {ccclass}=_decorator;
 const W=740,H=1334,UI=Layers.Enum.UI_2D,INK='#5b3a27',CREAM='#fff8e8',GREEN='#378d79';
@@ -23,7 +23,7 @@ export class RiderEntry extends Component {
  private canvas!:Node;private content!:Node;private modal!:Node;private world!:RiderWorld;
  private sounds!:RiderAudio;
  private top?:Node;private bottom?:Node;
- private service=new RiderService();private recorder!:DouyinRecorder;private page:Page='loading';private run?:RideRun;private mini?:EventMini;private attempt='';private busy=false;private hidden=false;
+ private platform=createPlatform();private service=new RiderService(this.platform);private recorder!:ReturnType<RiderPlatform['makeRecorder']>;private page:Page='loading';private run?:RideRun;private mini?:EventMini;private attempt='';private busy=false;private hidden=false;
  private hud?:Label;private clock?:Label;private speed?:Label;private tip?:Label;private bar?:UITransform;private meter?:Label;private pointer?:Node;private progressText?:Label;private shareLabel?:Label;private shareShadow?:Label;private shareButton?:Node;private recordLabel?:Label;private eventFrame?:SpriteFrame;
  private accelerator?:Node;
  private xpHud?:Label;private xpIcon?:Node;
@@ -110,13 +110,13 @@ export class RiderEntry extends Component {
   // SHOW_ALL keeps design coordinates consistent across portrait devices; 3D covers additional visible space.
   view.setDesignResolutionSize(W,H,ResolutionPolicy.SHOW_ALL);
   this.ui=new ClayUI(this.uiTexture);
-  this.sounds=new RiderAudio(this.node);
+  this.sounds=new RiderAudio(this.node,this.platform);
   this.world=new RiderWorld(this.node,this.clay);
   this.canvas=new Node('RiderCanvas');this.canvas.layer=UI;this.node.addChild(this.canvas);this.canvas.addComponent(UITransform).setContentSize(W,H);
   const cameraNode=new Node('UICamera');cameraNode.layer=UI;this.canvas.addChild(cameraNode);cameraNode.setPosition(0,0,1000);const cam=cameraNode.addComponent(Camera);cam.projection=Camera.ProjectionType.ORTHO;cam.orthoHeight=H/2;cam.priority=10;cam.visibility=UI;cam.clearFlags=Camera.ClearFlag.DEPTH_ONLY;cam.near=1;cam.far=2000;const canvas=this.canvas.addComponent(Canvas);canvas.cameraComponent=cam;
   this.content=new Node('Content');this.modal=new Node('Modal');for(let n of [this.content,this.modal]){n.layer=UI;this.canvas.addChild(n);n.addComponent(UITransform).setContentSize(W,H)}
   view.on('canvas-resize',this.reframe,this);
-  this.recorder=new DouyinRecorder(undefined,(r)=>this.refreshRecording(r));
+  this.recorder=this.platform.makeRecorder((r)=>this.refreshRecording(r));this.platform.init();
   input.on(Input.EventType.TOUCH_START,this.touchStart,this);input.on(Input.EventType.TOUCH_MOVE,this.touchMove,this);input.on(Input.EventType.TOUCH_END,this.touchEnd,this);input.on(Input.EventType.TOUCH_CANCEL,this.touchEnd,this);input.on(Input.EventType.KEY_DOWN,this.keyDown,this);input.on(Input.EventType.KEY_UP,this.keyUp,this);
   game.on(Game.EVENT_HIDE,this.onHide,this);game.on(Game.EVENT_SHOW,this.onShow,this);
   this.loading();void this.action(async()=>{await this.service.init();this.lobby()});
@@ -126,10 +126,9 @@ export class RiderEntry extends Component {
  // while leaving space for the system status area and home indicator.
  private anchorControls(){
   const {width,height}=screen.windowSize;
-  const extra=width?Math.max(0,height*W/width-H):0;
-  const shift=Math.min(145,Math.round(extra*.34));
-  this.top?.setPosition(0,shift,0);
-  this.bottom?.setPosition(0,-shift,0);
+  const {top,bottom}=controlAnchors(width,height,W,H,this.platform.insets());
+  this.top?.setPosition(0,top,0);
+  this.bottom?.setPosition(0,bottom,0);
  }
  private controls(){
   this.top=this.nodeAt(this.content,'Header',W/2,H/2,W,H);
@@ -137,9 +136,9 @@ export class RiderEntry extends Component {
   this.anchorControls();
   return {top:this.top,bottom:this.bottom};
  }
- onDestroy(){view.off('canvas-resize',this.reframe,this);input.off(Input.EventType.TOUCH_START,this.touchStart,this);input.off(Input.EventType.TOUCH_MOVE,this.touchMove,this);input.off(Input.EventType.TOUCH_END,this.touchEnd,this);input.off(Input.EventType.TOUCH_CANCEL,this.touchEnd,this);input.off(Input.EventType.KEY_DOWN,this.keyDown,this);input.off(Input.EventType.KEY_UP,this.keyUp,this);game.off(Game.EVENT_HIDE,this.onHide,this);game.off(Game.EVENT_SHOW,this.onShow,this);this.sounds.dispose();this.recorder.dispose();this.studioFrame?.destroy();this.eventFrame?.destroy();this.ui.destroy();this.world.destroy()}
+ onDestroy(){view.off('canvas-resize',this.reframe,this);input.off(Input.EventType.TOUCH_START,this.touchStart,this);input.off(Input.EventType.TOUCH_MOVE,this.touchMove,this);input.off(Input.EventType.TOUCH_END,this.touchEnd,this);input.off(Input.EventType.TOUCH_CANCEL,this.touchEnd,this);input.off(Input.EventType.KEY_DOWN,this.keyDown,this);input.off(Input.EventType.KEY_UP,this.keyUp,this);game.off(Game.EVENT_HIDE,this.onHide,this);game.off(Game.EVENT_SHOW,this.onShow,this);this.sounds.dispose();this.recorder.dispose();this.platform.dispose();this.studioFrame?.destroy();this.eventFrame?.destroy();this.ui.destroy();this.world.destroy()}
  private onHide(){this.hidden=true;this.sounds.hide();this.resetInput();if(this.mini)this.mini.held=false;this.recorder.hide()}
- private onShow(){this.hidden=false;this.sounds.show();this.recorder.show();if(this.page==='lobby')this.lobby()}
+ private onShow(){this.hidden=false;this.sounds.show();this.recorder.show();this.anchorControls();if(this.page==='lobby')this.lobby()}
  private resetInput(){
   this.drag=this.down=this.returning=undefined;
   this.spaceHeld=false;
@@ -246,6 +245,8 @@ export class RiderEntry extends Component {
  private closeCard(y:number){
   this.clayButton(this.modal,'×',606,y,56,56,'cream',()=>this.lobby(),undefined,37);
  }
+ private get videoEnabled(){return this.platform.canRecordVideo&&this.recorder.state().state!=='unsupported'}
+ private shareCard(title?:string){if(!this.platform.shareCard(title))this.notice('暂时无法打开分享，请稍后重试')}
  private lobby(){
   this.clear();this.page='lobby';
   const level=C.gearFor(this.s.xp),p=this.service.pick(),today=C.dayKey(this.service.now());
@@ -253,16 +254,23 @@ export class RiderEntry extends Component {
   const {top,bottom:root}=this.controls();
   this.press(this.badge(34,63,204,58),()=>this.history(today));
   this.icon(top,'calendar',63,92,33);
-  this.text(top,'今日 ¥'+C.stats(this.s,today).income,84,67,140,49,25,'#906846',true);
+  this.text(top,'今日模拟收入\n'+C.stats(this.s,today).income,84,65,140,53,21,'#906846',true);
   this.press(this.badge(253,63,57,58),()=>this.settings());
   this.icon(top,'gear',281,92,31);
-  this.press(this.badge(325,63,57,58),()=>{
-   this.service.recording(!this.s.recording);this.lobby();
-   this.notice(this.s.recording?'已开启录屏设置':'已关闭录屏设置');
-  });
-  this.icon(top,'camera',354,92,31);
-  if(!this.s.recording)this.panel(top,338,89,32,5,'#ff6742',2.5).setRotationFromEuler(0,0,45);
-  this.soundToggle(397,63);
+  if(this.videoEnabled){
+   const record=this.badge(325,63,57,58);record.name='RecordToggle';
+   this.press(record,()=>{
+    this.service.recording(!this.s.recording);this.lobby();
+    this.notice(this.s.recording?'已开启录屏设置':'已关闭录屏设置');
+   });
+   this.icon(top,'camera',354,92,31);
+   if(!this.s.recording)this.panel(top,338,89,32,5,'#ff6742',2.5).setRotationFromEuler(0,0,45);
+  }else if(this.platform.canShareCard){
+   const share=this.badge(325,63,57,58);share.name='CardShare';
+   this.press(share,()=>this.shareCard());
+   this.icon(top,'message',354,92,31);
+  }
+  this.soundToggle(this.videoEnabled||this.platform.canShareCard?397:325,63);
   this.candy(root,'gold',164,957,412,132,()=>this.dispatch());
   this.icon(root,'bike',257,1024,78);
   this.raised(root,p.accepted?'继续本单':'开始跑单',302,980,220,80,46);
@@ -272,7 +280,7 @@ export class RiderEntry extends Component {
   this.raised(root,'装备成长',170,1197,154,47,27);
   this.candy(root,'blueBlock',382,1133,280,132,()=>this.career());
   this.icon(root,'cup',444,1198,64);
-  this.raised(root,'¥'+C.stats(this.s).income,481,1150,148,50,34);
+  this.raised(root,'模拟 '+C.stats(this.s).income,481,1150,148,50,30);
   this.raised(root,'总战绩',478,1197,154,47,27);
  }
  private dispatch(){
@@ -282,8 +290,8 @@ export class RiderEntry extends Component {
   this.shell(root,45,340,650,660);this.titleCard('系统派单','gold',294,398,40);this.closeCard(365);
   this.icon(root,'parcel',129,469,86);
   this.text(root,p.order.food,192,420,380,65,43,INK,true,Label.HorizontalAlign.LEFT);
-  this.text(root,'订单酬劳',193,483,207,39,24,'#a07c56',true,Label.HorizontalAlign.LEFT);
-  this.text(root,'¥'+p.order.fare,444,476,183,50,38,GREEN,true,Label.HorizontalAlign.RIGHT);
+  this.text(root,'模拟酬劳',193,483,207,39,24,'#a07c56',true,Label.HorizontalAlign.LEFT);
+  this.text(root,String(p.order.fare),444,476,183,50,38,GREEN,true,Label.HorizontalAlign.RIGHT);
   this.shell(root,77,546,586,157,'well',28);
   this.icon(root,'pin',119,582,36);this.icon(root,'pin',119,663,36);
   this.panel(root,117,604,4,34,'#bea27e',2,'');
@@ -299,7 +307,7 @@ export class RiderEntry extends Component {
   this.text(root,refuse?'今日剩余拒接 '+info.remaining+' / '+info.limit:'新手骑手 · 完单积累经验解锁拒接条件',88,930,564,45,22,'#947653',true);
  }
  private async acceptOrder(){await this.action(async()=>{if(this.page!=='lobby')return;let p=this.service.pick();if(!p.accepted){const r=await this.service.command('accept',{assignmentId:p.assignmentId});if(!r.ok){this.notice(r.message);return}}
-  p=this.service.pick();if(!p.accepted)return;this.run=new RideRun(p,this.s.xp);this.attempt=p.assignmentId+'-'+Date.now();this.world.start(this.run);this.showRun();this.sounds.play('bell');this.recorder.begin(this.attempt,this.s.recording)})}
+  p=this.service.pick();if(!p.accepted)return;this.run=new RideRun(p,this.s.xp);this.attempt=p.assignmentId+'-'+Date.now();this.world.start(this.run);this.showRun();this.sounds.play('bell');if(this.videoEnabled)this.recorder.begin(this.attempt,this.s.recording)})}
  private badge(x:number,y:number,w:number,h:number){
   return this.surface(this.top!,'cream',x,y,w,h);
  }
@@ -399,7 +407,7 @@ export class RiderEntry extends Component {
   this.press(this.badge(107,64,58,58),()=>this.pause());
   this.icon(top,'pause',136,93,29);
   this.soundToggle(180,64);
-  this.recordLabel=this.text(top,'',253,72,260,40,20,INK,true,Label.HorizontalAlign.LEFT);
+  if(this.videoEnabled&&this.s.recording)this.recordLabel=this.text(top,'',253,72,260,40,20,INK,true,Label.HorizontalAlign.LEFT);
   this.icon(top,'bubble',85,210,128);
   this.hud=this.raised(top,'',43,215,84,37,23);
   this.meter=this.softShadow(this.text(top,'',150,151,58,42,28,INK,true,Label.HorizontalAlign.RIGHT),'#fff9e3d0',3,1);
@@ -528,7 +536,8 @@ export class RiderEntry extends Component {
  private receipt(r:any,unlocked:boolean){
   this.page='settle';this.shade();const p=this.modal;
   this.sounds.play(!r.complete?'miss':unlocked?'upgrade':'delivery');
-  this.shell(p,38,174,664,1050);this.titleCard('骑手配送小票','blue',124,486,39);
+  const video=this.videoEnabled&&this.s.recording,card=this.platform.canShareCard;
+  this.shell(p,38,174,664,video||card?1050:940);this.titleCard('骑手配送小票','blue',124,486,39);
   this.icon(p,r.complete?'check':'warning',120,270,70);
   this.text(p,r.complete?'送达成功！':'本单已结束',168,238,484,63,47,INK,true,Label.HorizontalAlign.LEFT);
   this.text(p,r.food+' · '+r.place,169,303,470,52,26,'#946f50',false,Label.HorizontalAlign.LEFT);
@@ -536,10 +545,10 @@ export class RiderEntry extends Component {
   this.panel(p,78,382,584,170,'#fff4d9',29,'#fffdf3');
   this.icon(p,'coin',150,469,96);
   this.text(p,'本单模拟净收入',217,392,400,48,26,'#9a723e',true,Label.HorizontalAlign.LEFT);
-  this.text(p,'¥ '+r.income,211,437,412,97,74,r.income>=0?GREEN:'#c46440',true,Label.HorizontalAlign.LEFT);
+  this.text(p,String(r.income),211,437,412,97,74,r.income>=0?GREEN:'#c46440',true,Label.HorizontalAlign.LEFT);
   const data=[
-   ['coin','配送收入','¥ '+r.gross,'#a97731'],
-   ['warning','模拟扣减','-¥ '+r.penalty,'#c46d4e'],
+   ['coin','模拟配送收入',String(r.gross),'#a97731'],
+   ['warning','模拟扣减','- '+r.penalty,'#c46d4e'],
    ['star',r.xpPickup?'配送 +'+r.xpBase+' · 拾取 +'+r.xpPickup:'骑手经验','+'+r.xp+' EXP','#398965'],
    ['bowl','餐品完整',r.quality+'%','#438cb0'],
   ];
@@ -552,20 +561,25 @@ export class RiderEntry extends Component {
   const summary=unlocked?'装备升级 · '+C.GEAR[C.gearFor(this.s.xp)].name:r.tag||'安全送达比什么都重要';
   this.infoPill(p,summary,75,795,590,58,unlocked?'#d3ebc8':'#f4dfbb',unlocked?'#397f57':'#89613e',27);
   this.text(p,'今日累计完成 '+C.stats(this.s,C.dayKey(this.service.now())).orders+' 单',76,862,588,42,25,'#88694f',true);
-  const sh=this.clayButton(p,'发布本单视频',84,916,572,88,'blue',()=>{if(this.recorder.state().state==='ready')this.recorder.share(this.attempt,'今天我是外卖骑手 · '+(r.eventTitle||'今日骑手'))},'camera',32);
-  this.shareButton=sh.n;this.shareLabel=sh.l;this.shareShadow=sh.shadow;
-  this.recordLabel=this.text(p,'',82,1011,576,50,22,'#98744e',true);
-  this.clayButton(p,'再跑一单',84,1082,572,101,'gold',()=>{this.recorder.finish(this.attempt);this.run=undefined;this.lobby()},'bike',42);
+  if(video){
+   const sh=this.clayButton(p,'发布本单视频',84,916,572,88,'blue',()=>{if(this.recorder.state().state==='ready')this.recorder.share(this.attempt,GAME_TITLE+' · '+(r.eventTitle||'今日骑手'))},'camera',32);
+   this.shareButton=sh.n;this.shareLabel=sh.l;this.shareShadow=sh.shadow;
+   this.recordLabel=this.text(p,'',82,1011,576,50,22,'#98744e',true);
+  }else if(card){
+   this.clayButton(p,'分享给好友',84,916,572,88,'blue',()=>this.shareCard(r.complete?'我完成了一单安全配送，来试试吧！':'今天我是外卖骑手，来试试吧！'),'message',32);
+   this.text(p,'和好友一起体验骑手奇遇',82,1011,576,50,22,'#98744e',true);
+  }
+  this.clayButton(p,'再跑一单',84,video||card?1082:972,572,101,'gold',()=>{this.recorder.finish(this.attempt);this.run=undefined;this.lobby()},'bike',42);
   this.refreshRecording(this.recorder.state());
  }
  private refreshRecording(r:RecordResult){
   const valid=r.roundId===this.attempt,ready=valid&&r.state==='ready';
   if(this.shareLabel&&this.page==='settle'){
-   const title=ready?'发布本单视频':r.state==='unsupported'?'抖音录屏分享':r.state==='error'?'本单录屏不可用':r.state==='short'?'本单录屏过短':'正在等待有效录屏';
+   const title=ready?'发布本单视频':r.state==='unsupported'?'录屏不可用':r.state==='error'?'本单录屏不可用':r.state==='short'?'本单录屏过短':'正在等待有效录屏';
    this.shareLabel.string=title;if(this.shareShadow)this.shareShadow.string=title;
    this.shareButton?.setScale(ready?1:.98,ready?1:.98,1);
   }
-  if(this.recordLabel)this.recordLabel.string=r.state==='unsupported'?(this.page==='run'?'':'当前环境非抖音录屏端'):valid?(r.message||({recording:'正在录屏',starting:'正在启动录屏',ready:'录屏就绪 · 由你主动发布',stopping:'正在保存',processing:'正在剪辑高光',sharing:'发布器已打开',short:'本次录制时间太短',error:'本单未取得有效视频'} as any)[r.state]||''):'本单未录制';
+  if(this.recordLabel)this.recordLabel.string=r.state==='unsupported'?(this.page==='run'?'':'当前环境不支持录屏'):valid?(r.message||({recording:'正在录屏',starting:'正在启动录屏',ready:'录屏就绪 · 由你主动发布',stopping:'正在保存',processing:'正在剪辑高光',sharing:'发布器已打开',short:'本次录制时间太短',error:'本单未取得有效视频'} as any)[r.state]||''):'本单未录制';
  }
  private settings(){
   this.page='settings';this.shade();const p=this.modal,level=C.gearFor(this.s.xp),info=C.refusalInfo(this.s,this.service.now()),draft={...C.dispatchState(this.s).settings};
@@ -578,7 +592,7 @@ export class RiderEntry extends Component {
   const specs=[
    ['distance','配送距离',['不限','短途','长途'],['any','near','far'],'pin'],
    ['food','餐品类型',['不限','稳妥餐品','汤饮'],['any','stable','liquid'],'bowl'],
-   ['reward','订单酬劳',['不限','高酬'],['any','high'],'coin']
+   ['reward','模拟酬劳',['不限','高酬'],['any','high'],'coin']
   ] as const;
   specs.forEach(([key,name,labels,values,icon],i)=>{
    const y=425+i*180,locked=i>=level;
@@ -653,16 +667,16 @@ export class RiderEntry extends Component {
   this.raised(root,'生涯总战绩 · 个人榜',185,300,370,74,38,'#104480bb');
   this.closeCard(349);
   this.surface(root,'tile',94,428,552,182,25);
-  const values=['¥'+stats.income,stats.orders+'单',(this.s.bestStreak||0)+'连单'];
+  const values=[String(stats.income),stats.orders+'单',(this.s.bestStreak||0)+'连单'];
   for(let i=0;i<3;i++){
    const x=94+i*184;
    if(i)this.panel(root,x,456,2,127,'#e6daca',1);
    this.icon(root,(['coins','parcel','bowl'] as const)[i],x+92,481,68);
    if(i===2)this.icon(root,'check',x+112,499,30);
-   this.text(root,['总战绩','累计完单','最长零洒'][i],x,512,184,41,23,'#896c51',true);
+   this.text(root,['模拟总收入','累计完单','最长零洒'][i],x,512,184,41,23,'#896c51',true);
    this.text(root,values[i],x+3,548,178,50,32,INK,true);
   }
-  const tabs=['单笔收入','送餐最稳','最远配送'];
+  const tabs=['模拟收入','送餐最稳','最远配送'];
   tabs.forEach((t,i)=>{
    const x=94+i*189,chosen=tab===i;
    this.candy(root,chosen?'tab':'cream',x,637,174,61,chosen?undefined:()=>this.career(i));
@@ -684,7 +698,7 @@ export class RiderEntry extends Component {
    this.raised(root,String(i+1),124,y+15,40,50,30);
    this.text(root,r.food,193,y+9,262,46,28,INK,true,Label.HorizontalAlign.LEFT);
    this.text(root,r.day,195,y+54,260,32,20,'#967451',false,Label.HorizontalAlign.LEFT);
-   const score=['¥'+r.income,r.quality+'%',r.distance+'m'][tab];
+   const score=[String(r.income),r.quality+'%',r.distance+'m'][tab];
    const valueWidth=Math.min(136,score.length*18+8);
    this.icon(root,(['coin','bowl','bike'] as const)[tab],605-valueWidth,y+49,39);
    this.text(root,score,627-valueWidth,y+16,valueWidth,64,30,INK,true,Label.HorizontalAlign.RIGHT);
@@ -711,10 +725,10 @@ export class RiderEntry extends Component {
   this.panel(p,72,431,596,196,'#ead4ab',31,'#fffdf1');this.panel(p,79,439,582,180,'#fff5dc',28,'');
   this.icon(p,'coin',118,480,66);
   this.text(p,'模拟净收入',166,449,280,43,25,'#96714d',true,Label.HorizontalAlign.LEFT);
-  this.text(p,'¥ '+st.income,166,486,470,70,49,st.income>=0?GREEN:'#c46d4e',true,Label.HorizontalAlign.LEFT);
+  this.text(p,String(st.income),166,486,470,70,49,st.income>=0?GREEN:'#c46d4e',true,Label.HorizontalAlign.LEFT);
   const vals=[st.orders+' 单',st.distance+'m',st.exp+' EXP'];
   vals.forEach((v,i)=>{const x=84+i*190;if(i)this.panel(p,x,568,2,34,'#d9bd94',1,'');this.text(p,v,x+3,565,184,40,26,INK,true)});
-  this.text(p,'模拟扣减 ¥'+st.penalty+'   ·   拒接 '+st.refused+' 次',78,642,584,43,25,'#946e4b',true);
+  this.text(p,'模拟扣减 '+st.penalty+'   ·   拒接 '+st.refused+' 次',78,642,584,43,25,'#946e4b',true);
   const rows=[...this.s.ledger.map((r:any)=>({...r,kind:'settle'})),...C.dispatchState(this.s).refusals.map((r:any)=>({...r,kind:'reject'}))].filter(r=>!day||r.day===day).sort((a,b)=>b.at-a.at);
   const maxPage=Math.max(0,Math.ceil(rows.length/4)-1);index=Math.min(index,maxPage);
   const page=rows.slice(index*4,index*4+4);
@@ -729,7 +743,7 @@ export class RiderEntry extends Component {
    this.icon(p,r.kind==='reject'?'warning':r.complete?'check':'list',105,y+34,34);
    this.text(p,r.food,134,y+3,300,36,25,INK,true,Label.HorizontalAlign.LEFT);
    this.text(p,day?r.place:r.day+' · '+r.place,135,y+38,306,27,19,'#9a7a5a',false,Label.HorizontalAlign.LEFT);
-   const status=r.kind==='reject'?'拒接':r.complete?'¥'+r.income:'未完成';
+   const status=r.kind==='reject'?'拒接':r.complete?String(r.income):'未完成';
    this.text(p,status,470,y+8,178,55,27,r.kind==='reject'||!r.complete?'#b47950':GREEN,true,Label.HorizontalAlign.RIGHT);
   });
   this.clayButton(p,'上一页',72,1015,185,64,index>0?'cream':'stone',index>0?()=>this.history(day,index-1):undefined,undefined,25);

@@ -1,4 +1,5 @@
-import {AudioClip,AudioSource,Node,resources,sys} from 'cc';
+import {AudioClip,AudioSource,Node,resources} from 'cc';
+import {createPlatform,RiderPlatform} from './RiderPlatform';
 import type {RideRun} from './RideRun';
 
 const MUTE_KEY='rider-sfx-muted';
@@ -13,7 +14,7 @@ type Cue=Exclude<Clip,'rolling'|'wind'>;
 /** One reusable source per cue lets mute and app hide stop even short sounds. */
 export class RiderAudio {
     private sources=new Map<Clip,AudioSource>();
-    private muted=sys.localStorage.getItem(MUTE_KEY)==='1';
+    private muted=false;
     private hidden=false;
     private disposed=false;
     private riding=false;
@@ -24,7 +25,10 @@ export class RiderAudio {
     private nextBoost=0;
     private nextTurn=0;
 
-    constructor(parent:Node) {
+    private platform:RiderPlatform;
+    constructor(parent:Node,platform:RiderPlatform=createPlatform()) {
+        this.platform=platform;
+        this.muted=platform.get(MUTE_KEY)==='1';
         const bank=new Node('RiderSounds');
         parent.addChild(bank);
         for(const key of Object.keys(volumes) as Clip[]){
@@ -60,7 +64,7 @@ export class RiderAudio {
 
     toggle(){
         this.muted=!this.muted;
-        sys.localStorage.setItem(MUTE_KEY,this.muted?'1':'0');
+        this.platform.set(MUTE_KEY,this.muted?'1':'0');
         this.sync();
         if(!this.muted) this.play('tap');
     }

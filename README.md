@@ -6,7 +6,8 @@ Cocos Creator 3.8.8 / TypeScript / 740×1334 竖屏。首版原生项目源码�
 1. 在 Cocos Dashboard 添加本仓库**根目录**，使用 Creator 3.8.8。
 2. 双击 `assets/scenes/Rider.scene`，点击预览。大厅、3D 街区、骑手和 UI 由 `RiderEntry` / `RiderWorld` 运行时创建。
 3. 手机横向滑动或点按左右虚影箭头切道。按住底部圆形火焰键加速，拖动时按钮跟手，横拖可同时切道。松手减速，按钮自动归位。桌面使用 A/D 或左右键切道，空格加速。系统首单固定，新手只能接受，经验解锁权限。
-4. 抖音：构建发布面板选择 **抖音小游戏**，竖屏并填写自己的 AppID，再用抖音开发者工具打开生成的 `build/bytedance-mini-game`。录屏与视频发布调用真实 `tt` 接口，结算由玩家点击发布。非抖音环境会明确提示不可用。
+4. 当前首发 **微信小游戏**：构建发布面板选择微信小游戏，填写微信 AppID，竖屏构建后用微信开发者工具打开 `build/wechatgame`。首页与结算可主动分享给好友，右上角平台菜单可转发。
+5. 后续抖音：同一工程在 Creator 选择抖音小游戏、填写抖音 AppID，打开 `build/bytedance-mini-game`，原生录屏及发布本单视频自动恢复；微信及 Web 不显示该入口。详见 [多渠道发布与验收](doc/Multi_Channel_Publish.md)。
 
 ## 已入工程
 - 大厅和配送页顶部的喇叭按钮可开关音效，静音偏好保存在本机。骑行时轮胎声与风声跟随车速变化，切道、碰撞、奇遇和结算各有提示音。音量和触发间隔在 `assets/scripts/RiderAudio.ts` 调整，音频在 `assets/resources/sfx`。
@@ -14,7 +15,7 @@ Cocos Creator 3.8.8 / TypeScript / 740×1334 竖屏。首版原生项目源码�
 - 独立原生大厅、配送 HUD、奇遇及反转、小票、成长、接单条件、历史日志；15 个实时 3D 软陶奇遇微缩场景（含30个开场/反转状态）。原事件图保留为设计素材，不再在奇遇 UI 显示。
 - XP 解锁装备与逐级接单条件；拒单 0/1/2/3 次；北京时间 05:00 重置当日数据，历史不删除；返回大厅保留已接单。
 - SQLite 开发后台、订单/拒接事务、按天及生涯统计和服务器日界；默认本地保存，未配置生产后台域名。
-- `assets/scripts/DouyinRecorder.ts` 接口在 `RiderEntry` 接单、奇遇、结算、前后台生命周期直接调用。
+- `RiderPlatform.ts` 按 Creator 编译平台选择 SDK，统一分享、录屏、网络、登录、存储、广告、安全区与振动能力。抖音录屏保留在 `DouyinRecorder.ts`；微信版不初始化录屏管理器。广告位与后台地址未配置，默认关闭。
 
 ## 3D 画面预览
 [接单大厅](doc/previews/lobby.png) · [新手单车](doc/previews/bicycle.png) · [小电驴](doc/previews/scooter.png) · [青绿电动车](doc/previews/mint.png) · [熊猫战车](doc/previews/panda.png)
@@ -38,10 +39,10 @@ Cocos Creator 3.8.8 / TypeScript / 740×1334 竖屏。首版原生项目源码�
 
 ## API / 测试
 - Node.js 24+: `npm test`。覆盖订单、日界、成长、派单、SQLite、原生路线逻辑、事件控制、场景资源引用、录屏 SDK 模拟。
-- 可选开发后台：`npm run backend`，仅监听 127.0.0.1:8080。Creator 浏览器预览测试时将 `RiderService.ts` 的 `API_BASE` 改为本地 HTTP 地址，并设置环境变量 `RIDER_DEV_ORIGIN` 为实际预览 Origin。启用服务端模式后不静默降级为本地。正式端必须使用自有 HTTPS 服务、真实抖音登录与防作弊校验。
-- 已在 Creator 3.8.8 浏览器预览检查 740×1334 和 393×852 画面与触摸操作。自动测试覆盖图集引用、切片间距、长屏布局与进度条定位。抖音小游戏包体、真机帧率、安全区、录屏授权与分享仍需在目标平台验收。
+- 可选开发后台：`npm run backend`，仅监听 127.0.0.1:8080。Creator 浏览器预览测试时将 `RiderPlatform.ts` 的 `CHANNEL_CONFIG.web.apiBase` 改为本地 HTTP 地址，并设置环境变量 `RIDER_DEV_ORIGIN` 为实际预览 Origin。启用服务端模式后不静默降级为本地。正式端必须使用自有 HTTPS 服务、对应平台真实登录凭证的服务端校验、授权及防作弊校验。
+- 已在 Creator 3.8.8 浏览器预览检查 740×1334 和 393×852 画面与触摸操作。自动测试覆盖图集引用、切片间距、长屏布局与进度条定位。微信/抖音实际包体、真机帧率、安全区和分享仍需目标平台验收。抖音另外验收录屏授权及视频发布；自动测试不等于 SDK 真机验证。
 
-官方构建说明：https://docs.cocos.com/creator/3.8/manual/zh/editor/publish/publish-bytedance-mini-game.html
+官方构建说明：[微信小游戏](https://docs.cocos.com/creator/3.8/manual/zh/editor/publish/publish-wechatgame.html) · [抖音小游戏](https://docs.cocos.com/creator/3.8/manual/zh/editor/publish/publish-bytedance-mini-game.html)
 
 ## 提审资料
 [基础信息与图标](doc/branding/Douyin_Submission.md)，仅供平台提交，不进入小游戏首包。

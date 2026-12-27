@@ -29,7 +29,7 @@ export const game={on(){},off(){}};export const input={on(){},off(){}};export co
 export const screen={windowSize:{width:740,height:1334}};export const view={setDesignResolutionSize(){},on(){},off(){}};export const ResolutionPolicy={SHOW_ALL:0};
 const storage=new Map();export const sys={localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}};
 `;
-registerHooks({resolve(spec,ctx,next){if(spec==='cc')return {url:'mock:cc',shortCircuit:true};if(ctx.parentURL?.includes('/assets/scripts/')&&/^\.\/\w+$/.test(spec))return next(spec+'.ts',ctx);return next(spec,ctx)},load(url,ctx,next){if(url==='mock:cc')return {format:'module',source:fake,shortCircuit:true};if(url.includes('/assets/scripts/')&&url.endsWith('.ts'))return {format:'module',source:stripTypeScriptTypes(readFileSync(new URL(url),'utf8').replace(/^ *@(?:ccclass|_decorator.property).*$/gm,''),{mode:'strip'}),shortCircuit:true};return next(url,ctx)}})
+registerHooks({resolve(spec,ctx,next){if(spec==='cc')return {url:'mock:cc',shortCircuit:true};if(spec==='cc/env')return {url:'mock:env',shortCircuit:true};if(ctx.parentURL?.includes('/assets/scripts/')&&/^\.\/\w+$/.test(spec))return next(spec+'.ts',ctx);return next(spec,ctx)},load(url,ctx,next){if(url==='mock:cc')return {format:'module',source:fake,shortCircuit:true};if(url==='mock:env')return {format:'module',source:'export let WECHAT=false,BYTEDANCE=false,HTML5=true;export function select(w,d,h){WECHAT=w;BYTEDANCE=d;HTML5=h;}',shortCircuit:true};if(url.includes('/assets/scripts/')&&url.endsWith('.ts'))return {format:'module',source:stripTypeScriptTypes(readFileSync(new URL(url),'utf8').replace(/^ *@(?:ccclass|_decorator.property).*$/gm,''),{mode:'strip'}),shortCircuit:true};return next(url,ctx)}})
 test('native component enters lobby, accepts one system order, displays event, settles and returns without reroll',async()=>{const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts');const r=new RiderEntry();r.onLoad();await new Promise(resolve=>setImmediate(resolve));assert.equal(r.page,'lobby');const first=r.service.pick();assert.equal(first.order.id,'O01');await r.acceptOrder();assert.equal(r.page,'run');assert.equal(r.service.pick().accepted,true);assert.equal(r.run.assignmentId,first.assignmentId);r.pause();assert.equal(r.page,'pause');r.showRun();
  let count=0;while(r.page==='run'&&count++<1500)r.update(.1);assert.equal(r.page,'event');r.resolve(true);assert.equal(r.page,'reveal');r.showRun();while(r.page==='run'&&count++<2200){r.run.held=true;r.update(.1)}await new Promise(resolve=>setImmediate(resolve));assert.equal(r.page,'settle');assert.equal(r.s.ledger.length,1);assert.equal(r.s.ledger[0].eventId,'E01');assert.ok(r.s.ledger[0].complete);r.lobby();assert.notEqual(r.service.pick().assignmentId,first.assignmentId);r.onDestroy()})
 
@@ -182,8 +182,7 @@ test('all event pages use live 3D prop studio; choice, timing, hold and receipt 
   assert.equal(r.page,'reveal');checkButtons(r.modal);assert.ok(all(r.modal).some(n=>n.name==='EventStudio'));action(r.modal,'继续配送');assert.equal(r.page,'run');
  }
  const out={food:'小笼包',place:'阳光小区',income:14,gross:18,penalty:4,xp:24,quality:91,complete:true,tag:'安全配送',eventTitle:'手搓导航'};
- r.receipt(out,false);checkButtons(r.modal);assert.ok(r.shareButton);assert.equal(r.shareLabel.string,r.shareShadow.string);assert.ok(button(r.modal,'再跑一单'));
- r.refreshRecording({roundId:r.attempt,state:'ready',videoPath:'local',duration:7});assert.equal(r.shareLabel.string,'发布本单视频');assert.equal(r.shareLabel.string,r.shareShadow.string);
+ r.receipt(out,false);checkButtons(r.modal);assert.equal(r.shareButton,undefined);assert.equal(r.recordLabel,undefined);assert.ok(!button(r.modal,'分享给好友'));assert.ok(button(r.modal,'再跑一单'));
  action(r.modal,'再跑一单');assert.equal(r.page,'lobby');r.onDestroy();
 });
 test('lobby street is animated rather than baked; event previews release mesh resources; paused distance remains stable',async()=>{
@@ -248,4 +247,125 @@ test('experience trail disappears at pickup, bursts and flies to EXP HUD, sounds
  const xp=r.run.experience;r.pause();assert.equal(r.xpFlights.length,0);r.showRun();assert.equal(r.xpHud.string,'EXP '+xp);assert.equal(r.s.xp,0);
  r.run.distance=r.run.order.distance-.01;r.run.eventStarted=true;r.run.eventDone=true;r.run.quality=100;r.run.lane=r.run.stopLane;
  r.update(.03);await flush();assert.equal(r.page,'settle');assert.equal(r.lastResult.xpPickup,xp);assert.equal(r.lastResult.xp,r.lastResult.xpBase+xp);assert.ok(labelText(r.modal).some(t=>t.includes('拾取 +'+xp)));r.onDestroy();
+});
+
+test('WeChat build uses wx only even when tt alias exists; actual lobby and receipt expose card share, no recording',async()=>{
+ const {select}=await import('cc/env'),{RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const calls=[],callbacks={},oldWx=globalThis.wx,oldTt=globalThis.tt;
+ globalThis.wx={
+  onShareAppMessage(cb){callbacks.share=cb;calls.push('register')},offShareAppMessage(cb){assert.equal(cb,callbacks.share);calls.push('unregister')},
+  showShareMenu(o){assert.deepEqual(o.menus,['shareAppMessage']);calls.push('menu')},
+  shareAppMessage(o){calls.push(o)},
+  getWindowInfo(){return {windowWidth:393,windowHeight:852,statusBarHeight:59,safeArea:{left:0,right:393,top:59,bottom:818}}},
+  getMenuButtonBoundingClientRect(){return {left:290,right:380,top:65,bottom:95}}
+ };
+ globalThis.tt=new Proxy({}, {get(){throw Error('WeChat must not access tt')}});
+ select(true,false,false);
+ let r;
+ try{
+  r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();
+  assert.equal(r.platform.channel,'wechat');assert.equal(r.recorder.state().state,'unsupported');assert.deepEqual(calls,['register','menu']);
+  assert.ok(callbacks.share().title.includes('外卖骑手'));assert.equal(callbacks.share().query,'from=share');
+  assert.ok(!all(r.content).some(n=>n.name==='RecordToggle'));const share=all(r.content).find(n=>n.name==='CardShare');assert.ok(share);
+  fire(share);assert.equal(calls.length,3);assert.equal(calls[2].channel,undefined);assert.equal(calls[2].title,callbacks.share().title);
+  const orig=r.s.recording;await r.acceptOrder();assert.equal(r.recordLabel,undefined);assert.equal(r.s.recording,orig);
+  assert.equal(r.recorder.state().state,'unsupported');assert.ok(!labelText(r.content).some(s=>s.includes('录屏')));
+  const out={food:'小笼包',place:'阳光小区',income:14,gross:18,penalty:4,xp:24,quality:91,complete:true,tag:'安全配送'};
+  r.receipt(out,false);checkButtons(r.modal);assert.ok(button(r.modal,'分享给好友'));assert.ok(button(r.modal,'再跑一单'));
+  assert.ok(!labelText(r.modal).some(s=>/录屏|发布本单视频|抖音|¥/.test(s)));
+  const xp=r.s.xp,ledger=r.s.ledger.length;
+  action(r.modal,'分享给好友');assert.equal(calls.length,4);assert.equal(r.s.xp,xp);assert.equal(r.s.ledger.length,ledger);
+  assert.equal(calls[3].channel,undefined);assert.equal(calls[3].query,'from=share');action(r.modal,'再跑一单');
+  assert.equal(r.page,'lobby');r.onDestroy();r=undefined;assert.equal(calls.at(-1),'unregister');
+ }finally{r?.onDestroy();select(false,false,true);globalThis.wx=oldWx;globalThis.tt=oldTt}
+});
+
+test('Douyin build preserves real native video pipeline and never calls wx, including receipt user gesture',async()=>{
+ const {select}=await import('cc/env'),{RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const oldWx=globalThis.wx,oldTt=globalThis.tt,cb={},calls=[];
+ globalThis.wx=new Proxy({}, {get(){throw Error('Douyin must not access wx')}});
+ globalThis.tt={
+  getGameRecorderManager(){return {start(o){calls.push(['start',o]);cb.start()},stop(){calls.push(['stop']);cb.stop({videoPath:'valid.mp4'})},onStart(f){cb.start=f},onStop(f){cb.stop=f},onError(f){cb.error=f},offStart(){},offStop(){},offError(){}}},
+  getFileSystemManager(){return {accessSync(path){assert.equal(path,'valid.mp4')}}},
+  shareAppMessage(o){calls.push(['share',o])},
+ };
+ select(false,true,false);let r;
+ try{
+  r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();
+  assert.equal(r.platform.channel,'douyin');assert.ok(all(r.content).find(n=>n.name==='RecordToggle'));assert.ok(!all(r.content).find(n=>n.name==='CardShare'));
+  await r.acceptOrder();assert.equal(calls[0][0],'start');assert.equal(r.recorder.state().state,'recording');
+  r.recorder.startAt=Date.now()-6000;
+  const out={food:'小笼包',place:'阳光小区',income:14,gross:18,penalty:4,xp:24,quality:91,complete:true};
+  r.receipt(out,false);r.recorder.finish(r.attempt);checkButtons(r.modal);
+  assert.ok(!button(r.modal,'分享给好友'));assert.equal(r.shareLabel.string,'发布本单视频');assert.equal(calls.length,2);
+  action(r.modal,'发布本单视频');assert.equal(calls[2][1].channel,'video');assert.equal(calls[2][1].extra.videoPath,'valid.mp4');
+  calls[2][1].fail({});assert.equal(r.shareLabel.string,'发布本单视频');
+  action(r.modal,'再跑一单');assert.equal(r.page,'lobby');
+ }finally{r?.onDestroy();select(false,false,true);globalThis.wx=oldWx;globalThis.tt=oldTt}
+});
+
+test('Browser and unknown builds do not inspect injected host aliases or render unavailable actions',async()=>{
+ const {select}=await import('cc/env'),{RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const oldWx=globalThis.wx,oldTt=globalThis.tt,host=new Proxy({}, {get(){throw Error('no SDK access')}});
+ globalThis.wx=globalThis.tt=host;
+ let r;
+ try{
+  for(const mode of [[false,false,true,'web'],[true,true,false,'other'],[false,false,false,'other']]){
+   select(...mode.slice(0,3));r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();
+   assert.equal(r.platform.channel,mode[3]);assert.equal(r.platform.canShareCard,false);
+   assert.ok(!all(r.content).some(n=>['RecordToggle','CardShare'].includes(n.name)));
+   r.receipt({food:'食物',place:'地址',income:9,gross:9,penalty:0,xp:10,quality:100,complete:true},false);
+   checkButtons(r.modal);assert.ok(!button(r.modal,'分享给好友'));assert.ok(!button(r.modal,'发布本单视频'));assert.ok(button(r.modal,'再跑一单'));
+   r.onDestroy();r=undefined;
+  }
+ }finally{r?.onDestroy();select(false,false,true);globalThis.wx=oldWx;globalThis.tt=oldTt}
+});
+
+test('platform request and login use only selected native transport, offline save keys remain compatible',async()=>{
+ const {RiderPlatform}=await import('../assets/scripts/RiderPlatform.ts'),{RiderService}=await import('../assets/scripts/RiderService.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const store=new Map(),storage={getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)},calls=[];
+ const host={login(o){calls.push('login');o.success({code:'one-time-code'})},request(o){calls.push(o);o.success({statusCode:201,data:{ok:true}})}};
+ const old=C.empty();old.xp=174;old.recording=false;store.set('rider-native-v1',JSON.stringify(old));
+ const wx=new RiderPlatform('wechat',host,storage,{}),service=new RiderService(wx);
+ await service.init();assert.equal(service.state.xp,174);assert.equal(service.state.recording,false);assert.equal(calls.length,0);
+ assert.equal(JSON.parse(store.get('rider-native-v1')).xp,174);
+ assert.equal(await wx.loginCode(),'one-time-code');
+ assert.deepEqual(await wx.requestJson('https://example.com/api',{x:1},'token'),{ok:true});
+ assert.equal(calls[1].method,'POST');assert.deepEqual(calls[1].header,{Authorization:'Bearer token','Content-Type':'application/json'});
+ await wx.requestJson('https://example.com/api');assert.equal(calls[2].method,'GET');assert.equal(calls[2].data,undefined);
+ await assert.rejects(wx.requestJson('http://example.com'),/HTTPS/);assert.equal(calls.length,3);
+ const noSdk=new RiderPlatform('wechat',undefined,storage,{});await assert.rejects(noSdk.requestJson('https://example.com'),/不支持/);await assert.rejects(noSdk.loginCode(),/不支持/);
+});
+
+test('credential-free ad IDs stay disabled; configured native ads distinguish ended, abandoned, errors and disposal',async()=>{
+ const {RiderPlatform}=await import('../assets/scripts/RiderPlatform.ts'),storage={getItem:()=>null,setItem(){}};
+ const calls=[],callbacks={};let attempts=0,failFirst=false;
+ const ad=()=>({show(){calls.push('show');attempts++;return failFirst&&attempts===1?Promise.reject(Error('load first')):Promise.resolve()},load(){calls.push('load');return Promise.resolve()},onClose(f){callbacks.close=f},onError(f){callbacks.error=f},offClose(f){assert.equal(f,callbacks.close);calls.push('offClose')},offError(f){assert.equal(f,callbacks.error);calls.push('offError')},destroy(){calls.push('destroy')}});
+ const host={createRewardedVideoAd(o){calls.push(o.adUnitId);return ad()},createInterstitialAd(o){calls.push(o.adUnitId);return ad()}};
+ const off=new RiderPlatform('wechat',host,storage,{});
+ assert.equal(await off.showAd('rewarded'),'unavailable');assert.equal(calls.length,0);
+ const wx=new RiderPlatform('wechat',host,storage,{rewardedAdUnitId:'wx-r',interstitialAdUnitId:'wx-i'});
+ let pending=wx.showAd('rewarded');assert.equal(await wx.showAd('rewarded'),'busy');callbacks.close({isEnded:false});assert.equal(await pending,'closed');
+ pending=wx.showAd('rewarded');const previous=callbacks.close;previous({isEnded:true});previous({isEnded:true});assert.equal(await pending,'completed');
+ pending=wx.showAd('rewarded');callbacks.close();assert.equal(await pending,'closed');
+ pending=wx.showAd('interstitial');callbacks.error({});assert.equal(await pending,'error');
+ attempts=0;failFirst=true;pending=wx.showAd('rewarded');await flush();assert.equal(attempts,2);assert.ok(calls.includes('load'));callbacks.close({isEnded:true});assert.equal(await pending,'completed');
+ const tt=new RiderPlatform('douyin',host,storage,{rewardedAdUnitId:'tt-r'});pending=tt.showAd('rewarded');assert.ok(calls.includes('tt-r'));tt.dispose();assert.equal(await pending,'unavailable');assert.equal(await tt.showAd('rewarded'),'unavailable');
+ assert.equal(calls.filter(c=>c==='destroy').length,6);
+});
+
+test('native safe area adapts tall and standard portrait while keeping browser layout unchanged',async()=>{
+ const {controlAnchors,RiderPlatform}=await import('../assets/scripts/RiderPlatform.ts');
+ const storage={getItem:()=>null,setItem(){}};
+ for(const [w,h,top,bottom,capLeft,capBottom] of [[375,667,44,633,285,72],[393,852,59,818,290,95],[320,568,24,544,216,52],[768,1024,25,1004,630,55]]){
+  const sdk={getWindowInfo:()=>({windowWidth:w,windowHeight:h,safeArea:{left:0,right:w,top,bottom},statusBarHeight:top}),getMenuButtonBoundingClientRect:()=>({left:capLeft,right:w-8,top,bottom:capBottom})};
+  const wx=new RiderPlatform('wechat',sdk,storage,{}),insets=wx.insets(),a=controlAnchors(w,h,740,1334,insets);
+  const scale=Math.min(w/740,h/1334),vh=h/scale,vw=w/scale,y0=(1334-vh)/2,x0=(740-vw)/2;
+  assert.ok(63-a.top>=y0+top/scale+9.99);
+  if(x0+capLeft/scale<520)assert.ok(63-a.top>=y0+capBottom/scale+11.99);
+  assert.ok(1312-a.bottom<=y0+bottom/scale-9.99);
+ }
+ const original=controlAnchors(393,852,740,1334,null);assert.equal(original.top,-original.bottom);
+ const fallback=new RiderPlatform('wechat',{getSystemInfoSync:()=>({windowWidth:375,windowHeight:667,statusBarHeight:44}),getMenuButtonBoundingClientRect(){throw Error('unsupported')}},storage,{});
+ assert.equal(fallback.insets().top,44/667);
 });
