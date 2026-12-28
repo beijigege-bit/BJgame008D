@@ -37,7 +37,17 @@ const storage=new Map();export const sys={localStorage:{getItem:k=>storage.get(k
 `;
 registerHooks({resolve(spec,ctx,next){if(spec==='cc')return {url:'mock:cc',shortCircuit:true};if(spec==='cc/env')return {url:'mock:env',shortCircuit:true};if(ctx.parentURL?.includes('/assets/scripts/')&&/^\.\/\w+$/.test(spec))return next(spec+'.ts',ctx);return next(spec,ctx)},load(url,ctx,next){if(url==='mock:cc')return {format:'module',source:fake,shortCircuit:true};if(url==='mock:env')return {format:'module',source:'export let WECHAT=false,BYTEDANCE=false,HTML5=true,PREVIEW=false,DEBUG=false;export function select(w,d,h,p=false,debug=false){WECHAT=w;BYTEDANCE=d;HTML5=h;PREVIEW=p;DEBUG=debug;}',shortCircuit:true};if(url.includes('/assets/scripts/')&&url.endsWith('.ts'))return {format:'module',source:stripTypeScriptTypes(readFileSync(new URL(url),'utf8').replace(/^ *@(?:ccclass|_decorator.property).*$/gm,''),{mode:'strip'}),shortCircuit:true};return next(url,ctx)}})
 test('native component enters lobby, accepts one system order, displays event, settles and returns without reroll',async()=>{const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts');const r=new RiderEntry();r.onLoad();await new Promise(resolve=>setImmediate(resolve));assert.equal(r.page,'lobby');const first=r.service.pick();assert.equal(first.order.id,'O01');r.dispatch();await r.acceptOrder();assert.equal(r.page,'run');assert.equal(r.service.pick().accepted,true);assert.equal(r.run.assignmentId,first.assignmentId);r.pause();assert.equal(r.page,'pause');r.showRun();
- let count=0;while(r.page==='run'&&count++<1500)r.update(.1);assert.equal(r.page,'event');r.resolve(true);assert.equal(r.page,'reveal');r.showRun();while(r.page==='run'&&count++<2200){r.run.held=true;r.update(.1)}await new Promise(resolve=>setImmediate(resolve));assert.equal(r.page,'settle');assert.equal(r.s.ledger.length,1);assert.equal(r.s.ledger[0].eventId,'E01');assert.ok(r.s.ledger[0].complete);r.lobby();assert.notEqual(r.service.pick().assignmentId,first.assignmentId);r.onDestroy()})
+ let count=0;while(r.page==='run'&&count++<1500)r.update(.1);assert.equal(r.page,'event');r.resolve(true);assert.equal(r.page,'reveal');r.showRun();while(r.page==='run'&&count++<2200){r.run.held=true;r.update(.1)}
+ assert.equal(r.page,'gate');assert.equal(r.world.trip.pending.incident.kind,'ball');
+ const {time,distance}=r.run;
+ r.update(.1);assert.equal(r.run.time,time);assert.equal(r.run.distance,distance);
+ action(r.modal,'请门卫收球');
+ assert.equal(r.run.time,time-1);assert.equal(r.world.trip.pending,undefined);
+ for(let i=0;i<7;i++)r.update(.1);
+ assert.equal(r.world.trip.legs[0].opening,1);assert.equal(r.run.distance,distance);
+ action(r.modal,'继续送餐');assert.equal(r.page,'run');
+ while(r.page==='run'&&count++<2200){r.run.held=true;r.update(.1)}
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(r.page,'settle');assert.equal(r.s.ledger.length,1);assert.equal(r.s.ledger[0].eventId,'E01');assert.ok(r.s.ledger[0].complete);r.lobby();assert.notEqual(r.service.pick().assignmentId,first.assignmentId);r.onDestroy()})
 
 const all=(p)=>p?[p,...p.children.flatMap(all)]:[];
 const labels=n=>n.components.filter(c=>typeof c.string==='string');

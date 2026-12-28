@@ -6,6 +6,11 @@ import {block,obstacle,parking,LANE,BLOCK,BLOCKS,route,trafficBody,trafficWheel,
 import {CITY_ACTORS,actorPose} from './CityMotion';
 import type {StreetActor} from './CityMotion';
 import * as life from './CityActors';
+import {RoadTrip} from './RoadTrip';
+import type {Leg,District} from './RoadTrip';
+import {post,barrier,districtTile} from './RoadDistrict';
+import {makeModel,motion} from './RoadModels';
+import type {ModelId} from './RoadModels';
 import {buildEventStage} from './EventStage';
 import type {EventActor} from './EventStage';
 
@@ -169,6 +174,126 @@ export class RiderWorld {
         }
     }
 
+    trip?:RoadTrip;
+    private localTiles=new Map<string,{near:Node,far:Node}>();
+    private guests:{kind:ModelId,root:Node,parts:{name:string,node:Node,y:number}[],leg?:Leg,offset:number,side:number,prop?:boolean}[]=[];
+    private gateNodes:{leg:Leg,root:Node,arms:Node[],extra?:Node}[]=[];
+
+    private addGuest(kind:ModelId,leg?:Leg,offset=0,side=1,prop=false){
+        const root=this.part('Road:'+kind,this.root);
+        const parts=makeModel(kind).map(p=>{
+            const node=this.model(root,'Road:'+kind+':'+p.name,()=>p.m,p.shade);
+            node.setPosition(...p.p);
+            return {name:p.name,node,y:p.p[1]};
+        });
+        this.guests.push({kind,root,parts,leg,offset,side,prop});
+        return root;
+    }
+    private clearTrip(){
+        this.trip=undefined;
+        for(const pair of this.localTiles.values()){
+            pair.near.active=pair.far.active=false;pair.near.destroy();pair.far.destroy();
+        }
+        this.localTiles.clear();
+        for(const list of [this.guests,this.gateNodes])for(const a of list){a.root.active=false;a.root.destroy()}
+        this.guests=[];this.gateNodes=[];
+        for(const [key,mesh] of this.meshes)if(key.startsWith('District:')){
+            mesh.destroy();this.meshes.delete(key);
+        }
+    }
+    private beginTrip(run:RideRun){
+        this.clearTrip();
+        this.trip=new RoadTrip(run);
+        // Replace two motor vehicles; keep their exact slots and speeds.
+        this.addGuest('bus',undefined,1);
+        this.addGuest('school',undefined,4);
+        for(const leg of this.trip.legs){
+            if(leg.area!=='country'){
+                const root=this.part('Gate',this.root);
+                this.model(root,'Road:post:'+leg.area,()=>post(leg.area==='campus'));
+                const arms=[-1,1].map(s=>{
+                    const arm=this.model(root,'Road:arm:'+s,()=>barrier(s));
+                    arm.setPosition(s*2.464,1.026,.722);return arm;
+                });
+                let extra:Node|undefined;
+                const incident=leg.incident?.kind;
+                if(incident==='ball')this.addGuest('child',leg,4,-1);
+                if(incident==='ball'||incident==='elder')this.addGuest(incident==='ball'?'football':'grandma',leg,0,1,true);
+                if(incident==='bird')extra=this.model(root,'goose',()=>obstacle('goose').m);
+                this.gateNodes.push({leg,root,arms,extra});
+            }
+            if(leg.area==='estate'){
+                this.addGuest('child',leg,9,1);
+                this.addGuest('football',leg,10,1);
+                this.addGuest('grandma',leg,24,-1);
+                this.addGuest('tipsy',leg,43,1);
+            }else if(leg.area==='campus'){
+                this.addGuest('officer',leg,8,-1);
+                this.addGuest('tipsy',leg,28,1);
+                this.addGuest('officer',leg,52,1);
+            }else{
+                this.addGuest('grandma',leg,12,-1);
+                this.addGuest('child',leg,34,1);
+                this.addGuest('football',leg,35,1);
+            }
+        }
+    }
+    private updateGuests(){
+        const t=this.elapsed,pos=this.playerAt;
+        for(const {leg,root,arms,extra} of this.gateNodes){
+            const dz=leg.entry-pos;
+            root.active=dz<49&&dz>-12;
+            if(!root.active)continue;
+            this.onLane(root,1,leg.entry,pos);
+            const u=leg.opening;
+            arms[0].setRotationFromEuler(0,0,87*u);
+            arms[1].setRotationFromEuler(0,0,-87*u);
+            if(extra){extra.active=u<.98;extra.setPosition(.6+2.6*u,0,1.06);extra.setRotationFromEuler(0,85,6*Math.sin(t*4))}
+        }
+        for(const a of this.guests){
+            const {kind:k,root,leg,offset,side,prop}=a;
+            let travel=0;
+            if(!leg){
+                const p=actorPose(CITY_ACTORS[offset],t,pos);
+                const at=pos-p.z-CITY_ACTORS[offset].lane*Math.sin(route(pos-p.z).yaw);
+                root.active=p.active&&!this.offStreet(at,5);
+                if(!root.active)continue;
+                root.setPosition(p.x,0,p.z);root.setRotationFromEuler(0,p.yaw,0);travel=p.travel;
+            }else{
+                const ball=k==='football',kid=k==='child',officer=k==='officer',old=k==='grandma';
+                const walk=(offset===4?0:kid||ball?1.42:old?.58:.81)*t;
+                travel=prop?leg.opening*2.8:officer?0:ball?walk+.26*Math.sin(t*6):walk;
+                const start=leg.entry+offset+travel;
+                const at=prop?leg.entry-1.49:start+Math.ceil((Math.max(leg.entry+3,pos-14)-start)/72)*72;
+                root.active=at<leg.exit-3&&at-pos<47&&at-pos>-12&&(!prop||leg.opening<.99);
+                if(!root.active)continue;
+                const lane=prop?1.24+leg.opening*1.77:side*(ball?2.98:kid?3.66:3.39);
+                const path=route(at);
+                root.setPosition(path.x+lane*path.cos,prop?0:.101,pos-at-lane*path.sin);
+                root.setRotationFromEuler(0,path.yaw*DEG+(prop?-90:officer?180-36*side:0),0);
+            }
+            for(const p of a.parts){
+                const r=motion(k,p.name,t,travel);
+                p.node.setRotationFromEuler(r.x,r.y,r.z);
+                if(p.name==='body')p.node.setPosition(0,p.y+r.bob,0);
+            }
+        }
+    }
+    private offStreet(at:number,margin:number){
+        return this.trip?.legs.some(l=>at>=l.entry-margin&&at<l.exit+margin);
+    }
+    private localTile(area:District,i:number){
+        const name='District:'+area+i;
+        let tile=this.localTiles.get(name);
+        if(!tile){
+            const near=this.part(name,this.root),{m,shade}=districtTile(area,i);
+            this.model(near,name,()=>m);this.model(near,name+':Shade',()=>shade,true);
+            const far=this.model(this.root,name+':Far',()=>districtTile(area,i,true).m);
+            tile={near,far};this.localTiles.set(name,tile);
+        }
+        return tile;
+    }
+
     private buildCity(){
         for(const spec of CITY_ACTORS){
             const node=this.part('City:'+spec.id,this.root);
@@ -213,8 +338,9 @@ export class RiderWorld {
     private updateCity(){
         for(const a of this.city){
             const p=actorPose(a.spec,this.elapsed,this.playerAt);
-            a.node.active=p.active;
-            if(!p.active)continue;
+            const at=this.playerAt-p.z-a.spec.lane*Math.sin(route(this.playerAt-p.z).yaw);
+            a.node.active=p.active&&!this.offStreet(at,4)&&!(this.trip&&(a.spec===CITY_ACTORS[1]||a.spec===CITY_ACTORS[4]));
+            if(!a.node.active)continue;
             const k=a.spec.kind;
             a.node.setPosition(p.x,k==='pinwheel'?3.05:((k==='pedestrian'||k==='dog') ? .153 : 0),p.z);
             a.node.setRotationFromEuler(0,p.yaw+(k==='pinwheel'?90:0),0);
@@ -236,6 +362,10 @@ export class RiderWorld {
         if(this.showcase)this.syncStudioTarget();
         const step=Math.max(0,Math.min(.1,dt));
         this.elapsed+=step;
+        if(this.trip){
+            for(const l of this.trip.legs)if(l.done&&l.opening<1)l.opening=Math.min(1,l.opening+step*1.8);
+            this.updateGuests();
+        }
         this.updateCity();
         const t=this.elapsed;
         if(!this.riding){
@@ -345,6 +475,21 @@ export class RiderWorld {
             const forward=span-1.5*BLOCK;
             const z=(pos+span+forward-i*BLOCK)%span-forward;
             const far=z < -26;
+            const leg=this.trip?.section(pos-z);
+            for(const [key,tile] of this.localTiles){
+                if(key.endsWith(String(i))&&(!leg||key!=='District:'+leg.area+i||z>=14)){
+                    tile.near.active=tile.far.active=false;
+                }
+            }
+            if(leg){
+                this.road[i].active=this.distant[i].active=false;
+                if(z<14){
+                    const tile=this.localTile(leg.area,i);
+                    tile.near.active=!far;tile.far.active=far;
+                    (far?tile.far:tile.near).setPosition(0,0,z);
+                }
+                continue;
+            }
             this.road[i].active=!far && z<14;
             this.distant[i].active=far;
             (far?this.distant[i]:this.road[i]).setPosition(0,0,z);
@@ -469,7 +614,7 @@ export class RiderWorld {
         this.hidePreview();
         this.clearObstacles();
         this.setGear(level);
-        this.riding=false;this.playerAt=0;this.worldScale=STREET_UNITS_PER_METRE;
+        this.clearTrip();this.riding=false;this.playerAt=0;this.worldScale=STREET_UNITS_PER_METRE;
         this.scroll(0);
         this.pose(0,0);
         this.rider.setPosition(0,0,0);
@@ -490,6 +635,7 @@ export class RiderWorld {
         this.riding=true;
         this.clearObstacles();
         this.worldScale=run.worldScale;
+        this.beginTrip(run);
         for(const o of run.obstacles){
             const n=this.part(o.type,this.root);
             this.obstacles.set(o,n);
@@ -532,6 +678,7 @@ export class RiderWorld {
     update(run:RideRun){
         const pos=run.distance*this.worldScale, x=run.x*LANE/2.25;
         this.playerAt=pos;
+        this.trip?.advance(pos);
         this.scroll(pos);
         const maxLean=run.pilot?18:11;
         const lean=Math.max(-maxLean,Math.min(maxLean,(x-laneX(run.lane))*(run.pilot?15:10)));
@@ -591,6 +738,7 @@ export class RiderWorld {
     destroy(){
         this.hidePreview();
         this.studioCamera=undefined;
+        this.clearTrip();
         if(isValid(this.root,true))this.root.destroy();
         this.preview?.destroy();
         this.preview=undefined;

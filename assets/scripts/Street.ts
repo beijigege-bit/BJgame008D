@@ -14,7 +14,7 @@ export function route(at:number) {
     return {x:amplitude*(Math.cos(frequency*at)-1),yaw,sin:Math.sin(yaw),cos:Math.cos(yaw)};
 }
 
-function place(m:ClayMesh,origin:number,start=0,anchor?:number) {
+export function place(m:ClayMesh,origin:number,start=0,anchor?:number) {
     const p=m.positions,n=m.normals;
     const fixed=anchor===undefined?null:route(origin-anchor);
     for(let i=start;i<p.length;i+=3){
