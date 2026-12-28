@@ -44,6 +44,19 @@ export const elderIncident:Incident={kind:'elder',title:'奶奶要过马路',sto
     choice('试图从旁边抢过（危险）',8,'安全系统及时拦停，车筐晃了晃，得让奶奶先过去再检查餐品|系统阻止危险抢行，奶奶安全通过后你收到文明骑行提醒|车辆自动停稳，保温袋轻轻一颤，恢复前还得重新确认餐品|危险动作被拦住，计时提示抢行不但没省时间反而要多等|系统制动并提示礼让行人，奶奶平安走过后才能继续|试图绕行被安全引导制止，餐袋晃动后补了一次检查|路线指引变成红色停靠提示，等待奶奶通过后才恢复|抢行意图触发安全提示，模拟扣减后你必须停住等待|保护行人功能启动，车辆在安全距离内停下，请重新确认通路|违规尝试被锁定，奶奶安全走完，餐品状态已记录损耗|警示音提醒行人优先，车辆停止，礼让后再重新出发|系统及时阻止抢行，保温袋状态提醒你这可不是加速的路段|安全保护生效，尝试抢过去的时间反倒耗在重新确认餐品上|危险操作被拦停，奶奶安然通过，配送记录记下了一次不规范尝试',10,true)
 ]};
 
+/** Actual lane impacts, separate from gate or scheduled roadside events. Each
+ * type gets one interactive story per assignment; subsequent impacts keep their
+ * normal physical penalties. Choices charge handling time after the impact. */
+export const boxIncident:Incident={kind:'box',title:'纸箱开盲盒',story:'咚！骑手停稳，纸箱散开滚到安全区。箱主跑来：“等等，我的宝贝！”',choices:[
+    choice('靠边停好，帮忙收拾',3,'箱里全是小纸箱，套娃套到最后只剩一张写着“谢谢”的纸|箱主说这是公司的搬家箱，里面最大的资产是一把会议室遥控器|一卷胶带滚了出来，箱主宣布它是今天唯一成功逃离工位的同事|纸箱里冒出一只带帽子的塑料鸭，箱主说这是他的办公桌吉祥物|盒底掉出一叠采购单，第一项正好是更结实的纸箱|你把散落纸盒叠好，箱主举着最小的盒子说这是纸箱家族幼儿园|箱主掏出一张快递单，原来他寄的是一箱空气缓冲袋|纸盒里装着一打空杯，箱主说他的奶茶创业项目还没买奶茶|最后捡起的是一个写着“轻拿轻放”的大贴纸，箱主郑重贴回箱顶|箱主一边道谢一边找出一只计算器：它刚刚算出了本次纸箱损耗为零|原来箱中是废纸模型奖杯，箱主颁了你一个口头最佳救箱奖|纸箱里都是折叠好的纸帽，箱主戴了一顶又给箱子戴了一顶|箱主把箱盖重新合上，发现里面的泡沫比自己的行李还讲究|收拾完才发现箱上写着“请勿翻滚”，箱主说今天这条申请被驳回了'),
+    choice('联系箱主，检查餐品再走',4,'箱主赶来先看了你的汤，宣布纸箱不重要，汤才是今天的重点保护对象|箱主接电话说箱中没有宝贝，只有一位已经退休的键盘|你打开餐袋检查，饭团丝毫未动，箱主说它比自己开会还坐得住|箱主搬走空箱，一脸认真感谢你帮它完成了搬家前的抗震项目|箱主说原本打算回收纸箱，没想到先收到一个意外提醒|餐品检查完毕，箱主从纸箱中找出备用胶带，接着给自己的盒子办了加固手续|箱主拿走箱子，顺手拍掉上面的灰，称这次运输包装终于有了实战经验|你确认汤盒盖紧，箱主说下次给自己的纸箱也配一个盖子|箱主一看是装气泡膜的盒子，笑称里面的保护层比外壳还贵|箱主把纸箱放到门内，告诉你它只是出来透气，现在已结束自由活动|你检查餐袋，箱主检查纸箱，两人同时点头宣布各自的物品已通过质检|箱主说盒中全是假花，幸好不用给它们做心理辅导|箱主接走纸箱，发现贴着“站立摆放”的箭头刚刚退休了|你重新确认包装，箱主抱着盒子给它上了一堂不要占道的安全课')
+]};
+export const duckIncident:Incident={kind:'duck',title:'鸭鸭来碰瓷？',story:'嘎！紧急刹停时车筐轻触鸭子的尾羽，它毫发无伤，蹦到路边叉翅膀，仿佛要投诉。',choices:[
+    choice('停稳，确认鸭子没事',3,'鸭子嘎了三声，摇摇屁股继续走，仿佛刚念完三条差评|鸭子绕着餐袋走一圈，没找到鱼，立刻撤回了自己的五星预约|鸭子伸长脖子看了看，你还以为它在核对自己的订单号|鸭子抖了抖羽毛，庄严地给空气盖了一个鸭掌印|鸭子走回路边踩上水坑，原来它只是想赶上自己的洗澡时间|鸭子先嘎后点头，像一位刚批准通行的迷你门卫|它安全走开，身后两只鸭子排成一列，居然自行组织了步行小队|鸭子昂首离开，尾羽完整，仿佛刚刚赢得一场无声辩论|鸭子看了一眼保温袋，嫌弃地转身：原来你送的不是它的午饭|鸭子扇了扇翅膀，抖出一根本来就松掉的羽毛，当场宣布换季|鸭子低头盯着自己的倒影，完全忘了刚才为何发脾气|鸭子摇摇摆摆走到安全处，走路比你的导航还自信|它在草堆旁嘎了一声，附近的鸭群竟然整齐回应，像在开例会|确认鸭子没事后它拍了拍翅膀，转身迈出六亲不认的安全步伐'),
+    choice('请饲主把鸭子带回安全区',4,'饲主拿着小盆一喊，鸭子秒变乖宝宝，原来它的紧急联系人是饭盆|饲主赶来喊“别加班”，鸭子立刻归队，原来它每天负责门口巡逻|鸭子看到饲主转身就走，刚才的嚣张气势瞬间只剩一根尾羽|饲主说它每次见到外卖袋都以为有投喂，今天终于学会了认错|鸭子回到院子，饲主给它关好门，它隔着栅栏还礼貌地嘎了一声|饲主用食盆把鸭子引回安全区，它一路像下班打卡一样急切|饲主介绍鸭子的名字叫“不着急”，它果然花了好几秒才肯回家|饲主轻声招呼，鸭子居然带回两位鸭同事，像刚完成集体出勤|鸭子听见吃饭的提示就掉头，饲主说它的导航只认两个字：开饭|饲主接回鸭子，确认无伤，说家里的戏精今天终于有了观众|饲主指向院门，鸭子竟自己走了过去，像一台会嘎嘎报站的小车|饲主把鸭子领回草地，鸭子一屁股坐下，宣布自己的巡街任务结束|饲主笑着说这只鸭喜欢围观送餐，但今天已经取消了围观资格|鸭子回家后还对着院门嘎了一声，饲主翻译：谢谢，骑车慢点')
+]};
+export const collisionIncidents=[boxIncident,duckIncident] as const;
+
 const RESULT_COUNTS=[11,12,13,14] as const;
 function hash(s:string):number{
     let h=2166136261;
@@ -78,15 +91,15 @@ export function validateRoadEvents(raw:unknown,level:number,key:string){
         const id=rec?.id;if(typeof id!=='string'||seen.has(id))continue;
         const dyn=/^street-(football|tipsy)-0:(safe|blocked)$/.exec(id);
         if(dyn){const r=dynamicRoadResult(dyn[1] as 'football'|'tipsy',dyn[2]==='blocked');if(seen.has('street'))throw Error('duplicate street outcome');seen.add('street');seen.add(id);results.push(r);continue}
-        const m=/^(gate-[01]|street-elder-0):([a-z]+)-(\d+)-(\d+)$/.exec(id);
+        const m=/^(gate-[01]|street-elder-0|collision-(?:box|duck)-0):([a-z]+)-(\d+)-(\d+)$/.exec(id);
         if(!m)throw Error('invalid road outcome');
-        const isGate=m[1].startsWith('gate-'),incident=isGate?gateIncidents.find(e=>e.kind===m[2]):elderIncident;
+        const isGate=m[1].startsWith('gate-'),isCollision=m[1].startsWith('collision-'),incident=isGate?gateIncidents.find(e=>e.kind===m[2]):isCollision?collisionIncidents.find(e=>m[1]==='collision-'+e.kind+'-0'):elderIncident;
         if(!incident||incident.kind!==m[2])throw Error('invalid road incident');
         const outcome=incidentResult(incident,Number(m[3]),level,key+'|'+m[1]);
         if(!outcome||m[1]+':'+outcome.id!==id)throw Error('invalid road branch');
-        const slot=isGate?m[1]:'street';
+        const slot=isGate||isCollision?m[1]:'street';
         if(seen.has(slot))throw Error('duplicate road incident');seen.add(slot);seen.add(id);
-        results.push({...outcome,id,kind:isGate?'gate':'elder'});
+        results.push({...outcome,id,kind:isGate?'gate':isCollision?incident.kind:'elder'});
     }
     return results;
 }

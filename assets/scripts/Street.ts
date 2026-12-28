@@ -326,13 +326,15 @@ export function obstacle(type:string) {
         m.tube(0x87674d,[[0,.79,-.32],[0,1.05,-.32],[0,1.05,-.50]],.05);
         m.ball(0xffcb5b,0,1.06,.13,.22,.20,.22,18);
     }else if(type==='goose'){
-        for(const s of sides) m.ball(orange,s*.126,.085,.021,.189,.133,.31);
-        m.ball(ivory,0,.409,-.058,.664,.557,.892,20);
-        m.ball(white,.057,.443,-.148,.676,.384,.761,16);
-        m.tube(ivory,[[0,.425,.136],[0,.598,.232],[-.071,.842,.245],[-.148,1.018,.242]],[.209,.144,.119,.138]);
-        m.ball(white,-.16,1.058,.247,.431,.424,.427,20);
-        m.ball(orange,-.244,1.007,.469,.231,.122,.341);
-        for(const s of sides) m.ball(0x2d2222,-.208+s*.144,1.088,.365,.069,.075,.068);
+        // Legacy route ID stays stable; the prop is a short-necked plump duck.
+        for(const side of sides)m.ball(orange,side*.126,.087,.10,.20,.13,.30,16);
+        m.ball(ivory,0,.38,-.06,.69,.56,.91,24);
+        for(const side of sides)m.ball(white,side*.255,.46,-.14,.24,.32,.60,18);
+        m.ball(ivory,0,.61,.24,.36,.37,.38,20);
+        m.ball(white,0,.76,.27,.48,.47,.47,24);
+        m.ball(orange,0,.69,.51,.34,.13,.31,20);
+        for(const side of sides)m.ball(0x2d2222,side*.176,.80,.401,.068,.075,.062,14);
+        m.ball(white,0,.48,-.49,.24,.26,.27,16);
     }else{
         m.box(0xe19b5b,0,.421,0,.989,.832,.836,.053);
         m.box(0xffd590,0,.426,0,.194,.84,.843,.024);

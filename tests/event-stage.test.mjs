@@ -63,3 +63,12 @@ test('models are registered as Cocos TypeScript asset and encounter interactions
     assert.equal(buildEventStage('E06',false).actors.find(a=>a.key==='goose').motion,'slide');
     assert.equal(buildEventStage('E15',true).actors.find(a=>a.key==='cake').motion,'spin');
 });
+
+test('box and duck collision previews have distinct animated, valid native geometry for opening and reveal',()=>{
+ for(const id of ['COLLISION_BOX','COLLISION_DUCK']){
+  const a=buildEventStage(id,false),b=buildEventStage(id,true);
+  for(const stage of [a,b]){let n=verifyMesh(stage.base);for(const actor of stage.actors)n+=verifyMesh(actor.mesh);assert.ok(n<28000)}
+  assert.ok(a.actors.some(v=>v.key===(id==='COLLISION_BOX'?'carton':'duck')));
+  assert.notEqual(geometrySignature(a.base)+a.actors.map(v=>v.x+':'+v.z+':'+geometrySignature(v.mesh)).join(),geometrySignature(b.base)+b.actors.map(v=>v.x+':'+v.z+':'+geometrySignature(v.mesh)).join());
+ }
+});

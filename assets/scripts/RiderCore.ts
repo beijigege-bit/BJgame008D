@@ -332,7 +332,7 @@ const PILOT_ROUTES=[
    [15.5,2,'double','barrier'],[18.7,0,'double','cart'],[21,1,'double','water']],
   stars:[[[.8,1],[1.6,1],[2.4,1]],[[4.35,2],[5.2,1],[6.1,0]],[[16.25,2],[17.05,1],[17.9,0]],[[19.35,0],[20.15,1],[21.35,1]]]},
  {name:'施工绕行',fast:31,coast:38,event:15.5,park:28,
-  gates:[[3.7,2,'single','cone'],[6.4,0,'double','barrier'],[9,1,'double','cart'],[11.6,1,'slow','bump'],[13.6,2,'double','box'],
+  gates:[[3.7,2,'single','goose'],[6.4,0,'double','barrier'],[9,1,'double','cart'],[11.6,1,'slow','bump'],[13.6,2,'double','box'],
    [18,0,'double','cart'],[20.5,1,'double','barrier'],[22.9,2,'double','box'],[25,1,'slow','bump'],[27,0,'double','cone']],
   stars:[[[.8,1],[1.6,1],[2.4,1]],[[4.35,2],[5.15,1],[5.9,0]],[[18.7,0],[19.55,1],[20.85,1]],[[23.5,2],[24.3,1],[26.1,0]]]},
  {name:'雨后街巷',fast:35,coast:43,event:17.7,park:32.6,
@@ -385,7 +385,7 @@ function timingFor(order,index){
 function roadRecords(raw){
  if(!Array.isArray(raw))return [];
  const ids=new Set();return raw.slice(0,12).flatMap(x=>{
-  if(!x||typeof x.id!=='string'||!/^[-_a-zA-Z0-9:]{1,100}$/.test(x.id)||ids.has(x.id)||!['gate','elder','football','tipsy'].includes(x.kind))return [];
+  if(!x||typeof x.id!=='string'||!/^[-_a-zA-Z0-9:]{1,100}$/.test(x.id)||ids.has(x.id)||!['gate','elder','football','tipsy','box','duck'].includes(x.kind))return [];
   ids.add(x.id);return [{id:x.id,kind:x.kind,text:typeof x.text==='string'?x.text.slice(0,100):'',seconds:Math.max(0,Math.min(12,Number(x.seconds)||0)),loss:Math.max(0,Math.min(30,Number(x.loss)||0)),violation:!!x.violation}];
  });
 }

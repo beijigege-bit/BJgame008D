@@ -37,7 +37,7 @@ const storage=new Map();export const sys={localStorage:{getItem:k=>storage.get(k
 `;
 registerHooks({resolve(spec,ctx,next){if(spec==='cc')return {url:'mock:cc',shortCircuit:true};if(spec==='cc/env')return {url:'mock:env',shortCircuit:true};if(ctx.parentURL?.includes('/assets/scripts/')&&/^\.\/\w+$/.test(spec))return next(spec+'.ts',ctx);return next(spec,ctx)},load(url,ctx,next){if(url==='mock:cc')return {format:'module',source:fake,shortCircuit:true};if(url==='mock:env')return {format:'module',source:'export let WECHAT=false,BYTEDANCE=false,HTML5=true,PREVIEW=false,DEBUG=false;export function select(w,d,h,p=false,debug=false){WECHAT=w;BYTEDANCE=d;HTML5=h;PREVIEW=p;DEBUG=debug;}',shortCircuit:true};if(url.includes('/assets/scripts/')&&url.endsWith('.ts'))return {format:'module',source:stripTypeScriptTypes(readFileSync(new URL(url),'utf8').replace(/^ *@(?:ccclass|_decorator.property).*$/gm,''),{mode:'strip'}),shortCircuit:true};return next(url,ctx)}})
 test('native component enters lobby, accepts one system order, displays event, settles and returns without reroll',async()=>{const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts');const r=new RiderEntry();r.onLoad();await new Promise(resolve=>setImmediate(resolve));assert.equal(r.page,'lobby');const first=r.service.pick();assert.equal(first.order.id,'O01');r.dispatch();await r.acceptOrder();assert.equal(r.page,'run');assert.equal(r.service.pick().accepted,true);assert.equal(r.run.assignmentId,first.assignmentId);r.pause();assert.equal(r.page,'pause');r.showRun();
- let count=0;while(r.page==='run'&&count++<1500)r.update(.1);assert.equal(r.page,'event');r.resolve(true);assert.equal(r.page,'reveal');r.showRun();while(r.page==='run'&&count++<2200){r.run.held=true;r.update(.1)}
+ let count=0;while(r.page==='run'&&count++<1500){r.update(.1);if(r.page==='gate'&&r.run.trip.pending?.type==='box'){action(r.modal,'靠边停好，帮忙收拾');action(r.modal,'继续送餐')}}assert.equal(r.page,'event');r.resolve(true);assert.equal(r.page,'reveal');r.showRun();while(r.page==='run'&&count++<2200){r.run.held=true;r.update(.1)}
  assert.equal(r.page,'gate');assert.equal(r.world.trip.pending.incident.kind,'guard');
  const {time,distance}=r.run;
  r.update(.1);assert.equal(r.run.time,time);assert.equal(r.run.distance,distance);
@@ -289,11 +289,12 @@ test('ride sounds follow controls, impacts and page transitions, with persistent
  assert.equal(source('bump').starts,0);
  cross('water',2);cross('box',2);
  assert.equal(source('water').starts,1);assert.equal(source('bump').starts,1);
+ assert.equal(r.page,'gate');action(r.modal,'靠边停好，帮忙收拾');action(r.modal,'继续送餐');const priorEvents=source('event').starts;
  r.onHide();assert.ok(stopped());r.onShow();assert.ok(wind.playing&&rolling.playing);
  r.pause();assert.ok(!wind.playing&&!rolling.playing);
  r.onHide();r.onShow();assert.ok(stopped());
  r.showRun();r.run.distance=r.run.eventAt-.01;r.update(.02);
- assert.equal(source('event').starts,1);assert.ok(!wind.playing&&!rolling.playing);
+ assert.equal(source('event').starts,priorEvents+1);assert.ok(!wind.playing&&!rolling.playing);
  r.resolve(true);assert.equal(source('clear').starts,1);
  r.showRun();toggle();assert.ok(stopped());r.onDestroy();
  const next=new RiderEntry();next.onLoad();await flush();
@@ -804,5 +805,26 @@ test('independent road actors and choices reach native UI, collision feedback an
   skip(run,h.at,25,true);r.update(.03);assert.equal(r.page,'run');assert.equal(run.violations,1);assert.ok(all(r.content).some(n=>n.name==='RoadFlash'));assert.equal(run.roadEvents[0].seconds,7);
   // The late timer is not clamped to zero even though delivery remains playable.
   run.time=-3.2;r.refreshHUD();assert.equal(r.clock.string,'+4s');
+ }finally{r.onDestroy()}
+});
+
+test('actual obstacle impact shows animated collision setup and reveal; decision persists and replay is available',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();r.onLoad();await flush();
+ try{
+  for(const [index,type,kind,title,choice] of [[0,'box','box','纸箱开盲盒','靠边停好，帮忙收拾'],[1,'goose','duck','鸭鸭来碰瓷？','停稳，确认鸭子没事']]){
+   r.service.state=C.empty();r.s.nextOrder=index;r.s.dispatch.cursor=index;r.lobby();r.dispatch();await r.acceptOrder();
+   const run=r.run,o=run.obstacles.find(v=>v.type===type);run.distance=o.at-.025;run.lane=o.lane;run.x=(o.lane-1)*2.25;
+   for(const v of run.obstacles)if(v.at<run.distance)v.hit=true;
+   for(const g of run.pilot.gates)if(g.at<run.distance)g.passed=true;
+   r.update(.03);assert.equal(r.page,'gate');assert.equal(run.trip.pending.type,kind);
+   assert.ok(labelText(r.modal).includes(title));assert.ok(all(r.modal).some(n=>n.name==='EventStudio'));
+   const time=run.time;r.update(.1);assert.equal(run.time,time);
+   action(r.modal,choice);assert.equal(run.roadEvents[0].kind,kind);assert.ok(labelText(r.modal).includes(run.roadEvents[0].text));assert.ok(all(r.modal).some(n=>n.name==='EventStudio'));
+   action(r.modal,'继续送餐');assert.equal(r.page,'run');assert.equal(r.world.eventMotion.length,0);
+   run.distance=run.order.distance;run.rideSeconds=run.timing.deadline-1;
+   const receipt=C.settle(r.s,run.result(true));assert.equal(receipt.roadEvents[0].kind,kind);
+   r.history(C.dayKey(r.service.now()));const row=all(r.content).find(n=>n.name==='EventHistoryRow');assert.ok(row);fire(row);assert.ok(labelText(r.modal).includes(receipt.roadEvents[0].text));
+  }
  }finally{r.onDestroy()}
 });

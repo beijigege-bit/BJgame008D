@@ -107,7 +107,8 @@ export class RideRun {
   if(this.pilot)loss=Math.max(loss,[5,7,9][this.pilot.stage-1]*(this.held?1.4:1));
   const previous=this.quality;this.quality=Math.max(0,this.quality-loss);
   this.time-=1;this.rideSeconds+=1;
-  this.message=o.type==='goose'?'减速礼让，安全通行':'餐品晃动，松开加速';
+  this.message=o.type==='goose'?'紧急刹停，确认鸭子安全':'餐品晃动，松开加速';
+  if(this.trip?.collision(this,o)){this.held=false;this.speed=0;}
   if(this.pilot){
    this.combo=0;this.stumble=.5;this.speed=Math.min(15,this.speed);this.messageFor=1.2;
    this.feedback={kind:'impact',combo:0,loss:Math.max(1,Math.round(previous-this.quality)),milestone:false};
@@ -152,11 +153,13 @@ export class RideRun {
    }
   }
   // Preserve all legacy routes from order four onward, including their collision rules.
-  for(const o of this.obstacles)if(!o.hit&&!o.gateId&&o.at<=this.distance){o.hit=true;if(o.lane!==this.lane)continue;
+  for(const o of this.obstacles)if(!o.hit&&!o.gateId&&o.at<=this.distance){o.hit=true;if(o.at<priorDistance)continue;
+   const actualLane=(o.type==='box'||o.type==='goose')?Math.max(0,Math.min(2,Math.round((priorX+(this.x-priorX)*cross(o.at))/2.25)+1)):this.lane;
+   if(o.lane!==actualLane)continue;
    if(o.type==='bump'&&!this.held){this.message='平稳通过减速带';continue;}
    this.hit(o);
   }
-  if(this.quality<=0||this.expired){this.finished=true;return 'failed'}
+  if(!this.trip?.pending&&(this.quality<=0||this.expired)){this.finished=true;return 'failed'}
   for(const pickup of this.pickups){
    if(pickup.passed||pickup.at>this.distance)continue;
    pickup.passed=true;
@@ -164,6 +167,7 @@ export class RideRun {
    const k=cross(pickup.at),x=priorX+(this.x-priorX)*k;
    if(Math.abs(x-(pickup.lane-1)*2.25)<=.9){pickup.collected=true;this.pickedThisFrame.push(pickup)}
   }
+  if(this.trip?.pending)return 'road';
   if(this.trip){
    const prev=priorDistance*this.worldScale,at=this.distance*this.worldScale;
    this.trip.advance(at,prev);

@@ -1,6 +1,6 @@
-import type {RideRun} from './RideRun';
+import type {RideRun,Obstacle} from './RideRun';
 import {BLOCK,roadSeparated} from './Street';
-import {gateIncidents,elderIncident,incidentResult,dynamicRoadResult} from './RoadIncidents';
+import {gateIncidents,elderIncident,boxIncident,duckIncident,incidentResult,dynamicRoadResult} from './RoadIncidents';
 import type {Incident} from './RoadIncidents';
 
 export type District='estate'|'campus'|'country';
@@ -16,8 +16,8 @@ function seed(s:string){let h=17;for(const c of s)h=(Math.imul(h,31)+c.charCodeA
 export type Leg={area:District,entry:number,exit:number,place:string,incident?:Incident,done:boolean,opening:number,id:string,storyGate?:boolean};
 export type HazardKind='elder'|'football'|'tipsy';
 export type Hazard={id:string,kind:HazardKind,at:number,lane:number,side:number,done:boolean};
-export type RoadOutcome={id:string,kind:'gate'|HazardKind,text:string,seconds:number,loss:number,violation:boolean};
-export type Encounter={type:'gate'|'elder',incident:Incident,at:number,place:string,id:string,leg?:Leg,hazard?:Hazard};
+export type RoadOutcome={id:string,kind:'gate'|HazardKind|'box'|'duck',text:string,seconds:number,loss:number,violation:boolean};
+export type Encounter={type:'gate'|'elder'|'box'|'duck',incident:Incident,at:number,place:string,id:string,leg?:Leg,hazard?:Hazard};
 export class RoadTrip {
  legs:Leg[]=[];
  hazards:Hazard[]=[];
@@ -95,6 +95,16 @@ export class RoadTrip {
   const h=this.hazards.find(h=>h.kind==='elder'&&!h.done&&at>=h.at-4&&at<h.at+.5&&previous<=h.at-4+.1);
   if(h)this.pending={type:'elder',incident:elderIncident,at:h.at,place:'道路礼让',id:h.id,hazard:h};
   for(const other of this.hazards)if(other.kind==='elder'&&!other.done&&at>=other.at+.5)other.done=true;
+ }
+ /** Open a collision story only after RideRun has registered an actual impact.
+  * Slot IDs survive pair checkpoints and prevent repeated modal interruptions. */
+ collision(run:RideRun,o:Obstacle){
+  const type=o.type==='box'?'box':o.type==='goose'?'duck':undefined;
+  if(!type||this.pending)return false;
+  const id='collision-'+type+'-0';
+  if(run.roadEvents.some(v=>v.id.startsWith(id+':')))return false;
+  this.pending={type,incident:type==='box'?boxIncident:duckIncident,at:o.at*run.worldScale,place:'碰撞奇遇',id};
+  return true;
  }
  confirmStoryGate(){const l=this.legs.find(l=>l.storyGate&&!l.done);if(l)l.done=true}
  choose(run:RideRun,index:number){

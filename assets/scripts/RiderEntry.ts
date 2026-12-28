@@ -746,8 +746,9 @@ export class RiderEntry extends Component {
   const run=this.run,trip=run?.trip,enc=trip?.pending,e=enc?.incident;
   if(!run||!trip||!enc||!e)return;
   this.page='gate';run.held=false;run.speed=0;this.shade();const p=this.modal;this.sounds.play('event');
-  const isGate=enc.type==='gate',remain=()=>run.overtime?'已超时 '+run.overtime+' 秒':'剩余 '+Math.ceil(run.time)+' 秒';
-  this.infoPill(p,(isGate?enc.place+' · 门岗临停':'道路突发 · 停车礼让')+'   '+remain(),90,144,560,57,'#ffefcd',INK,26);
+  const isGate=enc.type==='gate',isCollision=enc.type==='box'||enc.type==='duck',studioId=enc.type==='box'?'COLLISION_BOX':'COLLISION_DUCK',remain=()=>run.overtime?'已超时 '+run.overtime+' 秒':'剩余 '+Math.ceil(run.time)+' 秒';
+  this.infoPill(p,(isGate?enc.place+' · 门岗临停':isCollision?'碰撞奇遇 · 靠边停稳':'道路突发 · 停车礼让')+'   '+remain(),90,144,560,57,'#ffefcd',INK,26);
+  if(isCollision)this.eventStage({id:studioId},77,300,586);
   const y=e.choices.length>2?713:824;
   this.shell(p,36,y,668,1260-y);this.titleCard(e.title,'gold',y-42,492,37);
   this.text(p,e.story,77,y+59,586,104,30,INK,true);
@@ -756,7 +757,8 @@ export class RiderEntry extends Component {
    if(this.page!=='gate'||this.run!==run)return;
    const answer=trip.choose(run,i);if(!answer)return;
    this.recorder.mark(this.attempt);this.shade();
-   this.shell(p,36,835,668,368);this.titleCard((isGate?'门岗':'礼让')+'用时 '+answer.seconds+' 秒',answer.violation?'coral':'gold',789,446,37);
+   if(isCollision){this.infoPill(p,'碰撞奇遇 · '+remain(),90,144,560,57,'#ffefcd',INK,26);this.eventStage({id:studioId},77,300,586,true)}
+   this.shell(p,36,835,668,368);this.titleCard((isGate?'门岗':isCollision?'处理':'礼让')+'用时 '+answer.seconds+' 秒',answer.violation?'coral':'gold',789,446,37);
    this.text(p,answer.text,78,890,584,105,30,INK,true);
    this.text(p,remain()+(answer.loss?' · 餐品 -'+answer.loss+'%':''),80,998,580,53,26,run.time<=8?'#b44c31':GREEN,true);
    this.clayButton(p,run.expired||run.quality<=0?'查看结果':'继续送餐',85,1065,570,94,'gold',()=>{
@@ -1157,13 +1159,15 @@ export class RiderEntry extends Component {
   }
   return sheet;
  }
- private eventHistory(r:any,day:string|null,index:number){
+ private eventHistory(r:any,day:string|null,index:number,detailPage=0){
   this.shade();const p=this.modal;
   const entries=[...(r.eventResultText?[{title:r.eventTitle||'骑手奇遇',tag:r.eventPhase==='parked'?'停车交付':'骑行途中',text:r.eventResultText}]:[]),
-   ...(Array.isArray(r.roadEvents)?r.roadEvents.map((v:any)=>({title:{gate:'门岗通行',elder:'道路礼让',football:'足球突发',tipsy:'醉汉避让'}[v.kind]||'道路事件',tag:'耗时 '+v.seconds+' 秒'+(v.loss?' · 餐损 '+v.loss+'%':''),text:v.text})):[])];
-  const list=entries.slice(0,4),height=250+list.length*160,top=Math.max(165,(H-height)/2);
+   ...(Array.isArray(r.roadEvents)?r.roadEvents.map((v:any)=>({title:{gate:'门岗通行',elder:'道路礼让',football:'足球突发',tipsy:'醉汉避让',box:'纸箱盲盒',duck:'鸭鸭来碰瓷'}[v.kind]||'道路事件',tag:'耗时 '+v.seconds+' 秒'+(v.loss?' · 餐损 '+v.loss+'%':''),text:v.text})):[])];
+  const lastPage=Math.max(0,Math.ceil(entries.length/4)-1);detailPage=Math.max(0,Math.min(lastPage,detailPage));
+  const list=entries.slice(detailPage*4,detailPage*4+4),height=250+list.length*160,top=Math.max(165,(H-height)/2);
   this.refCard(p,36,top,668,height,35);this.refCard(p,75,top-48,590,94,30,'refGold');
   this.refText(p,'奇遇回放',89,top-31,562,65,40,'#754e22',true,Label.HorizontalAlign.CENTER);
+  if(lastPage){this.refBtn(p,'‹',76,top+12,65,45,'refCream',()=>this.eventHistory(r,day,index,detailPage-1),29,'#6e4c25');this.refText(p,(detailPage+1)+'/'+(lastPage+1),153,top+12,432,42,24,'#946d43',true,Label.HorizontalAlign.CENTER);this.refBtn(p,'›',599,top+12,65,45,'refCream',()=>this.eventHistory(r,day,index,detailPage+1),29,'#6e4c25')}
   list.forEach((v,i)=>{
    const y=top+66+i*160;this.refCard(p,72,y,596,146,25,'refCream');
    this.icon(p,'message',110,y+35,36);

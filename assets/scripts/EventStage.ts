@@ -238,7 +238,7 @@ function note(m:ClayMesh,x:number,y:number,z:number,c=cream){
 
 export const EVENT_STAGE_IDS=Array.from({length:15},(_,i)=>'E'+String(i+1).padStart(2,'0'));
 export function buildEventStage(id:string,reveal:boolean):EventStage {
-    if(!EVENT_STAGE_IDS.includes(id))throw Error('unknown encounter '+id);
+    if(!EVENT_STAGE_IDS.includes(id)&&!['COLLISION_BOX','COLLISION_DUCK'].includes(id))throw Error('unknown encounter '+id);
     const m=new ClayMesh(),actors:EventActor[]=[];
     const actor:ActorBuilder=(key,x,y,z,motion,amplitude,speed,draw,axis,yaw,phase)=>{
         const mesh=new ClayMesh();draw(mesh);
@@ -246,6 +246,45 @@ export function buildEventStage(id:string,reveal:boolean):EventStage {
     };
     platform(m);
     switch(id){
+        case 'COLLISION_BOX': {
+            floor(m,0xa5b7af);m.box(0xe8d6b7,0,.287,-1.06,4.06,.12,.58,.05,3);
+            for(const x of [-1.45,-.45,.55,1.55])m.box(ivory,x,.289,.12,.48,.018,.075,.02);
+            actor('rider',-1.18,.30,.46,'bob',.018,1.5,v=>backRider(v,.88),undefined,-24);
+            actor('bag',-.33,.30,.81,'sway',2,1.35,v=>packet(v,0,0,0,1.05),'z');
+            actor('carton',.83,.29,-.15,'sway',reveal?1.1:5.2,1.3,v=>{
+                // Hollow carton, bent lid flaps, packing tape and a shipping label.
+                v.box(0xbf8d59,0,.065,0,1.04,.13,.86,.045,3);
+                for(const x of [-.47,.47])v.box(0xe3b37b,x,.39,0,.11,.67,.86,.036,3);
+                for(const z of [-.39,.39])v.box(0xd8a26a,0,.39,z,1.03,.67,.10,.035,3);
+                for(const x of [-.69,.69])v.box(0xe8bd87,x,.73,0,.43,.07,.86,.03,3);
+                v.box(ivory,.21,.49,.452,.32,.17,.02,.024);
+                for(let i=0;i<6;i++)v.box(ink,.10+i*.043,.49,.468,.018,.104,.01,.004);
+                parcel(v,0,.13,0,.80);
+            },'z',-16);
+            for(let i=0;i<3;i++)actor('looseBox'+i,.48+i*.48,.29,reveal?.54:.88-i*.49,'bob',.026,1.1+i*.2,v=>parcel(v,0,0,0,.53+i*.12),undefined,19*i);
+            actor('response',1.43,1.76,-.55,'bob',.075,1.7,v=>badge(v,0,0,0,reveal,1.04));
+            break;
+        }
+        case 'COLLISION_DUCK': {
+            floor(m,0x9eb4af);m.box(0xe8d6b7,0,.29,-.82,4.05,.10,.91,.06,3);
+            m.box(mint,0,.36,-1.27,4.05,.15,.39,.065,3);plant(m,-1.55,.42,-1.15,.60);
+            actor('rider',-1.23,.30,.49,'bob',.018,1.5,v=>backRider(v,.91),undefined,-22);
+            actor('bag',-.38,.30,.86,'sway',1.8,1.2,v=>packet(v,0,0,0,1.04),'z');
+            actor('duck',reveal?1.32:.72,.30,reveal?-.56:.28,'slide',reveal?.23:.10,1.8,v=>{
+                const c=ivory;v.ball(c,0,.40,-.05,.87,.72,1.04,24);
+                for(const x of [-1,1]){
+                    v.ball(cream,x*.33,.47,-.16,.30,.41,.69,18);
+                    v.ball(honey,x*.18,.10,.09,.25,.14,.35,16);
+                    v.ball(ink,x*.19,.89,.48,.067,.075,.064,14);
+                }
+                v.ball(c,0,.78,.28,.54,.54,.51,24);
+                v.ball(honey,0,.72,.56,.38,.14,.32,20);
+                v.ball(c,0,.53,-.51,.32,.33,.29,18);
+            },'x',reveal?51:-20);
+            actor('response',1.29,1.71,-.58,'bob',.075,1.7,v=>badge(v,0,0,0,reveal,1.04));
+            if(reveal){m.ball(0xd7a654,1.50,.34,.62,.58,.17,.58,20);m.ball(0xcce9ee,1.50,.43,.62,.41,.028,.41,20)}
+            break;
+        }
         case 'E01': { // Wrong tree directions, then the address marker.
             floor(m,0xd0e1ad);m.box(0xe6d6b8,0,.286,.46,3.15,.028,.66,.09);
             for(let i=0;i<3;i++)actor('tree'+i,(i-1)*1.36,.29,-.64,'sway',2.4+i*.4,.7+i*.1,v=>tiltedTree(v,i===1?-1:1,i===1?mint:green,.89),'z');

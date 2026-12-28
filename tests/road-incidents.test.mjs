@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {gateIncidents,elderIncident,incidentResult} from '../assets/scripts/RoadIncidents.ts';
+import {gateIncidents,elderIncident,collisionIncidents,incidentResult,validateRoadEvents} from '../assets/scripts/RoadIncidents.ts';
 
 test('six entrance-only scenarios are distinct from the independent pedestrian incident',()=>{
     assert.equal(gateIncidents.length,6);
@@ -53,4 +53,23 @@ test('210 authored outcome texts are unique across all 15 choices, with tier exp
     }
     assert.equal(incidentResult(elderIncident,-1,0,'seed'),undefined);
     assert.equal(incidentResult(elderIncident,3,0,'seed'),undefined);
+});
+
+test('collision stories contain 56 distinct outcomes; deterministic save validation covers both slots and all four tiers',()=>{
+ const all=collisionIncidents.flatMap(e=>e.choices.flatMap(c=>c.results));
+ assert.equal(all.length,56);assert.equal(new Set(all).size,56);
+ for(const e of collisionIncidents)for(let action=0;action<e.choices.length;action++)for(let tier=0;tier<4;tier++){
+  const seen=new Set();const slot='collision-'+e.kind+'-0';
+  for(let i=0;i<300;i++){
+   const key='test-'+i,v=incidentResult(e,action,tier,key+'|'+slot),id=slot+':'+v.id;
+   const [saved]=validateRoadEvents([{id,text:'tampered',seconds:0}],tier,key);
+   assert.equal(saved.text,v.text);assert.equal(saved.seconds,v.seconds);assert.equal(saved.kind,e.kind);
+   seen.add(v.id);
+  }
+  assert.equal(seen.size,11+tier);
+ }
+ const key='x',e=collisionIncidents[0],slot='collision-box-0';
+ const a=incidentResult(e,0,0,key+'|'+slot),b=incidentResult(e,1,0,key+'|'+slot);
+ assert.throws(()=>validateRoadEvents([{id:slot+':'+a.id},{id:slot+':'+b.id}],0,key),/duplicate road incident/);
+ assert.throws(()=>validateRoadEvents([{id:'collision-duck-0:'+a.id}],0,key),/invalid road incident/);
 });
