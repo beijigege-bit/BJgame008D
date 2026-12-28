@@ -34,6 +34,11 @@ export class RiderEntry extends Component {
  private clay:EffectAsset|null=null;
  @_decorator.property(Texture2D)
  private uiTexture!:Texture2D;
+ @_decorator.property(Texture2D)
+ private loadingBackground:Texture2D|null=null;
+ @_decorator.property(Texture2D)
+ private loadingLogo:Texture2D|null=null;
+ private bootFrames:SpriteFrame[]=[];private bootBackground?:Node;private bootBar?:UITransform;private bootMarker?:Node;private bootStatus?:Label;private bootPercent?:Label;private bootTip?:Label;private bootRetry?:Node;private bootAttempt=0;
  private ui!:ClayUI;
  private canvas!:Node;private content!:Node;private modal!:Node;private world!:RiderWorld;
  private sounds!:RiderAudio;
@@ -115,7 +120,7 @@ export class RiderEntry extends Component {
  private infoPill(p:Node,txt:string,x:number,y:number,w:number,h:number,hex='#f4dfbb',c=INK,size=23){
   this.panel(p,x,y,w,h,hex,h/2,'#fff8e8');this.text(p,txt,x+8,y+2,w-16,h-4,size,c,true)
  }
- private clear(){this.historyViewport=undefined;this.businessBody=this.businessFooter=undefined;this.comboPulse=0;this.clearPilotFeedback();this.comboLabel=undefined;this.phaseLabel=undefined;this.clearXPFeedback();this.xpHud=undefined;this.xpIcon=undefined;this.resetInput();this.accelerator=undefined;this.wind=[];this.top=this.bottom=undefined;this.content.active=true;this.content.destroyAllChildren();this.modal.destroyAllChildren();this.hud=undefined;this.clock=undefined;this.speed=undefined;this.tip=undefined;this.bar=undefined;this.meter=undefined;this.pointer=undefined;this.progressText=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.shareButton=undefined;this.recordLabel=undefined;}
+ private clear(){for(const f of this.bootFrames)f.destroy();this.bootFrames=[];this.bootBackground=this.bootMarker=this.bootRetry=undefined;this.bootStatus=this.bootPercent=this.bootTip=undefined;this.bootBar=undefined;this.historyViewport=undefined;this.businessBody=this.businessFooter=undefined;this.comboPulse=0;this.clearPilotFeedback();this.comboLabel=undefined;this.phaseLabel=undefined;this.clearXPFeedback();this.xpHud=undefined;this.xpIcon=undefined;this.resetInput();this.accelerator=undefined;this.wind=[];this.top=this.bottom=undefined;this.content.active=true;this.content.destroyAllChildren();this.modal.destroyAllChildren();this.hud=undefined;this.clock=undefined;this.speed=undefined;this.tip=undefined;this.bar=undefined;this.meter=undefined;this.pointer=undefined;this.progressText=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.shareButton=undefined;this.recordLabel=undefined;}
  private shade(){this.plotPunch=undefined;this.clearPilotFeedback();this.clearXPFeedback();this.resetInput();this.sounds.stopRide();this.shareButton=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.recordLabel=undefined;this.modal.destroyAllChildren();this.content.active=false;this.world.hidePreview();const n=this.panel(this.modal,-W,-H,W*3,H*3,'#35221752',0,'');n.on(Node.EventType.TOUCH_START,(e:EventTouch)=>e.propagationStopped=true)}
  private async action(fn:()=>Promise<void>){if(this.busy)return;this.busy=true;try{await fn()}catch(e){this.notice(String((e as Error)?.message||e))}finally{this.busy=false}}
  private notice(msg:string){
@@ -137,16 +142,15 @@ export class RiderEntry extends Component {
   this.recorder=this.platform.makeRecorder((r)=>this.refreshRecording(r));this.platform.init();if(this.platform.keepAwake)void this.platform.setKeepAwake(true,false);
   input.on(Input.EventType.TOUCH_START,this.touchStart,this);input.on(Input.EventType.TOUCH_MOVE,this.touchMove,this);input.on(Input.EventType.TOUCH_END,this.touchEnd,this);input.on(Input.EventType.TOUCH_CANCEL,this.touchEnd,this);input.on(Input.EventType.KEY_DOWN,this.keyDown,this);input.on(Input.EventType.KEY_UP,this.keyUp,this);
   game.on(Game.EVENT_HIDE,this.onHide,this);game.on(Game.EVENT_SHOW,this.onShow,this);
-  for(const key of ['PlotSetupA','PlotSetupB','PlotReveal'])resources.load('events/'+key+'/texture',Texture2D,(err,tex)=>{if(!err&&tex&&this.node.isValid)this.plotTextures.set(key,tex)});
-  this.loading();void this.action(async()=>{await this.service.init();this.lobby()});
+  void this.startLoading();
  }
- private reframe(){this.resetInput();this.world.frame(!!this.run);this.anchorControls()}
+ private reframe(){this.resetInput();this.world.frame(!!this.run);this.anchorControls();if(this.page==='loading')this.fitLoadingBackground()}
  // SHOW_ALL keeps the world centred. Use some of the extra height on tall phones
  // while leaving space for the system status area and home indicator.
  private anchorControls(){
   const {width,height}=screen.windowSize;
   const insets=this.platform.insets();
-  const {top,bottom}=controlAnchors(width,height,W,H,insets,this.businessBody?W:520);
+  const {top,bottom}=controlAnchors(width,height,W,H,insets,this.page==='loading'?700:this.businessBody?W:520);
   this.top?.setPosition(0,top,0);
   this.bottom?.setPosition(0,bottom,0);
   if(this.businessBody&&this.businessFooter){
@@ -166,7 +170,7 @@ export class RiderEntry extends Component {
   this.anchorControls();
   return {top:this.top,bottom:this.bottom};
  }
- onDestroy(){view.off('canvas-resize',this.reframe,this);input.off(Input.EventType.TOUCH_START,this.touchStart,this);input.off(Input.EventType.TOUCH_MOVE,this.touchMove,this);input.off(Input.EventType.TOUCH_END,this.touchEnd,this);input.off(Input.EventType.TOUCH_CANCEL,this.touchEnd,this);input.off(Input.EventType.KEY_DOWN,this.keyDown,this);input.off(Input.EventType.KEY_UP,this.keyUp,this);game.off(Game.EVENT_HIDE,this.onHide,this);game.off(Game.EVENT_SHOW,this.onShow,this);this.sounds.dispose();this.recorder.dispose();this.platform.dispose();this.studioFrame?.destroy();for(const f of this.plotFrames.values())f.destroy();this.plotFrames.clear();this.plotTextures.clear();this.ui.destroy();this.world.destroy()}
+ onDestroy(){view.off('canvas-resize',this.reframe,this);input.off(Input.EventType.TOUCH_START,this.touchStart,this);input.off(Input.EventType.TOUCH_MOVE,this.touchMove,this);input.off(Input.EventType.TOUCH_END,this.touchEnd,this);input.off(Input.EventType.TOUCH_CANCEL,this.touchEnd,this);input.off(Input.EventType.KEY_DOWN,this.keyDown,this);input.off(Input.EventType.KEY_UP,this.keyUp,this);game.off(Game.EVENT_HIDE,this.onHide,this);game.off(Game.EVENT_SHOW,this.onShow,this);this.sounds.dispose();this.recorder.dispose();this.platform.dispose();this.studioFrame?.destroy();this.bootAttempt++;for(const f of this.bootFrames)f.destroy();this.bootFrames=[];for(const f of this.plotFrames.values())f.destroy();this.plotFrames.clear();this.plotTextures.clear();this.ui.destroy();this.world.destroy()}
  private onHide(){this.hidden=true;this.sounds.hide();this.resetInput();if(this.mini)this.mini.held=false;this.recorder.hide()}
  private onShow(){this.hidden=false;this.sounds.show();this.recorder.show();if(this.platform.keepAwake)void this.platform.setKeepAwake(true,false);this.anchorControls();if(this.page==='lobby')this.lobby();else if(this.page==='dispatch')this.dispatch()}
  private resetInput(){
@@ -234,14 +238,87 @@ export class RiderEntry extends Component {
   if(this.run)this.run.held=!!this.drag;
   if(this.mini)this.mini.held=false;
  }
+ /** The two branding textures are first-scene references, so they are already
+  * available as soon as Creator's engine splash hands over. Never fetch them
+  * remotely or display a stretched background on tall/short phones. */
+ private bootSprite(parent:Node,name:string,texture:Texture2D|null,x:number,y:number,w:number,h:number):Node{
+  const n=this.nodeAt(parent,name,x,y,w,h);
+  if(texture){const f=new SpriteFrame();f.texture=texture;f.packable=false;f.rect=new Rect(0,0,texture.width||w,texture.height||h);f.originalSize=new Size(texture.width||w,texture.height||h);this.bootFrames.push(f);
+   const sp=n.addComponent(Sprite);sp.sizeMode=Sprite.SizeMode.CUSTOM;sp.spriteFrame=f;
+   n.getComponent(UITransform)!.setContentSize(w,h);
+  }
+  return n;
+ }
+ private fitLoadingBackground(){
+  if(!this.bootBackground?.isValid)return;
+  const {width,height}=screen.windowSize,fit=Math.min(width/W,height/H)||1;
+  const vw=width/fit||W,vh=height/fit||H,cover=Math.max(vw/W,vh/H,1);
+  this.bootBackground.getComponent(UITransform)!.setContentSize(W*cover,H*cover);
+ }
  private loading(){
   this.clear();this.page='loading';const p=this.content;
-  this.shell(p,64,401,612,510);
-  this.icon(p,'bike',370,464,98);
-  this.text(p,GAME_TITLE,85,524,570,84,49,INK,true);
-  this.shell(p,111,628,518,88,'well',28);
-  this.text(p,'正在连接骑手系统…',126,639,488,65,29,'#8d6b4c',true);
-  this.clayButton(p,'重试连接',145,779,450,88,'gold',()=>void this.action(async()=>{await this.service.init();this.lobby()}),undefined,32);
+  // Background fills the actual visible area while the foreground uses the
+  // established 740 × 1334 design and capsule/home-indicator safe anchors.
+  const bg=this.bootSprite(p,'LoadingArtwork',this.loadingBackground,W/2,H/2,W,H);this.bootBackground=bg;
+  if(!this.loadingBackground)this.panel(bg,-W*2,-H*2,W*5,H*5,'#f7d794',0);
+  this.fitLoadingBackground();
+  const {top,bottom}=this.controls();
+  // The title is independent transparent art with an unchanged aspect ratio.
+  if(this.loadingLogo)this.bootSprite(top,'LoadingBrandLogo',this.loadingLogo,370,235,518,518*438/670);
+  else this.softShadow(this.text(top,GAME_TITLE,75,120,590,175,69,'#805024',true),'#fff4d0',4,2);
+  // Soft ivory pocket at the bottom; the city art remains the dominant image.
+  this.shell(bottom,55,1074,630,192,'outer',36);
+  this.icon(bottom,'parcel',105,1118,66);
+  this.bootStatus=this.text(bottom,'正在准备骑手系统…',150,1094,365,45,27,'#735037',true,Label.HorizontalAlign.LEFT);
+  this.bootPercent=this.text(bottom,'0%',525,1093,127,48,34,'#288470',true,Label.HorizontalAlign.RIGHT);
+  this.surface(bottom,'track',87,1149,566,45);
+  const fill=this.nodeAt(bottom,'LoadingProgressFill',96,1171.5,548,28);
+  this.bootBar=this.ui.skin(fill,'greenBar',548,28);
+  this.bootMarker=this.nodeAt(bottom,'LoadingProgressMarker',96,1171.5,49,49);
+  this.icon(this.bootMarker,'bike',W/2,H/2,46);
+  this.bootTip=this.text(bottom,'手稳，心态稳，千万别洒！',91,1210,558,40,23,'#997044',true);
+  this.bootRetry=this.clayButton(bottom,'重试连接',157,1200,426,59,'gold',()=>void this.startLoading(),undefined,30).n;
+  this.bootRetry.active=false;
+  this.setLoadingProgress(30,'正在连接骑手系统…');
+ }
+ private setLoadingProgress(percent:number,status:string){
+  if(this.page!=='loading')return;
+  const value=Math.max(0,Math.min(100,Math.round(percent)));
+  if(this.bootStatus?.node.isValid)this.bootStatus.string=status;
+  if(this.bootPercent?.node.isValid)this.bootPercent.string=value+'%';
+  if(this.bootBar?.node.isValid){
+   const width=548*value/100;this.bootBar.node.active=width>0;
+   this.bootBar.node.setPosition(width/2,0,0);
+   this.bootBar.setContentSize(width/this.bootBar.node.scale.x,this.bootBar.height);
+  }
+  if(this.bootMarker?.isValid){this.bootMarker.active=value>0;this.bootMarker.setPosition(96-W/2+548*value/100,H/2-1171.5,0)}
+ }
+ private async startLoading(){
+  if(this.busy)return;
+  await this.action(async()=>{
+   const attempt=++this.bootAttempt;this.loading();let loaded=0,ready=false,failed=false;
+   const keys=['PlotSetupA','PlotSetupB','PlotReveal'];
+   const current=()=>this.node.isValid&&attempt===this.bootAttempt&&this.page==='loading';
+   const update=()=>{if(current()&&!failed)this.setLoadingProgress(30+loaded*10+(ready?40:0),ready?'正在整理奇遇素材…':'正在连接骑手系统…')};
+   // Advance only on completed milestones, not a fake timer. Optional comic
+   // textures failing warm-up can still be fetched by their individual event.
+   const art=keys.map(key=>new Promise<void>(resolve=>{
+    const done=()=>{loaded++;update();resolve()};
+    if(this.plotTextures.has(key)){done();return}
+    resources.load('events/'+key+'/texture',Texture2D,(err,tex)=>{if(!err&&tex&&this.node.isValid)this.plotTextures.set(key,tex);done()});
+   }));
+   try{
+    await this.service.init();ready=true;update();
+    await Promise.all(art);
+    if(!current())return;
+    this.setLoadingProgress(100,'骑手系统已就绪！');
+    this.lobby();
+   }catch{
+    failed=true;if(!current())return;
+    this.setLoadingProgress(30+loaded*10,'连接失败，请重试');
+    if(this.bootRetry?.isValid)this.bootRetry.active=true;if(this.bootTip?.node.isValid)this.bootTip.node.active=false;
+   }
+  })
  }
  private image(p:Node,kind:Icon,x:number,y:number,w:number,h:number){
   const n=this.nodeAt(p,kind,x,y,w,h);

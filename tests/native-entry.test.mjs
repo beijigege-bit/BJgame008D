@@ -863,3 +863,31 @@ test('open and protected segments constrain native drag, repeated lane input, ri
   assert.equal(run.shift(1),true);assert.equal(run.lane,1);assert.equal(run.boundaryHint,'');
  }finally{ui.onDestroy()}
 });
+
+test('branded loading screen tracks actual warm-up milestones and service readiness; background covers tall and compact viewports',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{screen,resources,UITransform,Sprite}=await import('cc');
+ const r=new RiderEntry();r.loadingBackground={width:740,height:1334};r.loadingLogo={width:670,height:438};
+ const original=resources.load,oldSize={...screen.windowSize},jobs=new Map();let completeSession;
+ r.service.init=()=>new Promise(resolve=>{completeSession=resolve});
+ resources.load=(path,type,cb)=>path.startsWith('events/Plot')?jobs.set(path,cb):original(path,type,cb);
+ try{
+  r.onLoad();assert.equal(r.page,'loading');assert.equal(r.bootPercent.string,'30%');assert.equal(jobs.size,3);assert.equal(r.bootRetry.active,false);
+  const art=all(r.content).find(n=>n.name==='LoadingArtwork'),logo=all(r.content).find(n=>n.name==='LoadingBrandLogo');
+  assert.ok(art.getComponent(Sprite).spriteFrame.texture===r.loadingBackground);assert.ok(logo.getComponent(Sprite).spriteFrame.texture===r.loadingLogo);
+  for(const [width,height] of [[375,812],[360,640],[740,1334],[768,1024]]){
+   screen.windowSize={width,height};r.reframe();const fit=Math.min(width/740,height/1334),tr=art.getComponent(UITransform);assert.ok(tr.width+1e-6>=width/fit);assert.ok(tr.height+1e-6>=height/fit);
+  }
+  const [first,second,third]=[...jobs.values()];first(null,{width:1446,height:840});assert.equal(r.bootPercent.string,'40%');
+  completeSession();await flush();assert.equal(r.page,'loading');assert.equal(r.bootPercent.string,'80%');
+  second(Error('optional preload failed'));assert.equal(r.bootPercent.string,'90%');assert.equal(r.page,'loading');
+  third(null,{width:1446,height:840});await flush();assert.equal(r.page,'lobby');assert.equal(r.bootFrames.length,0);
+ }finally{resources.load=original;screen.windowSize=oldSize;r.onDestroy()}
+});
+test('loading retry only appears after connection error and returns to lobby after successful retry',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts');const r=new RiderEntry();let tries=0;
+ r.service.init=async()=>{if(++tries===1)throw Error('offline')};
+ try{
+  r.onLoad();await flush();assert.equal(r.page,'loading');assert.equal(r.bootRetry.active,true);assert.equal(r.bootTip.node.active,false);assert.ok(r.bootStatus.string.includes('连接失败'));
+  action(r.content,'重试连接');await flush();assert.equal(tries,2);assert.equal(r.page,'lobby');
+ }finally{r.onDestroy()}
+});

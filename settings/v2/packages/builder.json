@@ -36,5 +36,23 @@
         }
       }
     }
+  },
+  "splash-setting": {
+    "logo": {
+      "type": "custom",
+      "image": "project://settings/rider_splash_logo.png"
+    },
+    "background": {
+      "type": "custom",
+      "color": {
+        "x": 1,
+        "y": 0.945,
+        "z": 0.79,
+        "w": 1
+      },
+      "image": "project://settings/rider_splash_bg.jpg"
+    },
+    "totalTime": 500,
+    "displayRatio": 0.8
   }
 }

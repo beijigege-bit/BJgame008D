@@ -102,6 +102,8 @@
     "__type__": "c4105eSyWlEyITDe103przN",
     "clay": {"__uuid__": "7abef94a-62c6-4dbf-b43b-42eeab938841", "__expectedType__": "cc.EffectAsset"},
     "uiTexture": {"__uuid__": "4638414c-dffa-42b7-8281-d696d0ee1ee9@6c48a", "__expectedType__": "cc.Texture2D"},
+    "loadingBackground": {"__uuid__": "874b5583-95cb-4590-a64a-2763fce44f22@6c48a", "__expectedType__": "cc.Texture2D"},
+    "loadingLogo": {"__uuid__": "8e31255a-256c-4c64-a41a-2d18b9184c11@6c48a", "__expectedType__": "cc.Texture2D"},
     "_name": "",
     "_objFlags": 0,
     "node": {

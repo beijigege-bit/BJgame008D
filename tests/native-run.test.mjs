@@ -12,3 +12,16 @@ test('creator start scene binds the native RiderEntry UUID and legacy event imag
  let p=JSON.parse(readFileSync(new URL('package.json',root),'utf8'));assert.equal(p.creator.version,'3.8.8');const dir=new URL('assets/resources/events/',root),images=readdirSync(dir).filter(f=>f.endsWith('.jpg'));assert.equal(images.length,18);assert.ok(['PlotSetupA.jpg','PlotSetupB.jpg','PlotReveal.jpg'].every(f=>images.includes(f)));
  for(const f of images){let m=JSON.parse(readFileSync(new URL(f+'.meta',dir),'utf8'));assert.equal(m.userData.redirect,m.uuid+'@6c48a');assert.equal(m.subMetas['6c48a'].userData.imageUuidOrDatabaseUri,m.uuid)}
 })
+
+test('Creator splash configuration and first-scene branding dependencies refer to actual PNG/JPEG assets',()=>{
+ const root=new URL('../',import.meta.url),builder=JSON.parse(readFileSync(new URL('settings/v2/packages/builder.json',root),'utf8'));
+ const s=builder['splash-setting'];assert.equal(s.logo.type,'custom');assert.equal(s.background.type,'custom');assert.equal(s.totalTime,500);
+ const load=uri=>readFileSync(new URL(uri.replace('project://',''),root));
+ assert.deepEqual(load(s.logo.image),load('project://assets/resources/branding/loading_logo.png'));
+ assert.equal(load(s.logo.image).subarray(1,4).toString(),'PNG');assert.equal(load(s.background.image)[0],255);
+ const scene=JSON.parse(readFileSync(new URL('assets/scenes/Rider.scene',root),'utf8')),entry=scene[3];
+ for(const [field,name] of [['loadingLogo','loading_logo.png'],['loadingBackground','loading_bg.jpg']]){
+  const m=JSON.parse(load('project://assets/resources/branding/'+name+'.meta').toString());
+  assert.equal(entry[field].__uuid__,m.uuid+'@6c48a');assert.equal(entry[field].__expectedType__,'cc.Texture2D');
+ }
+});
