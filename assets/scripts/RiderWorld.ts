@@ -1,5 +1,6 @@
 import {Camera,Color,EffectAsset,isValid,Layers,Material,Mesh,MeshRenderer,Node,RenderTexture,utils,screen,Vec3} from 'cc';
 import type {RideRun,Obstacle,ExperiencePickup,PilotGate} from './RideRun';
+import {FEEL,damp} from './RideFeel';
 import {ClayMesh} from './ClayMesh';
 import * as courier from './Courier';
 import {block,obstacle,parking,worldLaneX,worldRideX,ridingLean,BLOCK,BLOCKS,route,trafficBody,trafficWheel,experienceStar,experienceShadow,pilotMarker} from './Street';
@@ -51,6 +52,8 @@ export class RiderWorld {
     private rush=0;
     private worldScale=STREET_UNITS_PER_METRE;
     private impactPulse=0;
+    private impactStrength=1;private cameraLane=0;private drivePose=0;private feelVisual=false;
+    private impactVisual?:{obstacle:Obstacle;age:number};
     private pilotMarkers:{gate:PilotGate,node:Node,lane:number,at:number}[]=[];
     private riding=false;
     private cargo?:Node;
@@ -378,11 +381,22 @@ export class RiderWorld {
         }
         const pace=run&&!run.finished?Math.max(0,Math.min(1,run.speed/25)):0;
         this.impactPulse=Math.max(0,this.impactPulse-step*2.25);
-        const jolt=this.impactPulse*Math.sin(t*29);
+        const jolt=this.impactPulse*this.impactStrength*Math.sin(t*29);
         const swing=this.riding?Math.sin(t*6.5)*2.2*pace+this.lastLean*(run?.pilot?.stage ? .36:.27)+jolt*13:Math.sin(t*1.9)*.8;
         this.cargo?.setRotationFromEuler(0,0,swing);
         this.soup?.setRotationFromEuler(Math.sin(t*5.4)*pace*2+jolt*8,0,-swing*.75);
         this.duck?.setRotationFromEuler(0,0,(t*(this.riding?280+pace*420:105))%360);
+        const impact=this.impactVisual;
+        if(impact){
+            impact.age+=step;
+            const n=this.obstacles.get(impact.obstacle),body=this.obstacleVisual.get(impact.obstacle);
+            if(impact.age>=.28||!n?.isValid||!body?.isValid){if(n?.isValid)n.active=false;this.impactVisual=undefined}
+            else{
+                const k=impact.age/.28,decay=1-k;
+                if(impact.obstacle.type==='water'){const spread=1+.16*Math.sin(Math.PI*k);body.setScale(spread,1,spread)}
+                else if(impact.obstacle.type!=='bump'){body.setPosition(.12*decay*Math.sin(k*15),.19*Math.sin(Math.PI*k),0);body.setRotationFromEuler(7*decay*Math.sin(k*12),0,19*decay*Math.sin(k*10))}
+            }
+        }
         for(const [hazard,body] of this.obstacleVisual){
             if(!body.isValid||hazard.hit)continue;
             if(hazard.type==='goose'){
@@ -435,12 +449,13 @@ export class RiderWorld {
     }
 
     // Two-link inverse kinematics keep the knees bent forward and shoes on the pedals.
-    private pose(travel:number,lean:number){
+    private pose(travel:number,lean:number,drive=0){
         const bike=this.gear===0;
         const spin=travel/(bike?.43:.33);
         for(const w of this.wheels) w.setRotationFromEuler(-spin*DEG,0,0);
         const bob=Math.sin(travel*2.4);
         this.torso.setPosition(0,.012*bob,0);
+        this.torso.setRotationFromEuler(-drive*4.5,0,0);
         this.head.setRotationFromEuler(.64*bob,-lean*.32,0);
         this.lastLean=lean;
         for(const {side,thigh,shin,boot,crank} of this.legs){
@@ -462,7 +477,7 @@ export class RiderWorld {
     private clearObstacles(){
         this.stopPad?.destroy();
         this.stopPad=undefined;
-        for(const mark of this.pilotMarkers)mark.node.destroy();this.pilotMarkers=[];this.impactPulse=0;
+        for(const mark of this.pilotMarkers)mark.node.destroy();this.pilotMarkers=[];this.impactPulse=0;this.impactVisual=undefined;this.impactStrength=1;this.drivePose=0;this.cameraLane=0;this.feelVisual=false;
         for(const n of this.obstacles.values()) n.destroy();
         this.obstacles.clear();
         this.obstacleVisual.clear();
@@ -504,7 +519,7 @@ export class RiderWorld {
         const size=screen.windowSize;
         this.portraitFit=size.width?Math.max(1,size.height/size.width*740/1334):1;
         if(!running)this.rush=0;
-        this.camera.fov=2*Math.atan((running ? .544+.064*this.rush : .487)*this.portraitFit)*DEG;
+        this.camera.fov=2*Math.atan((running ? .544+(this.feelVisual?.092:.064)*this.rush : .487)*this.portraitFit)*DEG;
     }
 
     // Reuse one camera and one texture across equipment, events and reveals.
@@ -638,7 +653,7 @@ export class RiderWorld {
         this.hidePreview();
         this.riding=true;
         this.clearObstacles();
-        this.worldScale=run.worldScale;
+        this.worldScale=run.worldScale;this.feelVisual=run.feelTrial;
         this.beginTrip(run);
         for(const o of run.obstacles){
             const n=this.part(o.type,this.root);
@@ -679,13 +694,19 @@ export class RiderWorld {
         node.setRotationFromEuler(0,path.yaw*DEG,0);
     }
 
-    update(run:RideRun){
+    update(run:RideRun,dt=1/60){
         const pos=run.distance*this.worldScale, x=worldRideX(run.x);
         this.playerAt=pos;
         this.scroll(pos);
         const lean=ridingLean(x,run.lane,!!run.pilot);
-        if(run.impact)this.impactPulse=1;
-        const shake=this.impactPulse*Math.sin(this.elapsed*34)*.12;
+        if(run.impact){
+            this.impactPulse=1;this.impactStrength=run.feelTrial?(run.impact.type==='water'?.70:run.impact.type==='bump'?1.18:1.12):1;
+            // Keep ordinary props visible for a short physical reaction. No
+            // human/animal injury animation; their existing safety scene owns it.
+            if(run.feelTrial&&this.obstacles.has(run.impact)&&run.impact.type!=='goose')
+                this.impactVisual={obstacle:run.impact,age:0};
+        }
+        const shake=this.impactPulse*this.impactStrength*Math.sin(this.elapsed*34)*(run.feelTrial?.19:.12);
         const path=route(pos);
         const heading=path.yaw*DEG+lean*1.7;
         const px=path.x+x*path.cos,pz=-x*path.sin;
@@ -693,14 +714,18 @@ export class RiderWorld {
         this.rider.setRotationFromEuler(0,heading,lean);
         this.shadow.setPosition(px,0,pz);
         this.shadow.setRotationFromEuler(0,heading,0);
-        this.pose(pos,lean);
-        const rush=Math.max(0,Math.min(1,(run.speed-15)/10));
-        if(Math.abs(rush-this.rush)>.001){
+        const pace=Math.max(0,Math.min(1,(run.speed-15)/10));
+        this.drivePose=run.feelTrial?damp(this.drivePose,run.held?Math.max(.32,pace):pace,dt,.09):0;
+        this.pose(pos,lean,this.drivePose);
+        const rush=run.feelTrial?Math.max(pace,this.drivePose*.7):pace;
+        const changed=this.feelVisual!==run.feelTrial;this.feelVisual=run.feelTrial;
+        if(changed||Math.abs(rush-this.rush)>.001){
             this.rush=rush;
-            this.camera.fov=2*Math.atan((.544+.064*rush)*this.portraitFit)*DEG;
+            this.camera.fov=2*Math.atan((.544+(run.feelTrial?.092:.064)*rush)*this.portraitFit)*DEG;
         }
         // Keep the chase camera behind the active lane. Side framing is confined to the lobby.
-        const offset=x*.76, aim=x*.76;
+        this.cameraLane=run.feelTrial?damp(this.cameraLane,x*FEEL.followRatio,dt,FEEL.followTau):x*.76;
+        const offset=this.cameraLane,aim=offset;
         this.camera.node.setPosition(path.x+offset*path.cos+9.36*path.sin+shake,5.33-.35*rush+Math.abs(shake)*.6,9.36*path.cos-offset*path.sin);
         this.focus.set(path.x+aim*path.cos,2.36,-aim*path.sin);
         this.camera.node.lookAt(this.focus);
@@ -725,7 +750,7 @@ export class RiderWorld {
         }
         for(const [o,n] of this.obstacles){
             const at=o.at*this.worldScale;
-            n.active=!o.hit && at-pos<VISIBLE_AHEAD;
+            n.active=(!o.hit||this.impactVisual?.obstacle===o) && at-pos<VISIBLE_AHEAD;
             if(n.active) this.onLane(n,o.lane,at,pos);
         }
     }

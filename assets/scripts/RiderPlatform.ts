@@ -285,7 +285,7 @@ export class RiderPlatform{
    }catch(e){reject(e)}
   });
  }
- vibrate(){if(this.host?.vibrateShort)try{this.host.vibrateShort(this.channel==='wechat'?{type:'light',fail:()=>{}}:{fail:()=>{}})}catch{}}
+ vibrate(type:'light'|'medium'|'heavy'='light'){if(this.host?.vibrateShort)try{this.host.vibrateShort(this.channel==='wechat'?{type,fail:()=>{}}:{fail:()=>{}})}catch{}}
  /** Central ad gateway. Idle until genuine per-channel IDs are configured and
   * a future gameplay placement explicitly invokes it. No auto ads or test rewards. */
  showAd(kind:AdKind):Promise<AdResult>{

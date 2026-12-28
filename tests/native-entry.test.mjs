@@ -913,3 +913,36 @@ test('complete standard health notice stays legible in safe footer and remains v
   readable();await flush();assert.equal(r.page,'lobby');
  }finally{screen.windowSize=oldSize;r.onDestroy()}
 });
+
+test('feel trial native input responds to a shorter swipe and keeps gameplay camera lateral motion damped',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();r.onLoad();await flush();
+ try{
+  r.service.state=C.empty();r.lobby();r.dispatch();await r.acceptOrder();
+  const run=r.run;assert.ok(run.feelTrial);
+  r.touchStart({getID:()=>8,getUILocation:()=>({x:0,y:0})});
+  r.touchMove({getID:()=>8,getUILocation:()=>({x:20,y:0})});assert.equal(run.lane,1);
+  r.touchMove({getID:()=>8,getUILocation:()=>({x:26,y:0})});assert.equal(run.lane,2);
+  r.update(1/60);assert.ok(run.x>0);assert.ok(r.world.cameraLane>0&&r.world.cameraLane<run.x*1.40/2.25*.40);
+  for(let i=0;i<16;i++)r.update(1/60);assert.ok(Math.abs(run.x-2.25)<1e-6);
+  assert.ok(r.world.cameraLane<1.4*.41);r.touchEnd({getID:()=>8});
+  run.legacyFeel=true;run.lane=1;r.touchStart({getID:()=>9,getUILocation:()=>({x:0,y:0})});r.touchMove({getID:()=>9,getUILocation:()=>({x:26,y:0})});assert.equal(run.lane,1);r.touchEnd({getID:()=>9});
+ }finally{r.onDestroy()}
+});
+test('real native feel pilot decorates each experience chain and impact with stronger visible and audio feedback',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();r.onLoad();await flush();
+ try{
+  r.service.state=C.empty();r.lobby();r.dispatch();await r.acceptOrder();
+  const run=r.run,signals=[];r.platform.vibrate=kind=>signals.push(kind);
+  for(const p of run.pickups.slice(0,3)){
+   run.distance=p.at-.01;run.lane=p.lane;run.x=(p.lane-1)*2.25;r.update(.02);
+  }
+  assert.equal(run.experience,3);assert.ok(r.sounds.sources.get('xp_chain2').starts>0);assert.ok(r.sounds.sources.get('xp_chain3').starts>0);
+  assert.ok(labelText(r.content).includes('整组收集！'));assert.ok(signals.includes('light'));
+  const g=run.pilot.gates[0],o=run.obstacles.find(v=>v.gateId===g.id);
+  run.distance=g.at-.01;run.lane=o.lane;run.x=(o.lane-1)*2.25;r.update(.02);
+  assert.ok(labelText(r.content).some(t=>t.includes('撞击！')&&t.includes('−2秒')));
+  assert.ok(r.world.impactVisual?.obstacle===o);assert.ok(signals.includes('medium'));
+ }finally{r.onDestroy()}
+});

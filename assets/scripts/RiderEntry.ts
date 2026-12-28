@@ -7,6 +7,7 @@ import C from './RiderCore';
 import {ClayUI} from './ClayUI';
 import type {Tone,Icon,Skin} from './ClayUI';
 import {RideRun,EventMini} from './RideRun';
+import {FEEL} from './RideFeel';
 import type {ExperiencePickup} from './RideRun';
 import {RiderAudio} from './RiderAudio';
 import {RiderWorld} from './RiderWorld';
@@ -50,7 +51,7 @@ export class RiderEntry extends Component {
  private plotPunch?:{node:Node;age:number;x:number;y:number;bad:boolean};
  private plotTextures=new Map<string,Texture2D>();private plotFrames=new Map<string,SpriteFrame>();
  private xpHud?:Label;private xpIcon?:Node;
- private comboLabel?:Label;private phaseLabel?:Label;private pilotBanner?:{node:Node,age:number};private comboPulse=0;
+ private comboLabel?:Label;private phaseLabel?:Label;private pilotBanner?:{node:Node,age:number,duration?:number};private comboPulse=0;
  private xpFlights:{node:Node,x:number,y:number,elapsed:number}[]=[];
  private xpPulse=0;
  private drag?:{id:number,offsetX:number,offsetY:number,swipeX:number};
@@ -194,7 +195,7 @@ export class RiderEntry extends Component {
   this.drag={id,offsetX:b.position.x-pos.x,offsetY:b.position.y-pos.y,swipeX:pos.x};
   this.returning=undefined;
   this.run.held=true;
-  b.setScale(.95,.95,1);
+  b.setScale(this.run.feelTrial?.91:.95,this.run.feelTrial?.91:.95,1);
  }
  private touchMove(e:EventTouch){
   if(this.page!=='run'||!this.run)return;
@@ -206,13 +207,13 @@ export class RiderEntry extends Component {
    const y=Math.min(limitY,Math.max(-limitY,p.y+drag.offsetY+this.bottom.position.y));
    this.accelerator.setPosition(x,y-this.bottom.position.y,0);
    const dx=p.x-drag.swipeX;
-   if(Math.abs(dx)>=48){
+   if(Math.abs(dx)>=(this.run.feelTrial?FEEL.boostSwipe:48)){
     this.run.shift(Math.sign(dx));
     drag.swipeX=p.x;
    }
   }else if(this.down?.id===id){
    const dx=p.x-this.down.x;
-   if(Math.abs(dx)>34){this.run.shift(Math.sign(dx));this.down.x=p.x}
+   if(this.run.feelTrial?Math.abs(dx)>=FEEL.swipe:Math.abs(dx)>34){this.run.shift(Math.sign(dx));this.down.x=p.x}
   }
  }
  private touchEnd(e:EventTouch){
@@ -623,7 +624,7 @@ export class RiderEntry extends Component {
  }
  private async acceptOrder(){await this.action(async()=>{if(this.page!=='dispatch')return;let p=this.service.pick();const mode=(['normal','urgent','pair'] as const)[this.dispatchTab];if(p.accepted&&p.mode!==mode)return;if(!p.accepted){const r=await this.service.command('accept',{assignmentId:p.assignmentId,mode});if(!r.ok){this.notice(r.message);return}}
   if(this.page!=='dispatch'){if(this.page==='lobby')this.lobby();return}
-  p=this.service.pick();if(!p.accepted)return;this.run=new RideRun(p,this.s.xp);this.attempt=p.assignmentId+'-'+Date.now();this.world.start(this.run);this.showRun();this.sounds.play('bell');if(this.videoEnabled)this.recorder.begin(this.attempt,this.s.recording)})}
+  p=this.service.pick();if(!p.accepted)return;this.run=new RideRun(p,this.s.xp);if(this.pilotPreview&&PREVIEW&&HTML5&&/(?:[?&])feel=old(?:&|$)/.test((globalThis as any).location?.search||''))this.run.legacyFeel=true;this.attempt=p.assignmentId+'-'+Date.now();this.world.start(this.run);this.showRun();this.sounds.play('bell');if(this.videoEnabled)this.recorder.begin(this.attempt,this.s.recording)})}
  private badge(x:number,y:number,w:number,h:number){
   return this.surface(this.top!,'cream',x,y,w,h);
  }
@@ -650,11 +651,11 @@ export class RiderEntry extends Component {
    back.elapsed+=dt;
    const k=Math.max(0,1-back.elapsed/.16)**3;
    b.setPosition(back.x*k,BOOST_HOME+(back.y-BOOST_HOME)*k,0);
-   b.setScale(1-.05*k,1-.05*k,1);
+   const press=run.feelTrial ? .09 : .05;b.setScale(1-press*k,1-press*k,1);
    if(!k)this.returning=undefined;
   }
   // Sparse streaks move out from the horizon, leaving the rider and the road clear.
-  const intensity=Math.max(0,Math.min(1,(run.speed-17)/8));
+  const intensity=Math.max(run.feelTrial&&run.held?.20:0,Math.max(0,Math.min(1,(run.speed-17)/8)));
   for(let i=0;i<this.wind.length;i++){
    const {sprite,x,y}=this.wind[i],n=sprite.node;
    n.active=intensity>0;
@@ -663,7 +664,7 @@ export class RiderEntry extends Component {
    const ray=.61+t*t*.63;
    n.setPosition(x*ray,310-y*ray,0);
    n.setScale(1,ray*intensity,1);
-   this.windColor.a=Math.round(142*intensity*Math.sin(t*Math.PI));
+   this.windColor.a=Math.round((run.feelTrial?172:142)*intensity*Math.sin(t*Math.PI));
    sprite.color=this.windColor;
   }
  }
@@ -688,8 +689,11 @@ export class RiderEntry extends Component {
   const x=Math.max(-W/2+54,Math.min(W/2-54,pos.x)),y=Math.max(-H/2+110,Math.min(H/2-155,pos.y));
   const n=this.nodeAt(this.content,'ExperienceFly',x+W/2,H/2-y,112,88);
   this.drawXP(n,24);
+  const chain=this.run?.feelTrial?this.run.pickupChainFor(pickup):0;
   this.softShadow(this.localLabel(n,'+1 EXP',0,43,114,35,25,'#fffdf3'),'#287b79',2,1);
+  if(chain>=2){this.softShadow(this.localLabel(n,chain===3?'整组收集！':'连取 ×2',0,-33,150,31,23,'#ffed9d'),'#287b79',2,1)}
   this.xpFlights.push({node:n,x,y,elapsed:0});this.xpPulse=.24;
+
  }
  private updateXPFeedback(dt:number){
   const targetY=H/2-245+(this.top?.position.y||0),targetX=282-W/2;
@@ -703,7 +707,7 @@ export class RiderEntry extends Component {
   }
   if(this.xpPulse>0){
    this.xpPulse=Math.max(0,this.xpPulse-dt);
-   const scale=1+.13*Math.sin(Math.PI*(1-this.xpPulse/.24));
+   const scale=1+(this.run?.feelTrial ? .20 : .13)*Math.sin(Math.PI*(1-this.xpPulse/.24));
    this.xpIcon?.setScale(scale,scale,1);this.xpHud?.node.setScale(scale,scale,1);
   }
  }
@@ -726,27 +730,30 @@ export class RiderEntry extends Component {
    this.ui.skin(n,road.violation?'coral':'mint',408,86);
    const label=(road.violation?(road.kind==='football'?'追球碰撞':'紧急避让'):'安全礼让')+'  −'+road.seconds+'秒'+(road.loss?' · 餐损−'+road.loss+'%':'');
    this.softShadow(this.localLabel(n,label,0,0,388,68,28,'#fffdf3'));
-   this.pilotBanner={node:n,age:0};if(!road.violation)this.sounds.play('clear');this.recorder.mark(this.attempt);
-  }else if(f&&(f.milestone||f.kind==='impact')){
+   this.pilotBanner={node:n,age:0};if(!road.violation)this.sounds.play('clear');if(run.feelTrial&&(road.violation||road.loss))this.platform.vibrate('medium');this.recorder.mark(this.attempt);
+  }else if(f&&(f.milestone||f.kind==='impact'||run.feelTrial)){
    this.clearPilotFeedback();
-   const n=this.nodeAt(this.content,'PilotFlash',370,426,310,82);
-   this.ui.skin(n,f.kind==='impact'?'coral':'mint',310,82);
-   const text=f.kind==='impact'?'餐品 −'+f.loss+'% · 连击中断':f.combo+' 连击！';
-   this.softShadow(this.localLabel(n,text,0,0,290,66,f.kind==='impact'?28:43,'#fffdf3'));
-   this.pilotBanner={node:n,age:0};
-   if(f.milestone)this.sounds.play('clear');
+   const impact=f.kind==='impact',small=run.feelTrial&&!impact&&!f.milestone;
+   const w=run.feelTrial?(impact?390:small?250:310):310,h=small?62:82;
+   const n=this.nodeAt(this.content,'PilotFlash',370,426,w,h);
+   this.ui.skin(n,impact?'coral':'mint',w,h);
+   const text=impact?(run.feelTrial?'撞击！ −'+(f.seconds||2)+'秒 · 餐损−'+f.loss+'%':'餐品 −'+f.loss+'% · 连击中断'):f.milestone?f.combo+' 连击！':f.kind==='slow'?'平稳慢行 ×'+f.combo:(f.precision?'漂亮切道 ×':'稳稳通过 ×')+f.combo;
+   this.softShadow(this.localLabel(n,text,0,0,w-20,h-16,impact?28:small?27:43,'#fffdf3'));
+   this.pilotBanner={node:n,age:0,duration:small?.46:impact&&run.feelTrial?.94:.78};
+   if(f.milestone){this.sounds.play('clear');if(run.feelTrial)this.platform.vibrate('light')}
+   if(impact&&run.feelTrial)this.platform.vibrate(run.impact?.type==='bump'?'heavy':'medium');
   }
   const b=this.pilotBanner;if(!b)return;
   b.age+=Math.min(.1,dt);
-  if(b.age>=.78){this.clearPilotFeedback();return}
-  const k=b.age/.78,scale=k<.2?.8+.29*Math.sin(k/.2*Math.PI/2):1.09-.10*(k-.2)/.8;
+  const duration=b.duration||.78;if(b.age>=duration){this.clearPilotFeedback();return}
+  const k=b.age/duration,scale=k<.2?.8+.29*Math.sin(k/.2*Math.PI/2):1.09-.10*(k-.2)/.8;
   b.node.setPosition(0,H/2-426+48*k,0);
   b.node.setScale(scale,scale,1);
  }
  private showRun(){
   this.clear();this.world.hidePreview();this.page='run';
   this.sounds.startRide(this.run!);
-  for(let i=0;i<14;i++){
+  for(let i=0;i<(this.run!.feelTrial?20:14);i++){
    const x=(i%2?1:-1)*W/2,y=50+((i*311)%810);
    const line=this.image(this.content,'slipstream',W/2,H/2,3+i%3,88+(i*47)%97);
    line.node.setRotationFromEuler(0,0,Math.atan2(x,y)*180/Math.PI);
@@ -842,7 +849,7 @@ export class RiderEntry extends Component {
   this.page='gate';run.held=false;run.speed=0;this.shade();const p=this.modal;this.sounds.play('event');
   const isGate=enc.type==='gate',isCollision=enc.type==='box'||enc.type==='duck',id=enc.type==='box'?'COLLISION_BOX':enc.type==='duck'?'COLLISION_DUCK':enc.type==='elder'?'ELDER':'E05',remain=()=>run.overtime?'已超时 '+run.overtime+' 秒':'剩余 '+Math.ceil(run.time)+' 秒';
   this.shell(p,38,173,664,1048);this.titleCard(e.title,'gold',124,500,39);
-  this.infoPill(p,(isGate?enc.place+' · 门岗临停':isCollision?'碰撞奇遇 · 靠边停稳':'道路突发 · 停车礼让')+' · '+remain(),90,230,560,54,'#ffefcd',INK,25);
+  this.infoPill(p,(isGate?enc.place+' · 门岗临停':isCollision?(run.feelTrial?'碰撞 −2秒 · 餐损−'+(run.feedback?.loss||0)+'%':'碰撞奇遇 · 靠边停稳'):'道路突发 · 停车礼让')+' · '+remain(),90,230,560,54,'#ffefcd',INK,25);
   this.eventStage({id},77,302,586);
   this.shell(p,72,655,596,130,'well',28);this.text(p,e.story,87,662,566,115,29,INK,true);
   e.choices.forEach((opt,i)=>this.clayButton(p,opt.label,86,809+85*i,568,74,opt.violation?'coral':i?'cream':'gold',()=>{
@@ -1366,7 +1373,7 @@ export class RiderEntry extends Component {
   this.refBtn(p,'下一页',533,pagerY,169,50,index<maxPage?'refCream':'stone',index<maxPage?()=>this.history(day,index+1,true):undefined,25,'#7b6754');
  }
  update(dt:number){if(this.hidden)return;if((this.page==='lobby'||this.page==='dispatch')&&!this.busy&&this.lastDay!==C.dayKey(this.service.now())){if(this.page==='dispatch')this.dispatch();else this.lobby()}
-  if(this.page==='run'&&this.run){const k=this.run.tick(dt);this.sounds.update(this.run,dt);this.world.update(this.run);this.updateControls(dt,this.run);this.refreshHUD();for(const pickup of this.run.pickedThisFrame)this.pickupFeedback(pickup);this.updateXPFeedback(dt);this.updatePilotFeedback(dt,this.run);if(k==='road')this.gateChoice();else if(k==='event')this.event();else if(k==='pickup')this.pairPickup();else if(k==='handoff')this.pairHandoff();else if(k==='complete'||k==='failed')this.finish(k==='complete')}
+  if(this.page==='run'&&this.run){const k=this.run.tick(dt);this.sounds.update(this.run,dt);this.world.update(this.run,dt);this.updateControls(dt,this.run);this.refreshHUD();if(this.run.feelTrial&&this.run.pickupChainThisFrame===3)this.platform.vibrate('light');for(const pickup of this.run.pickedThisFrame)this.pickupFeedback(pickup);this.updateXPFeedback(dt);this.updatePilotFeedback(dt,this.run);if(k==='road')this.gateChoice();else if(k==='event')this.event();else if(k==='pickup')this.pairPickup();else if(k==='handoff')this.pairHandoff();else if(k==='complete'||k==='failed')this.finish(k==='complete')}
   else if(this.page==='event'&&this.mini&&this.pointer){
    const v=this.mini,result=v.step(Math.min(.1,dt));
    this.pointer.setPosition(-265+530*v.value,H/2-897,0);
