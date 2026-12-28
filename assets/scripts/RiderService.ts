@@ -69,6 +69,7 @@ export class RiderService{
   const s=this.state,t=this.now();
   let r:any;
   if(action==='accept')r=C.accept(s,payload.assignmentId,t,payload.mode||'normal');
+  else if(action==='accept-long')r=C.acceptLong(s,payload.assignmentId,t);
   else if(action==='reject')r=C.refuse(s,payload.assignmentId,t);
   else if(action==='handoff')r=C.confirmHandoff(s,payload.assignmentId,payload,t);
   else if(action==='refresh')r=C.refresh(s,payload.assignmentId,t);

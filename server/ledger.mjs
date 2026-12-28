@@ -11,6 +11,7 @@ export class Ledger {
    const old=this.db.prepare('SELECT result FROM orders WHERE player=? AND id=?').get(a.id,input.id);if(old){this.db.exec('COMMIT');return {result:JSON.parse(old.result),snapshot:this.snapshot(token),duplicate:true}}
    const account=this.db.prepare('SELECT state FROM accounts WHERE id=?').get(a.id),s=C.restore(account.state),expected=C.pick(s,this.clock());
    if(input.orderId!==expected.order.id||input.eventId&&input.eventId!==expected.event.id||input.assignmentId&&input.assignmentId!==expected.assignmentId)throw Error('wrong order');if(input.assignmentId&&!expected.accepted)throw Error('order not accepted');
+   if(expected.order.longTrial&&(input.id!==expected.assignmentId||input.assignmentId!==expected.assignmentId))throw Error('wrong long assignment');
    if(!Number.isFinite(input.quality)||!Number.isFinite(input.distance)||!Number.isFinite(input.violations)||input.distance<0||input.distance>expected.order.distance)throw Error('invalid result');
    const now=this.clock(),complete=!!input.complete&&input.distance>=expected.order.distance-1;
    const roadEvents=input.timingVersion===5?validateRoadEvents(input.roadEvents,C.gearFor(s.xp),expected.assignmentId+'|'+expected.order.id+'|'+expected.index,expected.plotSeed||''):input.roadEvents;
@@ -27,6 +28,7 @@ export class Ledger {
    const account=this.db.prepare('SELECT state FROM accounts WHERE id=?').get(a.id),s=C.restore(account.state),now=this.clock();C.pick(s,now);
    let result;
    if(input.action==='accept')result=C.accept(s,input.assignmentId,now,input.mode||'normal');
+   else if(input.action==='accept-long')result=C.acceptLong(s,input.assignmentId,now);
    else if(input.action==='handoff'){
     const expected=C.pick(s,now);
     const roadEvents=input.timingVersion===5?validateRoadEvents(input.roadEvents,C.gearFor(s.xp),expected.assignmentId+'|'+expected.order.id+'|'+expected.index,expected.plotSeed||''):input.roadEvents;

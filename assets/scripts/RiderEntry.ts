@@ -515,7 +515,8 @@ export class RiderEntry extends Component {
   if(this.service.canClearProgress)this.refBtn(b,'GM',right+138,headerY,64,58,'refCream',()=>this.gm(),22,'#785d43');
   // Three raised folder tabs: top rounded edge, flat lower seam and a continuous sheet.
   // Mode selection does not reroll the single system-assigned order.
-  const names=['新任务 ('+(active.accepted&&active.mode!=='normal'?0:1)+')','高价急单','顺路拼单'];
+  const normalCount=active.accepted?(active.mode==='normal'?1:0):C.longOffer(this.s,this.service.now())?.available?2:1;
+  const names=['新任务 ('+normalCount+')','高价急单','顺路拼单'];
   const tones:Skin[]=['refGold','refCoral','refTeal'];
   for(let i=0;i<3;i++){
    const x=34+i*226,chosen=i===selected;
@@ -615,13 +616,13 @@ export class RiderEntry extends Component {
   draw();
  }
  private offerCard(b:Node,o:any,y:number,h:number,current:boolean,refusal:any){
-  const mode=o.mode,pair=mode==='pair',urgent=mode==='urgent',live=current&&o.available;
+  const mode=o.mode,pair=mode==='pair',urgent=mode==='urgent',long=!!o.order.longTrial,longChoice=long&&!current,live=(current||longChoice)&&o.available;
   const modeColor=urgent?'#d97551':pair?'#579a98':'#dca82c',skin:Skin=urgent?'refCoral':pair?'refTeal':'refGold';
   if(urgent||pair){this.refCard(b,34,y,672,h,28,urgent?'refCoral':'refTeal');this.refCard(b,40,y+3,663,h-6,25)}
   else this.refCard(b,34,y,672,h,27);
   const base=o.base||o.order,second=o.secondary,plan=C.routePlan(o.order,o.index,C.gearFor(this.s.xp));
   const deadline=plan.timing.deadline;
-  const badge=pair?'2单顺路':urgent?deadline+'s 急单':deadline+'s';
+  const badge=long?deadline+'s 长途':pair?'2单顺路':urgent?deadline+'s 急单':deadline+'s';
   this.refBtn(b,badge,58,y+20,pair?129:135,43,pair?'refTeal':'refCoral',undefined,25,'#fffdf5');
   let nameX=210;
   if(pair||urgent){
@@ -647,15 +648,15 @@ export class RiderEntry extends Component {
   }
   const metaY=pair?(current?y+292:y+182):y+209;
   this.panel(b,58,metaY,620,pair&&!current?40:46,pair?'#dcebea':urgent?'#fce9cf':'#fff0ce',12);
-  const note=pair?'顺路度 '+o.routeFit+'% · '+deadline+'秒 · 合单奖 +'+o.bonus:urgent?'餐品≥90% · 零违规':'备注：'+base.note;
+  const note=long?'长途试单 · '+base.distance+'m · 原订单保留':pair?'顺路度 '+o.routeFit+'% · '+deadline+'秒 · 合单奖 +'+o.bonus:urgent?'餐品≥90% · 零违规':'备注：'+base.note;
   if(urgent){this.refText(b,note,70,metaY+1,280,43,25,'#895337',true);this.refText(b,'备注：'+base.note,351,metaY+1,316,43,23,'#76532f',false)}else this.refText(b,note,70,metaY+1,596,43,26,pair?'#386b6c':'#76532f',true);
   const btnY=y+h-(pair&&!current?78:86),accepted=this.service.pick().accepted&&o.mode===this.service.pick().mode;
-  const btnText=!current?'下一单 · 待系统派发':!live?o.reason:accepted?(o.checkpoint?'继续第二单':'继续本单'):pair?'接单出发 · 2单':urgent?'接急单出发':'接单出发';
+  const btnText=o.suspended?'原订单 · 完成长途后恢复':longChoice?(live?'接长途单出发':o.reason):!current?'下一单 · 待系统派发':!live?o.reason:accepted?(o.checkpoint?'继续第二单':'继续本单'):pair?'接单出发 · 2单':urgent?'接急单出发':long?'接长途单出发':'接单出发';
   const canRefuse=current&&live&&!accepted&&refusal.limit>0;
-  this.refBtn(b,btnText,58,btnY,canRefuse?445:620,66,live?skin:'stone',live?()=>void this.acceptOrder():undefined,live?33:26,live?(pair||urgent?'#fffdf4':'#583916'):'#8a7965');
+  this.refBtn(b,btnText,58,btnY,canRefuse?445:620,66,live?skin:'stone',live?()=>void this.acceptOrder(longChoice):undefined,live?33:26,live?(pair||urgent?'#fffdf4':'#583916'):'#8a7965');
   if(canRefuse)this.refBtn(b,'拒接 '+refusal.remaining,516,btnY,162,66,refusal.remaining?'refCream':'stone',refusal.remaining?()=>void this.action(async()=>{const result=await this.service.command('reject',{assignmentId:o.assignmentId});if(this.page==='dispatch')this.dispatch(this.dispatchTab);if(!result.ok)this.notice(result.message)}):undefined,27,'#7e654e');
  }
- private async acceptOrder(){await this.action(async()=>{if(this.page!=='dispatch')return;let p=this.service.pick();const mode=(['normal','urgent','pair'] as const)[this.dispatchTab];if(p.accepted&&p.mode!==mode)return;const wasAccepted=p.accepted;if(!p.accepted){const r=await this.service.command('accept',{assignmentId:p.assignmentId,mode});if(!r.ok){this.notice(r.message);return}}
+ private async acceptOrder(longChoice=false){await this.action(async()=>{if(this.page!=='dispatch')return;let p=this.service.pick();const mode=(['normal','urgent','pair'] as const)[this.dispatchTab];if(p.accepted&&p.mode!==mode||longChoice&&(p.accepted||mode!=='normal'))return;const wasAccepted=p.accepted;if(!p.accepted){const r=await this.service.command(longChoice?'accept-long':'accept',{assignmentId:p.assignmentId,mode});if(!r.ok){this.notice(r.message);return}}
   if(this.page!=='dispatch'){if(this.page==='lobby')this.lobby();return}
   p=this.service.pick();if(!p.accepted)return;this.run=new RideRun(p,this.s.xp);if(this.pilotPreview&&PREVIEW&&HTML5&&/(?:[?&])feel=old(?:&|$)/.test((globalThis as any).location?.search||''))this.run.legacyFeel=true;this.attempt=p.assignmentId+'-'+Date.now();this.world.start(this.run);this.showRun();this.sounds.play(wasAccepted?'bell':'order_accept');if(this.videoEnabled)this.recorder.begin(this.attempt,this.s.recording)})}
  private badge(x:number,y:number,w:number,h:number){

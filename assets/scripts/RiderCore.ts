@@ -238,15 +238,15 @@ function nextTemplate(a,settings,exclude=''){
  }
  return null;
 }
-// Temporary long-order playtest: only the actual second normal assignment.
- // The first order's next-order preview shows precisely the same distance and
- // duration as the server's second accepted order. Other templates and modes
- // retain their existing distances/timers, and the published test is reversible.
- const LONG_SECOND_TRIAL={orderId:'O02',index:1,distance:1060,coast:95,fast:77};
+// Optional long-order playtest, selectable from the lower normal-task card.
+ // It uses its own assignment identity and authored stage-2 route; ordinary
+ // progression and the pending system order are preserved.
+ const LONG_SECOND_TRIAL={enabled:true,orderId:'O02',index:1,distance:1060,coast:95,fast:77};
  function longSecond(order,index){return index===LONG_SECOND_TRIAL.index&&order.id===LONG_SECOND_TRIAL.orderId&&order.longTrial===true&&(!order.mode||order.mode==='normal')}
  function buildOffer(a,index,mode,settings){
  const template=orders.find(o=>o.id===a.orderId),event=events.find(e=>e.id===a.eventId);
- const base=mode==='normal'&&index===LONG_SECOND_TRIAL.index&&template.id===LONG_SECOND_TRIAL.orderId
+ if(a.longTrial===true&&mode==='normal')index=LONG_SECOND_TRIAL.index;
+ const base=mode==='normal'&&a.longTrial===true&&template.id===LONG_SECOND_TRIAL.orderId
   ?{...template,distance:LONG_SECOND_TRIAL.distance,longTrial:true}:template;
  let order=base,secondary=null,bonus=0,saved=0,firstStop=0;
  if(mode==='urgent'){
@@ -276,8 +276,32 @@ function modeOffer(s,mode='normal',now=Date.now()){
  const unlocked=modeUnlocked(s,mode),same=!a.accepted||(a.mode||'normal')===mode;
  return {...offer,available:unlocked&&same,reason:!same?'已接单，请返回对应页签继续':!unlocked?(s.nextOrder<3?'完成前三单后开放':mode==='urgent'?'熟练骑手解锁':'资深骑手解锁'):''};
 }
+function longOffer(s,now=Date.now()){
+ if(!LONG_SECOND_TRIAL.enabled)return null;
+ const a=assign(s,now),d=dispatchState(s);
+ if(!a)return null;
+ const preview={id:a.id,orderId:LONG_SECOND_TRIAL.orderId,orderIndex:LONG_SECOND_TRIAL.index,eventId:events[LONG_SECOND_TRIAL.index].id,longTrial:true,accepted:false};
+ return {...buildOffer(preview,LONG_SECOND_TRIAL.index,'normal',d.settings),available:!a.accepted,reason:a.accepted?'已接单 · 完成本单后开放':''};
+}
+function acceptLong(s,id,now=Date.now()){
+ if(!LONG_SECOND_TRIAL.enabled)return {ok:false,message:'长途试单已关闭'};
+ const d=dispatchState(s),a=d.assigned;
+ if(!a||a.id!==id)return {ok:false,message:'当前订单已更新'};
+ if(a.accepted)return {ok:false,message:'已接单，请继续当前配送'};
+ // A separate server-owned assignment. Suspend, rather than reject or
+ // reroll, the original primary offer; preserve the exact ID/event/seed.
+ const serial=++d.serial;
+ d.assigned={id:'dispatch-'+serial,orderId:LONG_SECOND_TRIAL.orderId,orderIndex:LONG_SECOND_TRIAL.index,eventId:events[LONG_SECOND_TRIAL.index].id,
+  longTrial:true,mode:'normal',accepted:true,assignedAt:now,acceptedAt:now,plotSeed:plotHash(s.player+'|'+now+'|'+serial+'|long').toString(36),resumeAssignment:{...a}};
+ return {ok:true,assignmentId:d.assigned.id};
+}
 function previewOffer(s,mode='normal',now=Date.now()){
- const a=assign(s,now),d=dispatchState(s),current=modeOffer(s,'pair',now);
+ const a=assign(s,now),d=dispatchState(s);
+ if(mode==='normal'&&a.longTrial&&a.accepted&&a.resumeAssignment){
+  return {...buildOffer(a.resumeAssignment,s.nextOrder||0,'normal',d.settings),suspended:true,available:false,reason:'原订单 · 完成长途后恢复'};
+ }
+ if(mode==='normal'&&LONG_SECOND_TRIAL.enabled)return longOffer(s,now);
+ const current=modeOffer(s,'pair',now);
  const tail=(a.mode==='pair'||mode==='pair')?current?.secondary:null;
  const cursor=tail?{orderIndex:orders.indexOf(tail),orderId:tail.id}:a;
  const o=nextTemplate(cursor,d.settings);if(!o)return null;
@@ -671,6 +695,7 @@ function settle(s,input,now=Date.now()){
  // Legacy v0.1 offline settlements lack an assignment ID; only the one system-matched order is eligible.
  if(input.orderId!==p.order.id||input.assignmentId&&input.assignmentId!==p.assignmentId||input.eventId&&input.eventId!==p.event.id)throw Error('wrong dispatched order')
  if(input.assignmentId&&!p.accepted)throw Error('order not accepted');
+ if(p.order.longTrial&&(input.id!==p.assignmentId||input.assignmentId!==p.assignmentId))throw Error('wrong long assignment');
  if(!p.accepted)accept(s,p.assignmentId,now);
  const stored=p.checkpoint?.eventResultId;
  if(stored&&input.eventResultId&&stored!==input.eventResultId)throw Error('event result changed after handoff');
@@ -681,7 +706,7 @@ function settle(s,input,now=Date.now()){
  const quality=Math.max(0,Math.min(100,Math.round(input.quality)));
  const timing=timingFor(o,p.index,gearFor(s.xp)),timed=input.timingVersion===5&&Number.isFinite(input.rideSeconds);
  const elapsed=timed?Math.max(p.checkpoint?.rideSeconds||0,Math.min(timing.deadline+timing.grace*2,Math.max(0,input.rideSeconds))):0;
- const completed=!!input.complete&&quality>0&&(p.mode==='normal'&&!timed||input.distance>=o.distance-1)&&(!timed||elapsed<timing.deadline+timing.grace);
+ const completed=!!input.complete&&quality>0&&(p.mode==='normal'&&!timed&&!o.longTrial||input.distance>=o.distance-1)&&(!timed||elapsed<timing.deadline+timing.grace);
  const pair=p.mode==='pair',firstDelivered=pair&&!!p.checkpoint;
  if(firstDelivered&&input.distance<p.firstStop-1)throw Error('result precedes saved handoff');
  if(pair&&completed&&!firstDelivered)throw Error('first handoff not completed');
@@ -721,9 +746,16 @@ function settle(s,input,now=Date.now()){
   if(!timed)r.rideSeconds=Number.isFinite(input.rideSeconds)?Math.round(Math.max(0,Math.min(timing.deadline+timing.grace*2,input.rideSeconds))*10)/10:0;
   r.eventSeconds=Number.isFinite(input.eventSeconds)?Math.round(Math.max(0,Math.min(600,input.eventSeconds))*10)/10:0;
  }
- s.ledger.push(r);s.xp+=xp;s.nextOrder++;d.cursor=(pair?orders.findIndex(v=>v.id===p.secondary.id)+1:d.assigned.orderIndex+1)%orders.length;d.assigned=null;
+ if(o.longTrial)r.longTrial=true;
+ s.ledger.push(r);s.xp+=xp;
+ if(o.longTrial){
+  // Long trial counts toward real XP and daily delivery statistics but does
+  // not advance authored progress or consume/refill the primary offer.
+  const old=d.assigned.resumeAssignment;
+  d.assigned=old&&!old.accepted&&!old.longTrial&&typeof old.id==='string'?old:null;
+ }else{s.nextOrder++;d.cursor=(pair?orders.findIndex(v=>v.id===p.secondary.id)+1:d.assigned.orderIndex+1)%orders.length;d.assigned=null;}
  s.streak=completed&&quality===100&&violations===0?s.streak+1:0;s.bestStreak=Math.max(s.bestStreak,s.streak)
  return r
 }
-const RiderCore={GEAR,orders,events,dayKey,gearFor,empty,restore,stats,pick,settle,dispatchState,refusalInfo,setPreferences,preferenceCount,accept,refuse,DEFAULT_PREFS,routePlan,modeUnlocked,modeOffer,previewOffer,confirmHandoff,refreshInfo,refresh,beginRefreshAd,cancelRefreshAd,completeRefreshAd,eventPhase,eventResults,eventOutcome,eventOutcomeById,plotResults,plotOutcome,timingFor,rideViolationCounts,deductionBreakdown,receiptDeductions}
+const RiderCore={GEAR,orders,events,dayKey,gearFor,empty,restore,stats,pick,settle,dispatchState,refusalInfo,setPreferences,preferenceCount,accept,acceptLong,refuse,DEFAULT_PREFS,routePlan,modeUnlocked,modeOffer,longOffer,previewOffer,confirmHandoff,refreshInfo,refresh,beginRefreshAd,cancelRefreshAd,completeRefreshAd,eventPhase,eventResults,eventOutcome,eventOutcomeById,plotResults,plotOutcome,timingFor,rideViolationCounts,deductionBreakdown,receiptDeductions}
 export default RiderCore;

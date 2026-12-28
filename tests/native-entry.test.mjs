@@ -1089,16 +1089,24 @@ test('pickup flies physically toward the rear chase camera facing the viewer bef
  }finally{ui.onDestroy()}
 });
 
-test('native order list previews and accepts temporary second long route with 1060m and 01:36 live timer',async()=>{
+test('native lower card is a real optional 1060m/01:36 long task at any progression; upper stays normal and accepted long resumes',async()=>{
  const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
  const r=new RiderEntry();r.onLoad();await flush();
  try{
   r.service.state=C.empty();r.lobby();r.dispatch();
-  assert.ok(labelText(r.content).some(t=>t==='96s'));assert.ok(labelText(r.content).some(t=>t.includes('1060m')));
-  r.service.state.nextOrder=r.service.state.dispatch.cursor=1;r.service.state.dispatch.assigned=null;
-  r.lobby();r.dispatch();await r.acceptOrder();
-  assert.equal(r.run.order.id,'O02');assert.equal(r.run.order.distance,1060);assert.equal(r.clock.string,'01:36');
+  const primary=r.service.pick();assert.equal(primary.order.distance,380);assert.ok(labelText(r.content).includes('新任务 (2)'));
+  assert.ok(labelText(r.content).includes('96s 长途'));assert.ok(labelText(r.content).some(t=>t.includes('1060m')));
+  assert.ok(button(r.content,'接单出发')?.listeners.up?.length);action(r.content,'接长途单出发');await flush();
+  assert.equal(r.page,'run');assert.equal(r.run.order.id,'O02');assert.equal(r.run.order.distance,1060);assert.equal(r.clock.string,'01:36');
   assert.equal(r.run.pilot.gates.length,24);assert.equal(r.run.pickups.length,42);assert.ok(r.world.pilotMarkers.length>0);
+  const longId=r.service.pick().assignmentId;assert.notEqual(longId,primary.assignmentId);
+  r.lobby();r.dispatch();assert.ok(button(r.content,'继续本单')?.listeners.up?.length);assert.ok(labelText(r.content).includes('新任务 (1)'));
+  assert.ok(labelText(r.content).includes('原订单 · 完成长途后恢复'));assert.ok(!button(r.content,'原订单 · 完成长途后恢复')?.listeners.up?.length);assert.ok(labelText(r.content).some(t=>t.includes('380m')));
+  assert.ok(!button(r.content,'接长途单出发')?.listeners.up?.length);
+  action(r.content,'继续本单');await flush();assert.equal(r.run.assignmentId,longId);assert.equal(r.clock.string,'01:36');
+  await r.service.settle({id:longId,assignmentId:longId,orderId:'O02',quality:100,distance:1060,complete:true,timingVersion:5,rideSeconds:88,violations:0});
+  assert.equal(r.service.pick().assignmentId,primary.assignmentId);r.lobby();r.dispatch();action(r.content,'接单出发');await flush();
+  assert.equal(r.run.order.distance,380);assert.notEqual(r.clock.string,'01:36');
  }finally{r.onDestroy()}
 });
 
@@ -1114,7 +1122,7 @@ test('GM can start all 30 authentic route slots at each of four gear levels with
    assert.equal(a.event.id,C.events[(stage-1)%C.events.length].id);
    assert.equal(C.gearFor(svc.state.xp),gear);assert.equal(svc.gmTesting,true);
    assert.ok(C.routePlan(a.order,a.index,gear).pickups.length>0);
-   if(stage===2){assert.equal(a.order.distance,1060);assert.equal(C.routePlan(a.order,a.index,gear).timing.deadline,96)}
+   if(stage===2){assert.equal(a.order.distance,420);assert.equal(C.routePlan(a.order,a.index,gear).timing.deadline,39)}
    assert.equal(store.get(key),before);assert.equal(svc.canRefreshAd,false);
   }
   assert.throws(()=>svc.startGM(31,0),/无效/);assert.throws(()=>svc.startGM(1,4),/无效/);

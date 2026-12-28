@@ -68,7 +68,7 @@ test('all 30 stages and urgent/pair orders add denser ribbons while keeping orig
   const s=C.empty();s.nextOrder=mode==='normal'?i:Math.max(i,3);s.dispatch.cursor=i;s.xp=360;
   const o=C.modeOffer(s,mode);assert.ok(o.available);
   const p=C.routePlan(o.order,o.index,3);
-  const expected=mode==='normal'?(i===0?18:i===1?42:i<15?21:24):24;
+  const expected=mode==='normal'?(i===0?18:i<15?21:24):24;
   assert.equal(p.pickups.length,expected,[i+1,mode].join(' '));
   assert.equal(new Set(p.pickups.map(x=>x.id)).size,expected);
   for(let g=0;g<4;g++)for(let j=0;j<3;j++)assert.equal(p.pickups[g*3+j].id,'xp-'+g+'-'+j);
