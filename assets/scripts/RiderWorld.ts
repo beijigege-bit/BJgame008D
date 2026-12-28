@@ -3,7 +3,7 @@ import type {RideRun,Obstacle,ExperiencePickup,PilotGate} from './RideRun';
 import {FEEL,damp} from './RideFeel';
 import {ClayMesh} from './ClayMesh';
 import * as courier from './Courier';
-import {block,obstacle,parking,worldLaneX,worldRideX,ridingLean,BLOCK,BLOCKS,route,trafficBody,trafficWheel,experienceStar,experienceShadow,pilotMarker} from './Street';
+import {block,obstacle,parking,worldLaneX,travelWorldX,ridingLean,LANE,BLOCK,BLOCKS,route,trafficBody,trafficWheel,experienceStar,experienceShadow,pilotMarker} from './Street';
 import {CITY_ACTORS,actorPose} from './CityMotion';
 import type {StreetActor} from './CityMotion';
 import * as life from './CityActors';
@@ -47,6 +47,7 @@ export class RiderWorld {
     private preview?:RenderTexture;
     private city:Mobile[]=[];
     private elapsed=0;
+    get trafficTime(){return this.elapsed}
     private playerAt=0;
     private portraitFit=1;
     private rush=0;
@@ -262,7 +263,7 @@ export class RiderWorld {
                 root.setRotationFromEuler(0,path.yaw*DEG+90*hazard.side,0);travel=p.phase*5;
             }else if(!leg){
                 const p=actorPose(CITY_ACTORS[offset],t,pos);
-                const at=pos-p.z-CITY_ACTORS[offset].lane*Math.sin(route(pos-p.z).yaw);
+                const at=p.at;
                 root.active=p.active&&!this.offStreet(at,5);
                 if(!root.active)continue;
                 root.setPosition(p.x,0,p.z);root.setRotationFromEuler(0,p.yaw,0);travel=p.travel;
@@ -345,7 +346,7 @@ export class RiderWorld {
     private updateCity(){
         for(const a of this.city){
             const p=actorPose(a.spec,this.elapsed,this.playerAt);
-            const at=this.playerAt-p.z-a.spec.lane*Math.sin(route(this.playerAt-p.z).yaw);
+            const at=p.at;
             a.node.active=p.active&&!this.offStreet(at,4)&&!(this.trip&&(a.spec===CITY_ACTORS[1]||a.spec===CITY_ACTORS[4]));
             if(!a.node.active)continue;
             const k=a.spec.kind;
@@ -695,7 +696,7 @@ export class RiderWorld {
     }
 
     update(run:RideRun,dt=1/60){
-        const pos=run.distance*this.worldScale, x=worldRideX(run.x);
+        const pos=run.distance*this.worldScale, x=travelWorldX(run.x);
         this.playerAt=pos;
         this.scroll(pos);
         const lean=ridingLean(x,run.lane,!!run.pilot);
@@ -724,7 +725,15 @@ export class RiderWorld {
             this.camera.fov=2*Math.atan((.544+(run.feelTrial?.092:.064)*rush)*this.portraitFit)*DEG;
         }
         // Keep the chase camera behind the active lane. Side framing is confined to the lobby.
-        this.cameraLane=run.feelTrial?damp(this.cameraLane,x*FEEL.followRatio,dt,FEEL.followTau):x*.76;
+        // Preserve the sharper pilot follow on the bike strip, but the adjacent
+        // motor lane is much farther left. Recenter enough to retain the
+        // rider and nearby traffic in the portrait frame during the seam.
+        const motorView=x< -LANE-.02||this.cameraLane< -LANE;
+        if(motorView){
+            const target=x*(x< -LANE-.02?.78:(run.feelTrial?FEEL.followRatio:.76));
+            this.cameraLane=damp(this.cameraLane,target,dt,.085);
+            this.cameraLane=Math.max(x-1.45,Math.min(x+1.45,this.cameraLane));
+        }else this.cameraLane=run.feelTrial?damp(this.cameraLane,x*FEEL.followRatio,dt,FEEL.followTau):x*.76;
         const offset=this.cameraLane,aim=offset;
         this.camera.node.setPosition(path.x+offset*path.cos+9.36*path.sin+shake,5.33-.35*rush+Math.abs(shake)*.6,9.36*path.cos-offset*path.sin);
         this.focus.set(path.x+aim*path.cos,2.36,-aim*path.sin);

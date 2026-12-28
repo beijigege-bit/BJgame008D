@@ -716,8 +716,8 @@ export class RiderEntry extends Component {
   this.pilotBanner=undefined;
  }
  private updatePilotFeedback(dt:number,run:RideRun){
-  const road=run.roadThisFrame;
-  if(!run.pilot&&!road&&!this.pilotBanner)return;
+  const road=run.roadThisFrame,motorImpact=run.impact?.type==='motor';
+  if(!run.pilot&&!road&&!run.feedback&&!this.pilotBanner)return;
   const f=run.feedback;
   if(f)this.comboPulse=.24;
   if(this.comboPulse>0){
@@ -734,14 +734,14 @@ export class RiderEntry extends Component {
   }else if(f&&(f.milestone||f.kind==='impact'||run.feelTrial)){
    this.clearPilotFeedback();
    const impact=f.kind==='impact',small=run.feelTrial&&!impact&&!f.milestone;
-   const w=run.feelTrial?(impact?390:small?250:310):310,h=small?62:82;
+   const w=motorImpact?420:run.feelTrial?(impact?390:small?250:310):310,h=small?62:82;
    const n=this.nodeAt(this.content,'PilotFlash',370,426,w,h);
    this.ui.skin(n,impact?'coral':'mint',w,h);
-   const text=impact?(run.feelTrial?'撞击！ −'+(f.seconds||2)+'秒 · 餐损−'+f.loss+'%':'餐品 −'+f.loss+'% · 连击中断'):f.milestone?f.combo+' 连击！':f.kind==='slow'?'平稳慢行 ×'+f.combo:(f.precision?'漂亮切道 ×':'稳稳通过 ×')+f.combo;
+   const text=impact?(run.impact?.type==='motor'?'机动车碰撞 −2秒 · 餐损−'+f.loss+'%':run.feelTrial?'撞击！ −'+(f.seconds||2)+'秒 · 餐损−'+f.loss+'%':'餐品 −'+f.loss+'% · 连击中断'):f.milestone?f.combo+' 连击！':f.kind==='slow'?'平稳慢行 ×'+f.combo:(f.precision?'漂亮切道 ×':'稳稳通过 ×')+f.combo;
    this.softShadow(this.localLabel(n,text,0,0,w-20,h-16,impact?28:small?27:43,'#fffdf3'));
    this.pilotBanner={node:n,age:0,duration:small?.46:impact&&run.feelTrial?.94:.78};
    if(f.milestone){this.sounds.play('clear');if(run.feelTrial)this.platform.vibrate('light')}
-   if(impact&&run.feelTrial)this.platform.vibrate(run.impact?.type==='bump'?'heavy':'medium');
+   if(impact&&(run.feelTrial||motorImpact))this.platform.vibrate(run.impact?.type==='bump'?'heavy':'medium');
   }
   const b=this.pilotBanner;if(!b)return;
   b.age+=Math.min(.1,dt);
@@ -834,7 +834,9 @@ export class RiderEntry extends Component {
   if(this.tip){
    // A dynamic danger warning always takes priority over time-recovery prompts.
    const imminent=r.obstacles.some(o=>!o.hit&&(r.pilot||o.lane===r.lane)&&(o.at-r.distance)*r.worldScale<26);
-   if(hazard)this.tip.string=hazard;
+   this.tip.color=this.color(r.motorHint?'#b34d34':INK);
+   if(r.motorHint)this.tip.string=r.motorHint;
+   else if(hazard)this.tip.string=hazard;
    else if(!imminent&&!r.nearingFirstStop&&r.distance<r.parkingAt){
     if(gate&&gate.entry-at<26)this.tip.string=gate.incident||gate.storyGate?'前方门岗 · 准备临停':'门岗自动放行';
     else if(r.roadFeedback)this.tip.string=r.roadFeedback;
@@ -1373,7 +1375,7 @@ export class RiderEntry extends Component {
   this.refBtn(p,'下一页',533,pagerY,169,50,index<maxPage?'refCream':'stone',index<maxPage?()=>this.history(day,index+1,true):undefined,25,'#7b6754');
  }
  update(dt:number){if(this.hidden)return;if((this.page==='lobby'||this.page==='dispatch')&&!this.busy&&this.lastDay!==C.dayKey(this.service.now())){if(this.page==='dispatch')this.dispatch();else this.lobby()}
-  if(this.page==='run'&&this.run){const k=this.run.tick(dt);this.sounds.update(this.run,dt);this.world.update(this.run,dt);this.updateControls(dt,this.run);this.refreshHUD();if(this.run.feelTrial&&this.run.pickupChainThisFrame===3)this.platform.vibrate('light');for(const pickup of this.run.pickedThisFrame)this.pickupFeedback(pickup);this.updateXPFeedback(dt);this.updatePilotFeedback(dt,this.run);if(k==='road')this.gateChoice();else if(k==='event')this.event();else if(k==='pickup')this.pairPickup();else if(k==='handoff')this.pairHandoff();else if(k==='complete'||k==='failed')this.finish(k==='complete')}
+  if(this.page==='run'&&this.run){const k=this.run.tick(dt,this.world.trafficTime);this.sounds.update(this.run,dt);this.world.update(this.run,dt);this.updateControls(dt,this.run);this.refreshHUD();if(this.run.feelTrial&&this.run.pickupChainThisFrame===3)this.platform.vibrate('light');for(const pickup of this.run.pickedThisFrame)this.pickupFeedback(pickup);this.updateXPFeedback(dt);this.updatePilotFeedback(dt,this.run);if(k==='road')this.gateChoice();else if(k==='event')this.event();else if(k==='pickup')this.pairPickup();else if(k==='handoff')this.pairHandoff();else if(k==='complete'||k==='failed')this.finish(k==='complete')}
   else if(this.page==='event'&&this.mini&&this.pointer){
    const v=this.mini,result=v.step(Math.min(.1,dt));
    this.pointer.setPosition(-265+530*v.value,H/2-897,0);

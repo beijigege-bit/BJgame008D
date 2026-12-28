@@ -23,6 +23,6 @@ export function actorPose(a:StreetActor,elapsed:number,playerAt:number){
  const heading=path.yaw*180/Math.PI;
  // Compact/van models face +z; walkers/dogs face local -z.
  const traffic=a.kind==='compact'||a.kind==='van'||a.kind==='taxi';
- return {x:path.x+lane*path.cos,z:z-lane*path.sin,y:0,yaw:heading+(traffic?(a.direction===1?180:0):(a.direction===1?0:180)),active:z>-47&&z<15,
+ return {at,x:path.x+lane*path.cos,z:z-lane*path.sin,y:0,yaw:heading+(traffic?(a.direction===1?180:0):(a.direction===1?0:180)),active:z>-47&&z<15,
   wheel:distance/.31*180/Math.PI, travel:distance, gait:elapsed*(a.kind==='dog'?6.1:4.6)+a.phase};
 }

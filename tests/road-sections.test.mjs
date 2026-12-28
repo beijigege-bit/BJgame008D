@@ -33,7 +33,7 @@ function hasVertex(m,x,y,z,tol=1e-6){
  return false;
 }
 
-test('near/far LODs use matching physical bollards or continuous painted boundaries and continuous cycling pavement',()=>{
+test('near/far LODs use matching physical bollards or dashed painted boundaries and continuous cycling pavement',()=>{
  const meshes=[];
  for(let i=0;i<BLOCKS;i++){
   const origin=i*BLOCK,expected=roadSeparated(origin);
@@ -46,9 +46,9 @@ test('near/far LODs use matching physical bollards or continuous painted boundar
    // Yellow flexible divider post top/base rings. No post geometry in the
    // open strip, even in the far LOD.
    for(let z=-5;z<6;z+=2)assert.equal(has(-2.766+.089,.04,z),expected,'bollard type at block '+i+' LOD '+far);
-   // Both street types have a continuous solid no-crossing boundary.
+   // The open strip has dashes rather than a solid barrier marking.
    assert.ok(has(-2.50,.008,-5.75),'painted dash at block '+i);
-   assert.ok(has(-2.50,.008,-3.25),'solid left boundary at block '+i);
+   assert.equal(has(-2.50,.008,-3.25),expected,'solid left boundary at block '+i);
    // Right edge remains solid; motor and cycling pavement touch while their
    // separate colors and legal lane widths are retained.
    assert.ok(has(2.50,.008,-3.25));

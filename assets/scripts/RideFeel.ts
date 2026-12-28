@@ -1,6 +1,6 @@
 /** A/B pilot-only feel mechanics. No economy, route length, speed cap or timer
  * rules live here. Used by the same native run and renderer, not a second sim. */
-import {limitRideX,SIM_LANE} from './Street';
+import {limitRideX,limitTravelX,SIM_LANE} from './Street';
 export const FEEL={singleShift:.18,secondShift:.235,boostTau:.105,brakeTau:.075,impactRecover:.37,swipe:25,boostSwipe:29,followRatio:.40,followTau:.14};
 export function damp(value:number,target:number,dt:number,tau:number){
  return value+(target-value)*(1-Math.exp(-Math.max(0,dt)/tau));
@@ -10,8 +10,8 @@ export function isFeelPilot(index:number,mode:string){return mode==='normal'&&in
  * exact target by 180ms (235ms for two lanes), rebase on a rapid reversal. */
 export class LaneTransition{
  private from=0;private to=0;private last=0;private time=0;private duration=0;private primed=false;
- step(x:number,target:number,dt:number){
-  target=limitRideX(target);x=limitRideX(x);
+ step(x:number,target:number,dt:number,motor=false){
+  const clamp=motor?limitTravelX:limitRideX;target=clamp(target);x=clamp(x);
   if(!this.primed||Math.abs(x-this.last)>1e-6||this.to!==target){
    this.primed=true;this.from=x;this.to=target;this.time=0;
    this.duration=Math.abs(target-x)>SIM_LANE+1e-6?FEEL.secondShift:FEEL.singleShift;
@@ -20,7 +20,7 @@ export class LaneTransition{
   const t=this.duration?Math.min(1,this.time/this.duration):1;
   // Strong first movement followed by soft, exact settling, no overshoot.
   const e=1-Math.pow(1-t,2.5);
-  this.last=limitRideX(this.from+(target-this.from)*e);return this.last;
+  this.last=clamp(this.from+(target-this.from)*e);return this.last;
  }
 }
 /** Gate hit uses the actual interpolated rider position. Allow a narrow
