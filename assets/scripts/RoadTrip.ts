@@ -1,5 +1,5 @@
 import type {RideRun,Obstacle} from './RideRun';
-import {BLOCK,roadSeparated} from './Street';
+import {BLOCK,roadSeparated,simLaneX,worldLaneX} from './Street';
 import {gateIncidents,elderIncident,boxIncident,duckIncident,incidentResult,dynamicRoadResult} from './RoadIncidents';
 import type {Incident} from './RoadIncidents';
 
@@ -125,7 +125,7 @@ export class RoadTrip {
    if(h.done||h.kind==='elder'||h.at>at||h.at<previous)continue;
    h.done=true;const k=at>previous?(h.at-previous)/(at-previous):1;
    const x=priorX+(run.x-priorX)*k,speed=priorSpeed+(run.speed-priorSpeed)*k;
-   const bad=h.kind==='football'?(run.held||speed>17.5):Math.abs(x-(h.lane-1)*2.25)<1.45;
+   const bad=h.kind==='football'?(run.held||speed>17.5):Math.abs(x-simLaneX(h.lane))<1.45;
    run.applyRoadOutcome(dynamicRoadResult(h.kind,bad));
    return;
   }
@@ -136,7 +136,7 @@ export class RoadTrip {
   let lat=h.side*3.6;
   if(actor==='football')lat=h.side*(3.5-7.1*Math.min(1,phase*1.35));
   else if(actor==='child')lat=h.side*(3.7-3.7*Math.max(0,(phase-.27)/.73));
-  else if(actor==='tipsy')lat=h.side*3.6+( (h.lane-1)*1.55-h.side*3.6)*phase;
+  else if(actor==='tipsy')lat=h.side*3.6+( worldLaneX(h.lane)-h.side*3.6)*phase;
   else lat=h.side*(3.6-3.2*phase);
   return {at:h.at+(actor==='football'?-1:0),lat,visible:!h.done&&approach<48&&approach>-5,phase};
  }

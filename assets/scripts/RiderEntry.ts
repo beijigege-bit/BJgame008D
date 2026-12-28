@@ -728,13 +728,14 @@ export class RiderEntry extends Component {
    this.tip.string=ahead?(ahead.type==='bump'?'前方减速带 · 松手慢行':'前方有障碍 · 滑动切道'):r.message||(r.distance<38?'收集经验星 · 送达后入账':'左右滑动切道 · 松手稳餐');
   }
   const at=r.distance*r.worldScale,trip=r.trip,leg=trip?.section(at),gate=trip?.approach(at);
-  if(this.phaseLabel&&!r.nearingFirstStop&&r.distance<r.parkingAt)this.phaseLabel.string=leg?districtName[leg.area]:roadSeparated(at)?'隔离骑行道':'开放骑行道';
+  if(this.phaseLabel&&!r.nearingFirstStop&&r.distance<r.parkingAt)this.phaseLabel.string=leg?districtName[leg.area]:roadSeparated(at)?'隔离非机动车道':'开放非机动车道';
   const hazard=trip?.hazardHint(at);
   if(this.tip){
    // A dynamic danger warning always takes priority over time-recovery prompts.
    if(hazard)this.tip.string=hazard;
    else if(gate&&gate.entry-at<26)this.tip.string=gate.incident||gate.storyGate?'前方门岗 · 准备临停':'门岗自动放行';
    else if(r.roadFeedback)this.tip.string=r.roadFeedback;
+   else if(r.boundaryHint&&!leg)this.tip.string=r.boundaryHint;
    else if(!r.nextGate||((r.nextGate.at-r.distance)*r.worldScale>35)){
     const slack=r.time-(1-r.distance/r.order.distance)*r.timing.coast;
     const approachingPark=r.distance>=r.parkingAt||r.nearingFirstStop;

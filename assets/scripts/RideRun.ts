@@ -1,4 +1,5 @@
 import C from './RiderCore';
+import {SIM_LANE,limitLane,limitRideX,simLaneX} from './Street';
 import {RoadTrip} from './RoadTrip';
 import type {RoadOutcome} from './RoadTrip';
 export type Obstacle={at:number;lane:number;type:string;hit:boolean;gateId?:string};
@@ -12,7 +13,13 @@ export class RideRun {
  pickups:ExperiencePickup[]=[];
  pickedThisFrame:ExperiencePickup[]=[];
  get experience(){return this.pickups.filter(p=>p.collected).length}
- distance=0;time:number;quality=100;lane=1;x=0;speed=15;held=false;
+ distance=0;time:number;quality=100;speed=15;held=false;
+ private _lane=1;private _x=0;
+ get lane(){return this._lane}set lane(v:number){this._lane=limitLane(v)}
+ get x(){return this._x}set x(v:number){this._x=limitRideX(v)}
+ private boundaryFor=0;private boundarySide=0;
+ get boundaryHint(){return this.boundaryFor>0?(this.boundarySide<0?'骑行道边界 · 禁止驶入机动车道':'骑行道边界 · 请在车道内行驶'):''}
+
  eventDone=false;eventStarted=false;good=false;violations=0;finished=false;obstacles:Obstacle[]=[];
  eventAt:number;eventDelay=0;eventResult?:{id:string;action:number;text:string;good:boolean;violation:boolean;quality:number;tag:string};parkedAt?:'first'|'final';stopLane:number;gear:any;order:any;event:any;assignmentId:string;index:number;tag='';message='';
  pilot?:PilotPlan;worldScale=.72;combo=0;bestCombo=0;safeGates=0;rideSeconds=0;eventSeconds=0;stumble=0;
@@ -93,7 +100,12 @@ export class RideRun {
   if(this.messageFor>0)return this.message;
   return this.distance<this.order.distance*.13?'跟随经验星 · 滑动切道':'跟随绿色指引，保持餐品平稳';
  }
- shift(dir:number){this.lane=Math.max(0,Math.min(2,this.lane+dir));}
+ shift(dir:number){
+  if(!Number.isFinite(dir)||dir===0)return false;
+  const before=this.lane;this.lane=before+Math.sign(dir);
+  if(this.lane===before){this.boundarySide=Math.sign(dir);this.boundaryFor=1.4;return false}
+  this.boundaryFor=0;return true;
+ }
  private safe(kind:'safe'|'slow',gate=false){
   if(!this.pilot)return;
   this.combo++;this.bestCombo=Math.max(this.bestCombo,this.combo);if(gate)this.safeGates++;
@@ -128,14 +140,14 @@ export class RideRun {
   }
   const priorDistance=this.distance,priorX=this.x,priorSpeed=this.speed;
   dt=Math.max(0,Math.min(.1,dt));
-  this.rideSeconds+=dt;this.messageFor=Math.max(0,this.messageFor-dt);
+  this.rideSeconds+=dt;this.messageFor=Math.max(0,this.messageFor-dt);this.boundaryFor=Math.max(0,this.boundaryFor-dt);
   const target=this.pilot&&this.stumble>0?12:this.held?25:15;
   this.stumble=Math.max(0,this.stumble-dt);
   this.speed+=(target-this.speed)*Math.min(1,dt*5);
   // The 15–25 gauge interpolates between the route's cruising and boosted paces.
   const rate=this.cruiseRate*(1+this.boostGain*(this.speed-15)/10);
   this.distance=Math.min(this.targetStop,this.distance+Math.max(0,rate)*dt);this.time-=dt;
-  this.x+=((this.lane-1)*2.25-this.x)*Math.min(1,dt*10);
+  this.x+=(simLaneX(this.lane)-this.x)*Math.min(1,dt*10);
   const cross=(at:number)=>this.distance>priorDistance?Math.max(0,Math.min(1,(at-priorDistance)/(this.distance-priorDistance))):1;
   if(this.pilot){
    for(const g of this.pilot.gates){
@@ -145,7 +157,7 @@ export class RideRun {
     // Only a real crossing counts. Do not replay earlier gates after a resumed/debug position jump.
     if(!members.length||g.at<priorDistance)continue;
     const k=cross(g.at),actualX=priorX+(this.x-priorX)*k,actualSpeed=priorSpeed+(this.speed-priorSpeed)*k;
-    const lane=Math.max(0,Math.min(2,Math.round(actualX/2.25)+1));
+    const lane=limitLane(Math.round(actualX/SIM_LANE)+1);
     const collided=members.find(o=>o.lane===lane);
     if(g.kind==='slow'){
      if(!this.held&&actualSpeed<=17.5)this.safe('slow',true);else this.hit(collided||members[0]);
@@ -154,7 +166,7 @@ export class RideRun {
   }
   // Preserve all legacy routes from order four onward, including their collision rules.
   for(const o of this.obstacles)if(!o.hit&&!o.gateId&&o.at<=this.distance){o.hit=true;if(o.at<priorDistance)continue;
-   const actualLane=(o.type==='box'||o.type==='goose')?Math.max(0,Math.min(2,Math.round((priorX+(this.x-priorX)*cross(o.at))/2.25)+1)):this.lane;
+   const actualLane=(o.type==='box'||o.type==='goose')?limitLane(Math.round((priorX+(this.x-priorX)*cross(o.at))/SIM_LANE)+1):this.lane;
    if(o.lane!==actualLane)continue;
    if(o.type==='bump'&&!this.held){this.message='平稳通过减速带';continue;}
    this.hit(o);
@@ -165,7 +177,7 @@ export class RideRun {
    pickup.passed=true;
    if(pickup.at<priorDistance||this.distance<=priorDistance)continue;
    const k=cross(pickup.at),x=priorX+(this.x-priorX)*k;
-   if(Math.abs(x-(pickup.lane-1)*2.25)<=.9){pickup.collected=true;this.pickedThisFrame.push(pickup)}
+   if(Math.abs(x-simLaneX(pickup.lane))<=.9){pickup.collected=true;this.pickedThisFrame.push(pickup)}
   }
   if(this.trip?.pending)return 'road';
   if(this.trip){
@@ -186,7 +198,7 @@ export class RideRun {
   }
   if(this.distance>=this.parkingAt)this.message=this.lane===this.stopLane?'松手减速，规范停靠':(this.lane<this.stopLane?'靠右':'靠左')+' · 绿区停车';
   if(this.distance>=this.order.distance){
-   const parked=this.lane===this.stopLane&&!this.held&&(!this.pilot||(Math.abs(this.x-(this.stopLane-1)*2.25)<=.9&&this.speed<=17.5));
+   const parked=this.lane===this.stopLane&&!this.held&&(!this.pilot||(Math.abs(this.x-simLaneX(this.stopLane))<=.9&&this.speed<=17.5));
    if(parked){this.quality=Math.min(100,this.quality+2);this.safe('slow')}
    else{this.quality=Math.max(1,this.quality-8);if(this.pilot)this.combo=0}
    this.held=false;this.speed=0;this.parkedAt='final';

@@ -2,7 +2,7 @@ import {Camera,Color,EffectAsset,isValid,Layers,Material,Mesh,MeshRenderer,Node,
 import type {RideRun,Obstacle,ExperiencePickup,PilotGate} from './RideRun';
 import {ClayMesh} from './ClayMesh';
 import * as courier from './Courier';
-import {block,obstacle,parking,LANE,BLOCK,BLOCKS,route,trafficBody,trafficWheel,experienceStar,experienceShadow,pilotMarker} from './Street';
+import {block,obstacle,parking,worldLaneX,worldRideX,ridingLean,BLOCK,BLOCKS,route,trafficBody,trafficWheel,experienceStar,experienceShadow,pilotMarker} from './Street';
 import {CITY_ACTORS,actorPose} from './CityMotion';
 import type {StreetActor} from './CityMotion';
 import * as life from './CityActors';
@@ -22,7 +22,7 @@ const DEG=180/Math.PI;
 const STREET_UNITS_PER_METRE = 0.72;
 const VISIBLE_AHEAD = 48;
 const STUDIO_LAYER=1<<10;
-const laneX=(lane:number)=>(lane-1)*LANE;
+const laneX=worldLaneX;
 
 export class RiderWorld {
     root:Node;
@@ -680,11 +680,10 @@ export class RiderWorld {
     }
 
     update(run:RideRun){
-        const pos=run.distance*this.worldScale, x=run.x*LANE/2.25;
+        const pos=run.distance*this.worldScale, x=worldRideX(run.x);
         this.playerAt=pos;
         this.scroll(pos);
-        const maxLean=run.pilot?18:11;
-        const lean=Math.max(-maxLean,Math.min(maxLean,(x-laneX(run.lane))*(run.pilot?15:10)));
+        const lean=ridingLean(x,run.lane,!!run.pilot);
         if(run.impact)this.impactPulse=1;
         const shake=this.impactPulse*Math.sin(this.elapsed*34)*.12;
         const path=route(pos);

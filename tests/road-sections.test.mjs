@@ -33,7 +33,7 @@ function hasVertex(m,x,y,z,tol=1e-6){
  return false;
 }
 
-test('near/far LODs use matching physical bollards or dashed lane edges and continuous cycling pavement',()=>{
+test('near/far LODs use matching physical bollards or continuous painted boundaries and continuous cycling pavement',()=>{
  const meshes=[];
  for(let i=0;i<BLOCKS;i++){
   const origin=i*BLOCK,expected=roadSeparated(origin);
@@ -46,9 +46,9 @@ test('near/far LODs use matching physical bollards or dashed lane edges and cont
    // Yellow flexible divider post top/base rings. No post geometry in the
    // open strip, even in the far LOD.
    for(let z=-5;z<6;z+=2)assert.equal(has(-2.766+.089,.04,z),expected,'bollard type at block '+i+' LOD '+far);
-   // Left edge is painted for 1.5 units and unpainted for 1.5 in open tiles.
+   // Both street types have a continuous solid no-crossing boundary.
    assert.ok(has(-2.50,.008,-5.75),'painted dash at block '+i);
-   assert.equal(has(-2.50,.008,-3.25),expected,'paint gap at block '+i);
+   assert.ok(has(-2.50,.008,-3.25),'solid left boundary at block '+i);
    // Right edge remains solid; motor and cycling pavement touch while their
    // separate colors and legal lane widths are retained.
    assert.ok(has(2.50,.008,-3.25));
@@ -69,6 +69,28 @@ test('near/far LODs use matching physical bollards or dashed lane edges and cont
    assert.ok(hasVertex(meshes[i][k],...p)&&hasVertex(meshes[j][1-k],...q));
    assert.ok(Math.abs(p[0]-q[0])<1e-6);
    assert.ok(Math.abs((p[2]-a)-(q[2]-b))<1e-6);
+  }
+ }
+});
+
+test('all four courier chassis and cargo keep clearance to the painted edge throughout steering',async()=>{
+ const {CYCLE_HALF_WIDTH,worldRideX,worldLaneX,ridingLean,SIM_LANE}=await import('../assets/scripts/Street.ts');
+ const courier=await import('../assets/scripts/Courier.ts');
+ assert.equal(worldRideX(-1e9),worldLaneX(0));assert.equal(worldRideX(1e9),worldLaneX(2));
+ const deg=Math.PI/180;
+ // Conservative swept cross-section: actual mesh vertices, roll and heading
+ // deviation, plus 0.055 units of curved road sagitta over the vehicle length.
+ for(let gear=0;gear<4;gear++){
+  const mesh=courier.chassis(gear,true);
+  for(let t=-SIM_LANE;t<=SIM_LANE+1e-6;t+=.15)for(const lane of [0,1,2]){
+   const x=worldRideX(t),lean=Math.abs(ridingLean(x,lane,true))*deg;
+   const yaw=lean*1.7;
+   let extent=0;
+   for(let k=0;k<mesh.positions.length;k+=3){
+    const [a,b,c]=mesh.positions.slice(k,k+3);
+    extent=Math.max(extent,Math.abs(a)+Math.abs(b)*Math.sin(lean)+Math.abs(c)*Math.sin(yaw));
+   }
+   assert.ok(Math.abs(x)+extent+.055<CYCLE_HALF_WIDTH-.06,JSON.stringify({gear,x,lane,extent}));
   }
  }
 });

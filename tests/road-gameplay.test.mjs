@@ -4,7 +4,7 @@ import {registerHooks} from 'node:module';
 registerHooks({resolve(s,c,n){if(c.parentURL?.includes('/assets/scripts/')&&/^\.\/\w+$/.test(s))return n(s+'.ts',c);return n(s,c)}});
 const {default:C}=await import('../assets/scripts/RiderCore.ts');
 const {RideRun}=await import('../assets/scripts/RideRun.ts');
-const {roadSeparated}=await import('../assets/scripts/Street.ts');
+const {roadSeparated,worldLaneX}=await import('../assets/scripts/Street.ts');
 const {Ledger}=await import('../server/ledger.mjs');
 function offer(index,xp=0,mode='normal',cursor=index%30){
  const s=C.empty();s.xp=xp;s.nextOrder=index;s.dispatch.cursor=cursor;
@@ -67,7 +67,7 @@ test('football and tipsy hazards use actual player speed and lateral position, n
   skip(bad,h.at,unsafeLane,25,true);assert.equal(bad.tick(.02),'running');assert.ok(bad.quality<100);assert.equal(bad.violations,1);assert.equal(bad.roadEvents[0].seconds,7);assert.equal(bad.held,false);
   const before=bad.roadEvents.length;bad.tick(.1);assert.equal(bad.roadEvents.length,before);
   const pose=st.hazardPose({...h,done:false},kind==='football'?'child':'tipsy',h.at);
-  assert.ok(pose.visible);if(kind==='tipsy')assert.ok(Math.abs(pose.lat-(h.lane-1)*1.55)<1e-6);
+  assert.ok(pose.visible);if(kind==='tipsy')assert.ok(Math.abs(pose.lat-worldLaneX(h.lane))<1e-6);
  }
 });
 test('clean unboosted delivery has only one second spare; real delay causes late fee, legal boost recovers it',()=>{

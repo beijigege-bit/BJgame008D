@@ -828,3 +828,37 @@ test('actual obstacle impact shows animated collision setup and reveal; decision
   }
  }finally{r.onDestroy()}
 });
+
+test('open and protected segments constrain native drag, repeated lane input, rider position and lane-edge feedback',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const {LANE,SIM_LANE,route,roadSeparated}=await import('../assets/scripts/Street.ts');
+ const ui=new RiderEntry();ui.onLoad();await flush();
+ try{
+  ui.service.state=C.empty();ui.lobby();ui.dispatch();await ui.acceptOrder();
+  const run=ui.run;
+  // Native controls feed the same bounded shift operation for drag and button input.
+  for(const at of [29.85,30.15,46,65.85,66.15,77]){
+   run.distance=at/run.worldScale;
+   const type=roadSeparated(at);
+   for(const dir of [-1,1]){
+    run.lane=1;run.x=0;
+    for(let i=0;i<12;i++)run.shift(dir);
+    assert.equal(run.lane,dir<0?0:2);assert.ok(run.boundaryHint);
+    assert.equal(run.shift(dir),false);run.x=dir*1000;
+    assert.equal(run.x,dir*SIM_LANE);
+    ui.world.update(run);const p=route(at),r=ui.world.rider.position;
+    const lateral=(r.x-p.x)*p.cos-r.z*p.sin;
+    assert.ok(Math.abs(lateral-dir*LANE)<1e-6,JSON.stringify({at,type,dir,lateral}));
+    assert.equal(ui.world.rider.eulerAngles.z,0);
+    ui.refreshHUD();
+   }
+  }
+  // Actual touch movement cannot create a fourth lane even when the finger
+  // travels far past the left-hand side of the screen.
+  run.distance=34/run.worldScale;run.lane=1;run.x=0;
+  run.trip.hazards=[];run.obstacles=[];run.pilot.gates=[];ui.down={id:8,x:0};
+  for(let i=1;i<=12;i++)ui.touchMove({getID:()=>8,getUILocation:()=>({x:-100*i,y:100})});
+  assert.equal(run.lane,0);ui.refreshHUD();assert.ok(ui.tip.string.includes('禁止驶入机动车道'));
+  assert.equal(run.shift(1),true);assert.equal(run.lane,1);assert.equal(run.boundaryHint,'');
+ }finally{ui.onDestroy()}
+});

@@ -1,7 +1,24 @@
 import {ClayMesh} from './ClayMesh';
 import type {Point} from './ClayMesh';
 
-export const LANE=1.55;
+// Three logical lanes are always inside the designated cycle strip. Open
+// sections remove physical posts only, never the lateral riding limit.
+// Tighten the outer centers slightly to leave room for scooter mirrors and lean.
+export const CYCLE_HALF_WIDTH=2.5;
+export const LANE=1.40;
+export const SIM_LANE=2.25;
+export function limitLane(lane:number){return Number.isFinite(lane)?Math.max(0,Math.min(2,Math.round(lane))):1}
+export function limitRideX(x:number){return Number.isFinite(x)?Math.max(-SIM_LANE,Math.min(SIM_LANE,x)):0}
+export function simLaneX(lane:number){return (limitLane(lane)-1)*SIM_LANE}
+export function worldLaneX(lane:number){return (limitLane(lane)-1)*LANE}
+export function worldRideX(x:number){return limitRideX(x)*LANE/SIM_LANE}
+/** Prevent the visual bike/scooter from leaning its wheel, mirrors or rider
+ * across the painted edge while turning. Lean decreases toward either edge. */
+export function ridingLean(x:number,lane:number,pilot:boolean){
+    const edgeLimit=Math.max(0,LANE-Math.abs(x))*10;
+    const max=Math.min(pilot?18:11,edgeLimit);
+    return Math.max(-max,Math.min(max,(x-worldLaneX(lane))*(pilot?15:10)));
+}
 export const BLOCK=12;
 export const BLOCKS=6;
 // Street tiles are centered at n*BLOCK. Three adjoining protected blocks then
@@ -59,15 +76,18 @@ function avenue(m:ClayMesh,shade:ClayMesh,index:number,separated:boolean) {
         for(let j=0;j<steps;j++){
             const v=z-.5+(j+.5)/steps;
             m.box(0x827d7c,-5.75,-.071,v,6.5,.14,1/steps);
-            m.box(0x76a6a5,0,-.07,v,5,.14,1/steps);
-            // The right edge stays solid and all three teal cycling lanes
-            // retain the same width. In open sections the left edge is a
-            // 1.5-on/1.5-off painted boundary, rather than physical posts.
-            // The motor strip still has its own pavement and traffic lanes.
-            m.box(white,2.44,.003,v,.12,.01,1/steps);
-            if(separated || i%3===0 || (i%3===1 && j<2))
-                m.box(white,-2.44,.003,v,.12,.01,1/steps);
+            m.box(0x76a6a5,0,-.07,v,CYCLE_HALF_WIDTH*2,.14,1/steps);
+            // A continuous painted boundary is present in both road types.
+            // Open sections physically remove posts, not the no-crossing line.
+            m.box(white,CYCLE_HALF_WIDTH-.06,.003,v,.12,.01,1/steps);
+            m.box(white,-CYCLE_HALF_WIDTH+.06,.003,v,.12,.01,1/steps);
             if(separated)m.box(ivory,-3.065,.002,v,.095,.013,1/steps);
+            else {
+                // Narrow painted exclusion buffer on the motor side (no collision props).
+                m.box(0x9c9993,-2.765,.001,v,.49,.007,1/steps);
+                m.box(ivory,-3.01,.005,v,.077,.009,1/steps);
+                if(i%2===0&&j===1)m.box(ivory,-2.757,.009,v,.40,.009,.07,.008,1);
+            }
         }
         for(const s of sides){
             if(i%3===0) m.box(0xa4ccc1,s*LANE/2,.002,z,.04,.009,.642);
@@ -86,7 +106,7 @@ function avenue(m:ClayMesh,shade:ClayMesh,index:number,separated:boolean) {
         m.ball(sun,x,.512,z,.15,.135,.15,10);
         shade.shadow(x+.154,.012,z-.04,.72,.264,.32,-.086);
     }
-    if(!m.distant) bikeStencil(m,[0,LANE,-LANE][index],2.15);
+    if(!m.distant){bikeStencil(m,[0,LANE,-LANE][index],2.15);if(!separated)bikeStencil(m,0,-3.2)}
 }
 
 function shop(m:ClayMesh,shade:ClayMesh,z:number,id:number) {
