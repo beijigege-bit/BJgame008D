@@ -1,5 +1,6 @@
 import {ClayMesh} from './ClayMesh';
 import type {Point} from './ClayMesh';
+import type {SceneTheme} from './RiderClimate';
 
 // Three designated bicycle lanes; only open sections permit crossing into
 // motor lanes as traffic violations; the farther lane is opposing traffic.
@@ -85,15 +86,17 @@ function bikeStencil(m:ClayMesh,x:number,z:number) {
     m.tube(white,[[x-.271,y,z-.401],[x-.048,y,z-.401]],.038,6);
 }
 
-function avenue(m:ClayMesh,shade:ClayMesh,index:number,separated:boolean) {
+function avenue(m:ClayMesh,shade:ClayMesh,index:number,separated:boolean,theme:SceneTheme='market') {
+    const road=theme==='oldtown'?0x8e8a83:theme==='newtown'?0x697e89:theme==='countryside'?0x8e9280:0x827d7c;
+    const cycle=theme==='oldtown'?0xc69b7c:theme==='newtown'?0x81b3c9:theme==='countryside'?0x8cbc8b:0x76a6a5;
     // Short strips keep the pavement and paint aligned along the bend.
     for(let i=0;i<12;i++){
         const z=i-5.5;
         const steps=4;
         for(let j=0;j<steps;j++){
             const v=z-.5+(j+.5)/steps;
-            m.box(0x827d7c,-5.75,-.071,v,6.5,.14,1/steps);
-            m.box(0x76a6a5,0,-.07,v,CYCLE_HALF_WIDTH*2,.14,1/steps);
+            m.box(road,-5.75,-.071,v,6.5,.14,1/steps);
+            m.box(cycle,0,-.07,v,CYCLE_HALF_WIDTH*2,.14,1/steps);
             // Solid edge and bollards where protected; dashed painted edge
             // on the open street, without a physical crossing obstacle.
             m.box(white,CYCLE_HALF_WIDTH-.06,.003,v,.12,.01,1/steps);
@@ -274,11 +277,89 @@ function compact(m:ClayMesh, shade:ClayMesh,x:number,z:number,paint:number,kind:
     m.gloss=.08;
 }
 
-export function block(index:number,distant=false,merge=false) {
+/** Four roadside districts share only the driveable road design. Building
+ * footprints, skylines and landmark silhouettes are separate authored meshes. */
+function oldTown(m:ClayMesh,shade:ClayMesh,x:number,z:number,id:number,side:number){
+    const h=2.8+(id%3)*.42,s=side,w=4.6,d=5.55;
+    m.box([0xe1d2b7,0xdfa98f,0xe5cda7][id%3],x,h/2,z,w,h,d,.09,1);
+    m.box(0x665d66,x,h+.12,z,w+.6,.24,d+.45,.08,1);
+    for(let j=0;j<5;j++)m.box(0x5b6572+j*0x030202,x,h+.25+j*.22,z,w+.36-j*.75,.28,d+.33-j*.22,.07,1);
+    for(const t of [-1.71,1.71]){
+      m.box(0x784c3a,x-s*2.31,1.27,z+t,.09,1.89,1.12,.02);
+      for(let q=-1;q<=1;q++)m.box(0xd0a775,x-s*2.38,1.27,z+t+q*.29,.07,1.74,.07);
+      m.box(0xb48458,x-s*2.4,1.78,z+t,.08,.07,1.03);
+    }
+    m.box(0x8e6042,x-s*2.42,1.15,z,.13,2.3,1.34,.04,1);
+    m.box(0xe2d4b7,x-s*2.5,2.16,z,.16,.22,2.18,.04);
+    // Red lanterns and a little covered breakfast counter, set clear of sidewalk.
+    if(!m.distant)for(const t of [-2.04,2.04]){
+      m.tube(0x64513e,[[x-s*2.55,h,z+t],[x-s*2.55,h-.38,z+t]],.028,6);
+      m.ball(0xd86a4a,x-s*2.55,h-.58,z+t,.48,.64,.48,10);
+      m.box(0xd5ab65,x-s*2.55,h-.92,z+t,.21,.17,.21,.035);
+    }
+    if(id%2===0){
+      const a=x-s*2.95;
+      m.box(0xa8754f,a,1.02,z,.76,.16,1.85,.06,1);
+      for(const t of [-.67,.67])m.box(0x996742,a,.53,z+t,.14,1.04,.14);
+      for(const t of [-.51,0,.51])m.ball(0xf4dfbb,a,1.18,z+t,.38,.22,.35,8);
+      m.box(0x9e8072,a,2.06,z,1.05,.13,2.05,.07,1);
+    }
+    shade.shadow(x,.112,z,6.2,5.7,.32);
+}
+function newTown(m:ClayMesh,shade:ClayMesh,x:number,z:number,id:number,side:number){
+    const h=[8.4,11.2,6.8][id%3],s=side;
+    m.box(0xa1bec5,x,h/2,z,4.75,h,5.25,.12,2);
+    m.box(0xe3e5d6,x,h+.09,z,5.04,.3,5.52,.1,1);
+    m.box(0x526e80,x,h+.31,z,2.45,.32,2.8,.05,1);
+    for(let floor=1.38;floor<h-.35;floor+=1.24){
+      m.box(0x527f92,x-s*2.39,floor,z,.08,.92,4.8,.03,1);
+      m.box(0xb3d0d1,x-s*2.45,floor+.25,z,.06,.22,4.67);
+      if(!m.distant)for(let k=-2;k<=2;k++)m.box(0xd2e6db,x-s*2.49,floor,z+k*.91,.07,.93,.065);
+    }
+    m.box(0x385b70,x-s*2.46,.92,z,.11,1.75,2.38,.06,1);
+    m.box(0xf4f0dc,x-s*2.69,1.95,z,.92,.17,3.2,.07,1);
+    m.box(0xa8c9cf,x-s*2.72,2.12,z,.78,.19,3.02,.07,1);
+    // A light rail canopy / planted strip behind the curb, not in collision lanes.
+    const a=x-s*3.07;
+    m.box(0xdedde0,a,.29,z+1.77,.83,.57,1.15,.09,1);
+    m.ball(0x537d6a,a,.83,z+1.77,.78,.72,.95,10);
+    if(id%3===2)m.ring(0xe4aa58,a,1.53,z-1.4,.64,.1,false,20,8);
+    shade.shadow(x,.11,z,6.2,5.66,.28);
+}
+function countryRoad(m:ClayMesh,shade:ClayMesh,x:number,z:number,id:number,side:number){
+    const s=side;
+    // Open green verges and long crop rows, with occasional low farm buildings.
+    m.box(0x88a85b,x+s*2,.055,z,10.5,.12,5.93);
+    for(let i=0;i<5;i++){
+      const xx=x+s*(.15+i*1.04);
+      m.box(i%2?0xbac978:0xa4bc60,xx,.12,z, .72,.12,5.74,.04,1);
+      if(!m.distant)for(let j=-2;j<=2;j++)m.ball(0x6f9d46,xx,.19,z+j*.98,.24,.22,.35,6);
+    }
+    const xx=x-s*2.91;
+    for(const t of [-2.4,0,2.4])m.box(0x9b8354,xx,.43,z+t,.17,.84,.19,.03);
+    m.box(0xc1a474,xx,.64,z,.13,.13,5.2,.03);
+    if(id%3===0){
+      const a=x+s*3.2;
+      m.box(0xe5cc9a,a,1.37,z,4.15,2.74,4.3,.09,1);
+      for(let j=0;j<5;j++)m.box(0xa36649,a,2.72+j*.23,z,4.65-j*.76,.29,4.68,.07);
+      m.box(0x745b43,a-s*2.13,1.11,z,.11,2.18,1.16,.03);
+      m.box(0x6c9394,a-s*2.14,1.62,z+1.19,.08,.72,.84,.045);
+    }else if(id%3===1){
+      // Irrigation tower silhouette across the field.
+      const a=x+s*3;
+      m.tube(0xe4daca,[[a,0,z],[a,4.8,z]],[.23,.12],8);
+      m.ball(0xd9d9cd,a,4.95,z,1.1,.8,1.1,10);
+      m.tube(0xd9e5df,[[a,4.95,z-1.88],[a,4.95,z+1.88]],.11,6);
+      m.tube(0xd9e5df,[[a,3.1,z],[a,6.8,z]],.11,6);
+    }else{
+      for(const t of [-1.2,1.2])m.ball(0xe2bc72,x+s*3, .65,z+t,1.3,1.3,1.3,10);
+    }
+}
+export function block(index:number,distant=false,merge=false,theme:SceneTheme='market') {
     const id=index%3, origin=index*BLOCK;
     const m=new ClayMesh(), shade=new ClayMesh();
     m.distant=distant;
-    avenue(m,shade,id,!merge&&roadSeparated(origin));
+    avenue(m,shade,id,!merge&&roadSeparated(origin),theme);
     if(merge)for(const z of [-3,1]){
         // Motor-lane merge arrow is painted onto the same pavement (not a
         // collider). Point right across the open strip.
@@ -293,6 +374,24 @@ export function block(index:number,distant=false,merge=false) {
         build();
         place(m,origin,solid,z);
         place(shade,origin,shadow,z);
+    }
+    if(theme!=='market'){
+        for(const s of sides)for(const dz of [-3,3])prop(dz,()=>{
+            const x=s===1?8.45:-14.03;
+            const variant=id*2+(dz>0?1:0)+(s<0?2:0);
+            if(theme==='oldtown')oldTown(m,shade,x,dz,variant,s);
+            else if(theme==='newtown')newTown(m,shade,x,dz,variant,s);
+            else countryRoad(m,shade,x+(s===1?.8:-.8),dz,variant,s);
+        });
+        if(theme==='countryside'){
+            if(id%3===0)prop(-1.65,()=>tree(m,shade,4.9,-1.65,id));
+        }else{
+            prop(-1.65,()=>tree(m,shade,3.8,-1.65,id));
+            if(!distant)prop(2.935,()=>tree(m,shade,-9.73,2.935,id+1));
+        }
+        prop(4.556,()=>lamp(m,shade,3.12,4.556,-1));
+        if(!distant)prop(-3.217,()=>lamp(m,shade,-9.372,-3.217,1));
+        return {m,shade};
     }
     for(const s of sides) prop(s*3,()=>{
         shop(m,shade,3*s,id*2+(s===1?0:1));
@@ -508,3 +607,100 @@ export function trafficFixture(kind:string){
 }
 export function trafficSignalLamp(red:boolean){const m=new ClayMesh();m.ball(red?0xf04442:0x53d477,3.15,red?3.2:2.4,2.08,.34,.34,.16,16);return m}
 export function trafficDoorLeaf(){const m=new ClayMesh();m.box(0xe8a35d,.62,.89,0,1.24,.72,.12,.09,3);m.box(0x638493,.62,1.39,0,1.12,.47,.105,.07,3);m.box(0xffe9be,.62,1.08,.07,.17,.055,.045,.025);return m}
+
+/** Pure visual road gloss strips/puddles outside the playable lane centres.
+ * Existing water obstacles remain separate, with exactly their original collisions. */
+export function weatherWetTile(index:number){
+ const m=new ClayMesh(),origin=index*BLOCK;
+ m.gloss=.66;
+ for(let j=0;j<5;j++){
+  const z=-4.95+j*2.18,x=j%2?2.10:-2.10,dx=.28+(j%3)*.1;
+  m.ball(0x6b9ea9,x,.009,z,dx,.004,1.14+(j%2)*.48,10);
+  m.ball(0x9dbbc0,x,.014,z+.25,.08,.004,.45,6);
+  m.ball(0x718e98,-7.96,.012,z, .36,.004,.92,8);
+ }
+ place(m,origin);
+ return m;
+}
+export function weatherLampTile(index:number){
+ const m=new ClayMesh(),origin=index*BLOCK;
+ m.gloss=-.25;
+ for(const [x,z,dir] of [[3.12,4.556,-1],[-9.372,-3.217,1]]){
+  const from=m.positions.length;m.ball(0xffe6ab,x+.913*dir,3.735,z,.52,.18,.25,10);place(m,origin,from,z);
+ }
+ return m;
+}
+export function weatherLightPools(index:number){
+ const m=new ClayMesh(),origin=index*BLOCK;
+ for(const [x,z] of [[2.12,4.556],[-8.95,-3.217]]){
+  const from=m.positions.length;
+  // Tapered transparent coverage, with the warm color substituted for shadow paint.
+  m.shadow(x,.023,z,2.7,3.4,.30);for(let i=from/3*4;i<m.colors.length;i+=4){m.colors[i]=1;m.colors[i+1]=.76;m.colors[i+2]=.33}
+  place(m,origin,from,z);
+ }
+ return m;
+}
+export function weatherHeadlamps(){
+ const m=new ClayMesh();m.gloss=-.25;
+ for(const s of [-1,1]){
+  m.ball(0xfff2c5,s*.589,.818,1.603,.28,.26,.12,10);
+  m.ball(0xff9f74,s*.607,.735,-1.593,.17,.17,.08,10);
+ }
+ return m;
+}
+/** Only 4 shared meshes containing groups of streaks, no rain particle nodes. */
+export function weatherRainGroup(seed:number,severe=false){
+ const m=new ClayMesh();m.gloss=severe?.51:.38;
+ let h=seed+13;
+ const rand=()=>{h=Math.imul(h^h>>>15,1|h);h^=h+Math.imul(h^h>>>7,61|h);return ((h^h>>>14)>>>0)/4294967296};
+ for(let j=0;j<(severe?52:28);j++){
+  const x=(rand()-.5)*21,y=rand()*9,z=-2-rand()*26,len=(severe?.54:.32)+rand()*.42;
+  m.tube(0xbcd4de,[[x,y,z],[x-len*.24,y+len,z+.13]],.016+rand()*.009,4);
+ }
+ return m;
+}
+
+/** Individually illuminated windows, matched to each district facade; no flat
+ * screen overlay. Use the same absolute curve/anchor as each building. */
+export function weatherWindowTile(index:number,theme:SceneTheme){
+ const m=new ClayMesh(),origin=index*BLOCK,id=index%3;
+ m.gloss=-.25;
+ const warm=0xf9d68b;
+ const prop=(z:number,fn:()=>void)=>{const start=m.positions.length;fn();place(m,origin,start,z)};
+ if(theme==='market'){
+  for(const s of sides)prop(s*3,()=>{
+   const z=s*3,shopId=id*2+(s===1?0:1),x=5.31+(shopId%2)*.29;
+   for(const t of [-1.83,1.83])if((shopId+(t>0?1:0))%3!==1)m.box(warm,x-.144,4.02,z+t,.035,1.22,.70);
+   m.box(0xf3c977,x-.316,1.28,z,.02,1.76,1.15);
+   for(const t of [-1.8,1.8])if((id+(t>0?1:0))%2===0)m.box(warm,-11.229,4.21,z+t,.045,1.04,.64);
+  });
+ }else for(const s of sides)for(const z of [-3,3])prop(z,()=>{
+  const x=s===1?8.45:-14.03,variant=id*2+(z>0?1:0)+(s<0?2:0);
+  if(theme==='oldtown'){
+   for(const t of [-1.71,1.71])if((variant+(t>0?1:0))%3!==0)for(const k of [-.44,-.15,.15,.44])
+    m.box(warm,x-s*2.395,1.23,z+t+k,.025,1.46,.115);
+   for(const t of [-2.04,2.04]){
+    const h=2.8+(variant%3)*.42;m.ball(0xff9162,x-s*2.55,h-.58,z+t,.42,.58,.42,8);
+   }
+  }else if(theme==='newtown'){
+   const h=[8.4,11.2,6.8][variant%3];
+   for(let floor=1.38,f=0;floor<h-.35;floor+=1.24,f++)for(let k=-2;k<=2;k++)
+    if((variant+f*3+k+3)%4===0)m.box(warm,x-s*2.497,floor,z+k*.91,.026,.76,.67);
+  }else if(variant%3===0){
+   // Country facade follows countryRoad's shifted plot centre.
+   const a=x+(s===1?.8:-.8)+s*3.2;
+   m.box(warm,a-s*2.18,1.62,z+1.19,.027,.59,.70);
+  }
+ });
+ // An empty rural overlay is still a tiny off-road warm lantern, not a lane object.
+ if(!m.indices.length)m.ball(0xffdca3,18,.66,0,.12,.17,.12,6);
+ return m;
+}
+export function weatherBusLights(school:boolean){
+ const m=new ClayMesh(),z=school?2.18:2.94;m.gloss=-.25;
+ for(const s of [-1,1]){
+  m.ball(0xfff2c5,s*.71,.861,z+.077,.29,.17,.06,10);
+  m.ball(0xff9f74,s*.71,.861,-z-.077,.29,.17,.06,10);
+ }
+ return m;
+}

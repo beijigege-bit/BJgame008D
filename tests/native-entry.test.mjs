@@ -37,17 +37,26 @@ const storage=new Map();export const sys={localStorage:{getItem:k=>storage.get(k
 `;
 registerHooks({resolve(spec,ctx,next){if(spec==='cc')return {url:'mock:cc',shortCircuit:true};if(spec==='cc/env')return {url:'mock:env',shortCircuit:true};if(ctx.parentURL?.includes('/assets/scripts/')&&/^\.\/\w+$/.test(spec))return next(spec+'.ts',ctx);return next(spec,ctx)},load(url,ctx,next){if(url==='mock:cc')return {format:'module',source:fake,shortCircuit:true};if(url==='mock:env')return {format:'module',source:'export let WECHAT=false,BYTEDANCE=false,HTML5=true,PREVIEW=false,DEBUG=false;export function select(w,d,h,p=false,debug=false){WECHAT=w;BYTEDANCE=d;HTML5=h;PREVIEW=p;DEBUG=debug;}',shortCircuit:true};if(url.includes('/assets/scripts/')&&url.endsWith('.ts'))return {format:'module',source:stripTypeScriptTypes(readFileSync(new URL(url),'utf8').replace(/^ *@(?:ccclass|_decorator.property).*$/gm,''),{mode:'strip'}),shortCircuit:true};return next(url,ctx)}})
 test('native component enters lobby, accepts one system order, displays event, settles and returns without reroll',async()=>{const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts');const r=new RiderEntry();r.onLoad();await new Promise(resolve=>setImmediate(resolve));assert.equal(r.page,'lobby');const first=r.service.pick();assert.equal(first.order.id,'O01');r.dispatch();await r.acceptOrder();assert.equal(r.page,'run');assert.equal(r.service.pick().accepted,true);assert.equal(r.run.assignmentId,first.assignmentId);r.pause();assert.equal(r.page,'pause');r.showRun();
- let count=0;while(r.page==='run'&&count++<1500){r.update(.1);if(r.page==='gate'&&(r.run.trip.pending?.type==='box'||r.run.trip.pending?.traffic)){action(r.modal,r.run.trip.pending.incident.choices[0].label);action(r.modal,'继续送餐')}}assert.equal(r.page,'event');r.resolve(true);assert.equal(r.page,'reveal');r.showRun();while(r.page==='run'&&count++<2200){r.run.held=true;r.update(.1)}
- assert.equal(r.page,'gate');assert.equal(r.world.trip.pending.incident.kind,'guard');
- const {time,distance}=r.run;
- r.update(.1);assert.equal(r.run.time,time);assert.equal(r.run.distance,distance);
- action(r.modal,'出示配送码登记');
- assert.equal(r.run.time,time-r.run.roadEvents.at(-1).seconds);assert.equal(r.world.trip.pending,undefined);
- for(let i=0;i<7;i++)r.update(.1);
- assert.equal(r.world.trip.legs[0].opening,1);assert.equal(r.run.distance,distance);
- action(r.modal,'继续送餐');assert.equal(r.page,'run');
- while(r.page==='run'&&count++<2200){r.run.held=true;r.update(.1)}
- await new Promise(resolve=>setImmediate(resolve));assert.equal(r.page,'settle');assert.equal(r.s.ledger.length,1);assert.equal(r.s.ledger[0].eventId,'E01');assert.ok(r.s.ledger[0].complete);r.lobby();assert.notEqual(r.service.pick().assignmentId,first.assignmentId);r.onDestroy()})
+ const popupTimes=[];let count=0;
+ while(count++<2400&&r.page!=='settle'){
+  if(r.page==='run'){
+   // Follow the actual authored gates and safe parking markers.
+   const run=r.run,next=run.nextGate;
+   if(run.distance>=run.parkingAt){run.lane=run.stopLane;run.held=false}
+   else if(next){run.lane=next.lane;run.held=next.kind!=='slow'||(next.at-run.distance)*run.worldScale>18}
+   r.update(.05);
+   if(r.page==='gate'||r.page==='event'){const at=run.liveSeconds;assert.ok(at>=10-1e-7);assert.ok(!popupTimes.length||at-popupTimes.at(-1)>5);popupTimes.push(at)}
+  }else if(r.page==='gate'){
+   const enc=r.run.trip.pending;assert.ok(enc);const {time,distance}=r.run;
+   r.update(.1);assert.equal(r.run.time,time);assert.equal(r.run.distance,distance);
+   action(r.modal,enc.incident.choices[0].label);assert.equal(r.run.time,time-r.run.roadEvents.at(-1).seconds);
+   action(r.modal,'继续送餐');
+  }else if(r.page==='event'){r.resolve(true);assert.equal(r.page,'reveal');r.showRun()}
+  else assert.fail('unexpected page '+r.page);
+ }
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(r.page,'settle');assert.equal(r.s.ledger.length,1);
+ const rec=r.s.ledger[0];assert.equal(rec.eventId,'E01');assert.ok(rec.complete);assert.ok(rec.roadEvents.some(v=>v.kind==='gate'));assert.ok(rec.roadEvents.some(v=>v.kind==='signal'));assert.ok(popupTimes.length);
+ r.lobby();assert.notEqual(r.service.pick().assignmentId,first.assignmentId);r.onDestroy()})
 
 const all=(p)=>p?[p,...p.children.flatMap(all)]:[];
 const labels=n=>n.components.filter(c=>typeof c.string==='string');
@@ -280,7 +289,7 @@ test('ride sounds follow controls, impacts and page transitions, with persistent
  r.run.shift(1);r.update(.08);r.update(.08);
  assert.equal(source('turn').starts,1);assert.equal(source('boost').starts,1);
  assert.ok(wind.volume>quiet);assert.equal(wind.starts,1);
- r.run.held=false;
+ r.run.held=false;r.run.liveSeconds=12;
  const cross=(type,lane)=>{
   r.run.obstacles=[{type,lane,at:r.run.distance+.01,hit:false}];r.update(.02);r.update(.02);
  };
@@ -294,7 +303,7 @@ test('ride sounds follow controls, impacts and page transitions, with persistent
  r.onHide();assert.ok(stopped());r.onShow();assert.ok(wind.playing&&rolling.playing);
  r.pause();assert.ok(!wind.playing&&!rolling.playing);
  r.onHide();r.onShow();assert.ok(stopped());
- r.showRun();r.run.distance=r.run.eventAt-.01;r.update(.02);
+ r.showRun();r.run.liveSeconds+=5.1;r.run.distance=r.run.eventAt-.01;r.update(.02);
  assert.equal(source('event').starts,priorEvents+1);assert.ok(!wind.playing&&!rolling.playing);
  const priorClear=source('clear').starts,priorMiss=source('miss').starts;r.resolve(true);assert.equal(source('clear').starts+source('miss').starts,priorClear+priorMiss+1);
  r.showRun();toggle();assert.ok(stopped());r.onDestroy();
@@ -634,7 +643,7 @@ test('three dispatch tabs select real mode, urgent settlement and paired pickup/
  fire(all(r.content).find(n=>n.name==='OpenDispatch'));fire(all(r.content).find(n=>n.name==='OrderTab2'));action(r.content,'接单出发 · 2单');await flush();
  assert.equal(r.run.mode,'pair');assert.equal(r.page,'run');
  r.run.distance=59.9;r.update(.05);assert.equal(r.page,'pickup');assert.ok(button(r.modal,'确认取餐 · 继续配送'));action(r.modal,'确认取餐 · 继续配送');assert.equal(r.page,'run');assert.ok(r.run.secondPicked);
- r.run.distance=r.run.eventAt-.05;r.update(.05);assert.equal(r.page,'event');r.resolve(true);assert.equal(r.page,'reveal');r.showRun();
+ r.run.liveSeconds=12;r.run.distance=r.run.eventAt-.05;r.update(.05);assert.equal(r.page,'event');r.resolve(true);assert.equal(r.page,'reveal');r.showRun();
  r.run.distance=r.run.firstStop-.05;r.run.held=false;r.run.speed=15;r.run.lane=1;r.run.x=0;r.update(.05);assert.equal(r.page,'handoff');
  action(r.modal,'确认交付 · 继续第二单');await flush();assert.equal(r.page,'run');assert.ok(r.run.firstDelivered);const saved=r.service.pick().checkpoint;assert.ok(saved);
  r.pause(true);action(r.modal,'返回大厅');assert.equal(r.page,'lobby');
@@ -779,7 +788,7 @@ test('parking elevator event begins at the destination; its exact result is visi
  const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
  const r=new RiderEntry();r.onLoad();await flush();const s=C.empty();s.nextOrder=1;r.service.state=s;r.lobby();r.dispatch();await r.acceptOrder();
  const run=r.run;assert.equal(run.event.id,'E02');assert.equal(run.eventAt,run.order.distance);
- run.distance=run.order.distance-.05;run.lane=run.stopLane;run.x=(run.stopLane-1)*2.25;run.held=false;run.speed=15;
+ run.liveSeconds=12;run.distance=run.order.distance-.05;run.lane=run.stopLane;run.x=(run.stopLane-1)*2.25;run.held=false;run.speed=15;
  for(const o of run.obstacles)o.hit=true;for(const g of run.pilot.gates)g.passed=true;r.update(.05);
  assert.equal(r.page,'event');assert.equal(run.speed,0);assert.equal(run.distance,run.order.distance);const clock=run.time;
  assert.ok(all(r.modal).some(n=>n.components.some(c=>c.string==='已停车 · 交付奇遇')));
@@ -794,11 +803,11 @@ test('parking elevator event begins at the destination; its exact result is visi
 test('independent road actors and choices reach native UI, collision feedback and actual elapsed timer',async()=>{
  const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');const r=new RiderEntry();r.onLoad();await flush();
  const open=async(index)=>{r.service.state=C.empty();r.s.nextOrder=index;r.s.dispatch.cursor=index;r.lobby();r.dispatch();await r.acceptOrder();assert.equal(r.page,'run');return r.run;};
- const skip=(run,at,speed=15,held=false,lane=1)=>{run.distance=(at-.03)/run.worldScale;run.speed=speed;run.held=held;run.lane=lane;run.x=(lane-1)*2.25;run.obstacles.forEach(o=>{if(o.at<run.distance)o.hit=true});run.pilot?.gates.forEach(g=>{if(g.at<run.distance)g.passed=true});run.pickups.forEach(p=>{if(p.at<run.distance)p.passed=true})};
+ const skip=(run,at,speed=15,held=false,lane=1)=>{run.liveSeconds=12;run.distance=(at-.03)/run.worldScale;run.speed=speed;run.held=held;run.lane=lane;run.x=(lane-1)*2.25;run.obstacles.forEach(o=>{if(o.at<run.distance)o.hit=true});run.pilot?.gates.forEach(g=>{if(g.at<run.distance)g.passed=true});run.pickups.forEach(p=>{if(p.at<run.distance)p.passed=true})};
  try{
   let run=await open(1),h=run.trip.hazards[0];assert.equal(h.kind,'elder');
   assert.ok(r.world.guests.some(v=>v.hazard===h&&v.kind==='grandma'));
-  skip(run,h.at-4);r.update(.03);assert.equal(r.page,'gate');assert.ok(labelText(r.modal).some(t=>t.includes('道路突发')));
+  run.eventAt=Infinity;skip(run,h.at-4);r.update(.03);assert.equal(r.page,'gate');assert.ok(labelText(r.modal).some(t=>t.includes('道路突发')));
   const time=run.time;r.update(.1);assert.equal(run.time,time);
   const opt=run.trip.pending.incident.choices[0];action(r.modal,opt.label);assert.equal(run.time,time-run.roadEvents.at(-1).seconds);assert.ok(labelText(r.modal).some(t=>t===run.roadEvents.at(-1).plotTitle));action(r.modal,'继续送餐');assert.equal(r.page,'run');assert.equal(run.roadEvents.length,1);
   run=await open(2);h=run.trip.hazards[0];assert.equal(h.kind,'football');assert.ok(r.world.guests.some(v=>v.hazard===h&&v.kind==='football'));assert.ok(r.world.guests.some(v=>v.hazard===h&&v.kind==='child'));
@@ -815,7 +824,7 @@ test('actual obstacle impact shows animated collision setup and reveal; decision
  try{
   for(const [index,type,kind,title,choice] of [[0,'box','box','纸箱开盲盒','靠边停好，帮忙收拾'],[1,'goose','duck','鸭鸭来碰瓷？','停稳，确认鸭子没事']]){
    r.service.state=C.empty();r.s.nextOrder=index;r.s.dispatch.cursor=index;r.lobby();r.dispatch();await r.acceptOrder();
-   const run=r.run,o=run.obstacles.find(v=>v.type===type);run.distance=o.at-.025;run.lane=o.lane;run.x=(o.lane-1)*2.25;
+   const run=r.run,o=run.obstacles.find(v=>v.type===type);run.liveSeconds=12;run.eventAt=Infinity;run.distance=o.at-.025;run.lane=o.lane;run.x=(o.lane-1)*2.25;
    for(const v of run.obstacles)if(v.at<run.distance)v.hit=true;
    for(const g of run.pilot.gates)if(g.at<run.distance)g.passed=true;
    r.update(.03);assert.equal(r.page,'gate');assert.equal(run.trip.pending.type,kind);
@@ -878,7 +887,7 @@ test('native drag crosses into the adjacent motor lane only on open streets and 
   assert.ok(entered&&protectedSeen&&returned);
   // Actual native warning modal uses an independent warning graphic, with
   // reading time frozen and a single acknowledgment which does not steer.
-  run.motorImpactFor=0;run.distance=105/run.worldScale;run.lane=-1;run.x=-2*SIM_LANE;run.motorExposure=run.policeLimit;run.roadEvents=[];
+  run.motorImpactFor=0;run.distance=105/run.worldScale;run.lane=-1;run.x=-2*SIM_LANE;run.motorExposure=5;run.liveSeconds+=12;run.roadEvents=[];
   ui.update(.02);assert.equal(ui.page,'gate');assert.ok(labelText(ui.modal).includes('交警临检'));
   assert.ok(all(ui.modal).some(n=>n.name==='TrafficPoliceWarning'));assert.ok(!all(ui.modal).some(n=>n.name==='EventIllustration'));
   const time=run.time;ui.update(.1);assert.equal(run.time,time);
@@ -1271,7 +1280,7 @@ test('native actual traffic scenes display world fixtures and independent intera
    r.service.state=C.empty();r.service.state.nextOrder=r.service.state.dispatch.cursor=index;r.lobby();r.dispatch();await r.acceptOrder();
    const run=r.run,t=run.trip.trafficScenes.find(v=>v.kind===kind);assert.ok(t,kind);
    const scene=r.world.trafficNodes.find(v=>v.scene===t);assert.ok(scene&&scene.root.name==='TrafficScene:'+kind);assert.ok(scene.actor);
-   run.distance=(t.at-5.05)/run.worldScale;
+   run.liveSeconds=12;run.distance=(t.at-5.05)/run.worldScale;
    run.obstacles=[];run.pilot.gates=[];run.pickups=[];run.trip.hazards=[];run.trip.legs=[];run.eventAt=Infinity;
    r.world.update(run);r.world.animate(.02,run);assert.ok(scene.root.active);if(kind==='signal'){assert.ok(scene.red.active);assert.equal(scene.green.active,false)}
    const priorTime=run.time;r.update(.03);assert.equal(r.page,'gate');assert.equal(run.trip.pending.type,kind);
@@ -1357,7 +1366,7 @@ test('native rendered bus remains solid under actual sustained acceleration, the
   }
   assert.equal(run.x,-SIM_LANE);
   // Reseed a distinct actual rear-end configuration, with no scene conflict.
-  run.distance=42/run.worldScale;run.motorImpactFor=0;run.roadEvents=[];run.motorExposure=0;run._lane=0;run.x=-SIM_LANE;run.speed=15;run.held=false;
+  run.liveSeconds+=12;run.distance=42/run.worldScale;run.motorImpactFor=0;run.roadEvents=[];run.motorExposure=0;run._lane=0;run.x=-SIM_LANE;run.speed=15;run.held=false;
   run.tick(0,0);run._lane=-1;run.x=-2*SIM_LANE;run.motorViolation=true;run.motorImpactFor=0;const f=run.trafficPhysics.bodies.find(v=>v.a.burst),b=run.trafficPhysics.bodies.find(v=>v.a.id==='delivery-van');
   f.at=run.distance*run.worldScale-f.length-.15;b.at=run.distance*run.worldScale+36;r.world.elapsed=0;
   const violations=run.violations;
@@ -1365,4 +1374,172 @@ test('native rendered bus remains solid under actual sustained acceleration, the
   assert.equal(r.page,'gate');assert.equal(run.trip.pending?.type,'driver');assert.ok(labelText(r.modal).includes('后车快成了风'));assert.ok(all(r.modal).some(n=>n.name==='TrafficIncidentIllustration'));assert.equal(run.violations,violations);
   const time=run.time;r.update(.1);assert.equal(time,run.time);action(r.modal,run.trip.pending.incident.choices[0].label);assert.equal(run.roadEvents.at(-1).kind,'driver');assert.equal(run.roadEvents.at(-1).violation,false);action(r.modal,'继续送餐');assert.equal(r.page,'run');
  }finally{r.onDestroy()}
+});
+
+test('dispatch and native ride HUD display assigned scene, weather, period and actual adverse-weather subsidy, retaining assignment on reopen',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts'),{climateFor}=await import('../assets/scripts/RiderClimate.ts');
+ const r=new RiderEntry();r.onLoad();await flush();
+ try{
+  for(let index=0;index<4;index++){
+   r.service.state=C.empty();r.service.state.nextOrder=index;r.service.state.dispatch.cursor=index;r.run=undefined;r.lobby();r.dispatch(0);
+   const offer=r.service.pick(),climate=climateFor(offer);
+   const title=climate.sceneName+' · '+climate.weatherName+' · '+climate.periodName;
+   assert.ok(labelText(r.content).some(v=>v.startsWith(title)));
+   if(climate.weatherBonus)assert.ok(labelText(r.content).some(v=>v.includes('天气补贴 +'+climate.weatherBonus)));
+   await r.acceptOrder();assert.equal(r.page,'run');
+   assert.ok(all(r.content).some(n=>n.name==='RideClimateBadge'));
+   assert.ok(r.climateLabel.string.startsWith(title));assert.equal(r.rideClimate.weatherBonus,climate.weatherBonus);
+   r.pause();r.showRun();assert.equal(r.run.assignmentId,offer.assignmentId);assert.equal(r.rideClimate.weather,climate.weather);
+  }
+ }finally{r.onDestroy()}
+});
+
+test('daily delivery reward card opens actual progress panel, settlement shows credited weather and milestone bonus, history and 05:00 refresh stay correct',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();r.onLoad();await flush();
+ try{
+  let clock=Date.UTC(2026,11,28,20,59,59,999);r.service.now=()=>clock;
+  const day=C.dayKey(clock);r.service.state=C.empty();r.s.nextOrder=2;r.s.dispatch.cursor=2;
+  for(let i=0;i<4;i++)r.s.ledger.push({id:'history-'+i,day,at:clock-i-1,food:'米饭',place:'小区',quality:100,complete:true,income:20,penalty:0,xp:15,distance:400,good:true});
+  r.lobby();assert.ok(labelText(r.content).includes('冲单奖 4/5'));
+  let badge=all(r.content).find(n=>n.name==='DailyDeliveryReward');fire(badge);
+  assert.equal(r.page,'daily-reward');assert.ok(labelText(r.modal).includes('今日完成 4 单'));assert.ok(labelText(r.modal).includes('还需 1 单'));
+  action(r.modal,'返回大厅');r.dispatch();await r.acceptOrder();assert.equal(r.page,'run');
+  r.run.distance=r.run.order.distance;r.run.quality=100;r.run.rideSeconds=r.run.timing.deadline-1;r.finish(true);await flush();
+  assert.equal(r.page,'settle');assert.equal(r.lastResult.weatherBonus,3);assert.equal(r.lastResult.dailyRewardBonus,8);
+  assert.ok(labelText(r.modal).includes('恶劣天气补贴 +3 · 冲单达标奖 +8 · 已入账'));
+  action(r.modal,'再跑一单');assert.equal(r.page,'lobby');assert.ok(labelText(r.content).includes('冲单奖 5/10'));
+  r.history(day);assert.ok(labelText(r.content).includes('天气补贴 +3  ·  冲单奖励 +8'));
+  const history=all(r.content).find(n=>n.name==='EventHistoryRow');assert.ok(history);fire(history);
+  assert.ok(labelText(r.modal).includes('恶劣天气补贴'));assert.ok(labelText(r.modal).includes('每日冲单达标奖'));
+  r.lobby();badge=all(r.content).find(n=>n.name==='DailyDeliveryReward');fire(badge);
+  assert.ok(labelText(r.modal).includes('已自动入账 +8 模拟元'));assert.ok(labelText(r.modal).includes('已自动入账'));
+  clock+=1;r.update(.1);assert.ok(labelText(r.modal).includes('今日完成 0 单'));assert.ok(labelText(r.modal).includes('已自动入账 +0 模拟元'));
+ }finally{r.onDestroy()}
+});
+
+test('native world switches authored theme nodes, actual weather rain and lights, and stable long-route tile phases without changing rider coordinates',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts'),{RideRun}=await import('../assets/scripts/RideRun.ts'),{climateFor,themeAt}=await import('../assets/scripts/RiderClimate.ts');
+ const r=new RiderEntry();r.onLoad();await flush();
+ try{
+  const world=r.world,p=C.pick(C.empty()),names=['market','oldtown','newtown','countryside'];
+  for(let index=0;index<4;index++){
+   const offer={...p,index,assignmentId:'climate'+index,plotSeed:'fixed',order:{...p.order,distance:500}};
+   const plan=climateFor(offer);world.showLobby(0,offer);assert.equal(world.environment.theme,names[index]);
+   const run=new RideRun(offer,0);world.start(run);
+   assert.deepEqual(world.environment,plan);assert.equal(world.environmentTheme,plan.theme);
+   if(index>0)assert.ok([...world.sceneryTiles].some(([key,n])=>key.includes(':'+plan.theme+':')&&(n.near.active||n.far.active)));
+   assert.equal(world.rainNodes.length,plan.weather==='rain'||plan.weather==='storm'?3:0);
+   assert.equal(world.headlamps[0].active,plan.period==='dusk'||plan.period==='night');
+   assert.equal(world.rider.position.x,0);
+   if(world.rainNodes.length){const n=world.rainNodes[0],before=n.position.y;world.animate(.08,run);assert.notEqual(n.position.y,before);assert.ok(world.wetTiles.some(n=>n.active))}
+   if(plan.period==='dusk'||plan.period==='night')assert.ok([...world.windowTiles.values()].some(n=>n.active));
+   world.start(new RideRun(offer,0));assert.deepEqual(world.environment,plan);
+  }
+  const longOffer={...p,index:1,assignmentId:'trial-climate',plotSeed:'fixed',order:{...p.order,id:'O02',longTrial:true,distance:1060}};
+  const run=new RideRun(longOffer,0);world.start(run);const plan=world.environment;
+  assert.equal(plan.themes.length,2);
+  // Native trip destination tiles keep priority, while an absolute long-route
+  // anchor can choose a new theme before the destination.
+  run.trip.legs=[];run.trip.trafficScenes=[];
+  const worldLen=run.order.distance*run.worldScale;
+  let center=72;while(themeAt(plan,center,worldLen)===plan.theme)center+=72;
+  run.distance=(center+12)/run.worldScale;world.update(run,.016);
+  assert.equal(world.environmentTheme,plan.themes[1]);assert.ok([...world.sceneryTiles].some(([key,n])=>key.includes(':'+plan.themes[1]+':')&&(n.near.active||n.far.active)));
+ }finally{r.onDestroy()}
+});
+
+test('native timed police node appears after real three-second motor occupation, five-second catch charges before the first popup window',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts'),{SIM_LANE}=await import('../assets/scripts/Street.ts');
+ const r=new RiderEntry();r.onLoad();await flush();
+ try{
+  r.service.state=C.empty();r.lobby();r.dispatch();await r.acceptOrder();
+  const run=r.run;run.trip.legs=[];run.trip.hazards=[];run.trip.trafficScenes=[];run.obstacles=[];run.pickups=[];run.pilot.gates=[];run.eventAt=Infinity;run.trafficVisible=()=>false;
+  run.distance=20/run.worldScale;run._lane=-1;run.x=-2*SIM_LANE;
+  for(let i=0;i<59;i++)r.update(.05);
+  assert.equal(r.page,'run');assert.equal(r.world.policeAhead.active,false);
+  r.update(.05);assert.ok(r.world.policeAhead.active);assert.ok(run.policeAheadAt!==undefined);assert.match(r.tip.string,/前方交警/);
+  for(let i=0;i<40;i++)r.update(.05);
+  assert.equal(r.page,'run');assert.ok(run.roadEvents.some(v=>v.kind==='police'));assert.match(r.tip.string,/已拦停/);
+  const at=run.distance,time=run.time;
+  for(let i=0;i<110&&r.page==='run';i++)r.update(.05);
+  assert.equal(r.page,'gate');assert.ok(run.liveSeconds>=10-1e-7);assert.equal(run.distance,at);assert.equal(run.time,time);
+  assert.ok(labelText(r.modal).includes('交警临检'));action(r.modal,'接受处理 · 安全回道');
+  assert.equal(r.page,'run');assert.equal(run.lane,-1);assert.equal(run.roadEvents.filter(v=>v.kind==='police').length,1);
+ }finally{r.onDestroy()}
+});
+
+test('four optional order ad placements use only native completed videos, preserve real run/receipt and hide unconfigured release ads',async()=>{
+ const {select}=await import('cc/env'),{RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{RiderService}=await import('../assets/scripts/RiderService.ts'),{RiderPlatform}=await import('../assets/scripts/RiderPlatform.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const data=new Map(),storage={getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v)},callbacks={};const units=[];
+ const sdk={shareAppMessage(){},createRewardedVideoAd(o){units.push(o.adUnitId);return {show:()=>Promise.resolve(),onClose(f){callbacks.close=f},onError(f){callbacks.error=f},offClose(){},offError(){},destroy(){}}}};
+ select(true,false,false);const r=new RiderEntry();r.onLoad();await flush();
+ try{
+  r.platform=new RiderPlatform('wechat',sdk,storage,{});
+  r.service=new RiderService(r.platform);r.service.state=C.empty();r.lobby();r.dispatch();
+  assert.ok(!button(r.content,'接单 · 广告防洒膜'));assert.equal(units.length,0);
+  r.platform=new RiderPlatform('wechat',sdk,storage,{rewardedAdUnitId:'test-order'});
+  r.service=new RiderService(r.platform);r.service.state=C.empty();r.lobby();r.dispatch();
+  const p=r.service.pick();assert.ok(button(r.content,'接单 · 广告防洒膜'));assert.equal(units.length,0);
+  action(r.content,'接单 · 广告防洒膜');await flush();assert.equal(r.service.pick().assignmentId,p.assignmentId);assert.equal(r.service.pick().accepted,true);assert.deepEqual(units,['test-order']);
+  callbacks.close({isEnded:false});await flush();assert.equal(r.service.pick().spillFilm,false);
+  action(r.content,'看广告 · 防洒膜');await flush();callbacks.close({isEnded:true});await flush();
+  assert.equal(r.service.pick().spillFilm,true);assert.equal(r.page,'dispatch');assert.ok(button(r.content,'防洒膜已备好'));
+  action(r.content,'继续本单');await flush();assert.equal(r.page,'run');assert.ok(r.run.filmAvailable);
+  const run=r.run;run.applyRoadOutcome({id:'film-test',kind:'driver',text:'测试',seconds:0,loss:20,violation:false,cash:0});
+  assert.equal(run.quality,90);assert.ok(run.spillFilmUsed);r.refreshHUD();assert.ok(labelText(r.content).includes('防洒膜 · 已消耗'));
+  r.pause();assert.ok(button(r.modal,'防洒膜已消耗'));action(r.modal,'继续配送');
+  // Enter actual failure (exhausted quality and grace) and opt into rescue.
+  run.quality=0;run.time=-run.timing.grace;run.rideSeconds=run.timing.deadline+run.timing.grace;run.finished=true;
+  r.finish(false);assert.equal(r.page,'settle');assert.ok(labelText(r.modal).includes('延长补救15秒，餐品恢复至65%'));const oldElapsed=run.rideSeconds;
+  action(r.modal,'看广告 · 继续补救');await flush();callbacks.close({isEnded:true});await flush();
+  assert.equal(r.page,'run');assert.equal(run.quality,65);assert.equal(run.rideSeconds,oldElapsed);assert.ok(run.rescueApplied&&!run.expired);
+  // Finish at destination in extended grace; original late charge survives.
+  run.distance=run.order.distance;run.finished=true;run.eventStarted=run.eventDone=true;r.finish(true);await flush();
+  assert.equal(r.page,'settle');assert.ok(r.lastResult.complete);assert.ok(r.lastResult.latePenalty>0);
+  const before={...r.lastResult},oldXp=r.s.xp;
+  assert.ok(button(r.modal,'公司代缴（看广告）'));assert.ok(button(r.modal,'基础奖励加倍（广告）'));assert.ok(button(r.modal,'分享给好友'));assert.ok(button(r.modal,'再跑一单'));
+  action(r.modal,'公司代缴（看广告）');await flush();callbacks.close({isEnded:true});await flush();
+  const paid=r.lastResult.companyFineCredit;assert.ok(paid>0);assert.equal(r.lastResult.penalty,before.penalty);assert.equal(r.lastResult.income,before.income+paid);assert.ok(button(r.modal,'公司已代缴 +'+paid));
+  action(r.modal,'基础奖励加倍（广告）');await flush();callbacks.close({isEnded:true});await flush();
+  assert.ok(r.lastResult.adSettlementBonus);assert.equal(r.s.xp,oldXp+before.adBonusBaseXp);assert.equal(r.lastResult.income,before.income+paid+before.adBonusBaseFare);assert.equal(C.stats(r.s).orders,1);
+  assert.deepEqual(units,Array(5).fill('test-order'));
+  assert.ok(!button(r.modal,'公司代缴（看广告）'));assert.ok(!button(r.modal,'基础奖励加倍（广告）'));assert.ok(button(r.modal,'再跑一单'));
+  const state=JSON.parse(storage.getItem('rider-native-v1'));assert.equal(state.ledger[0].adSettlementBonus.xp,before.adBonusBaseXp);
+ }finally{r.onDestroy();select(false,false,true)}
+});
+
+test('completed order ad survive claim transport failure; retry/relaunch never need another video',async()=>{
+ const {RiderService}=await import('../assets/scripts/RiderService.ts'),{RiderPlatform}=await import('../assets/scripts/RiderPlatform.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const data=new Map(),storage={getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v)},callbacks={};let plays=0;
+ const sdk={createRewardedVideoAd(){plays++;return {show:()=>Promise.resolve(),onClose(f){callbacks.close=f},onError(f){callbacks.error=f},offClose(){},offError(){},destroy(){}}}};
+ const platform=new RiderPlatform('wechat',sdk,storage,{rewardedAdUnitId:'configured-order'});
+ const svc=new RiderService(platform);const p=svc.pick();await svc.command('accept',{assignmentId:p.assignmentId});
+ const orig=svc.command.bind(svc);svc.command=async(action,payload)=>{if(action==='order-ad-complete')throw Error('network');return orig(action,payload)};
+ const watched=svc.watchOrderAd('spill-film',p.assignmentId);await flush();callbacks.close({isEnded:true});await assert.rejects(watched,/network/);
+ assert.ok(svc.orderRewardPending);assert.equal(svc.pick().spillFilm,false);
+ const reload=new RiderService(platform);await reload.init();assert.equal(plays,1);assert.equal(reload.orderRewardPending,undefined);assert.equal(reload.pick().assignmentId,p.assignmentId);assert.equal(reload.pick().spillFilm,true);
+ const second=await reload.watchOrderAd('spill-film',p.assignmentId);assert.equal(second.ok,false);assert.equal(plays,1);
+});
+
+test('explicit GM order-ad simulation never invokes SDK, never changes real save, and is denied outside GM',async()=>{
+ const {select}=await import('cc/env'),{RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{RiderService}=await import('../assets/scripts/RiderService.ts'),{RiderPlatform}=await import('../assets/scripts/RiderPlatform.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const data=new Map(),storage={getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v)};
+ let actualAds=0;const platform=new RiderPlatform('wechat',{createRewardedVideoAd(){actualAds++;throw Error('No real ad should play in GM')}},storage,{rewardedAdUnitId:'test'});
+ select(false,false,true,true,true);
+ const r=new RiderEntry();r.onLoad();await flush();
+ try{
+  r.platform=platform;r.service=new RiderService(platform);r.service.state=C.empty();const original=r.service.pick(),saved=storage.getItem('rider-native-v1');
+  assert.equal((await r.service.watchOrderAd('spill-film',original.assignmentId,undefined,true)).ok,false);
+  r.service.startGM(1,0);r.lobby();r.dispatch();assert.ok(button(r.content,'GM接单 · 模拟防洒膜'));
+  action(r.content,'GM接单 · 模拟防洒膜');await flush();assert.ok(r.service.pick().spillFilm);
+  action(r.content,'继续本单');await flush();assert.ok(r.run.filmAvailable);
+  r.run.quality=0;r.run.time=-r.run.timing.grace;r.run.rideSeconds=r.run.timing.deadline+r.run.timing.grace;r.run.finished=true;
+  r.finish(false);assert.ok(button(r.modal,'GM模拟广告 · 继续补救'));action(r.modal,'GM模拟广告 · 继续补救');await flush();
+  assert.equal(r.run.quality,65);assert.equal(r.page,'run');
+  r.run.distance=r.run.order.distance;r.run.eventStarted=r.run.eventDone=true;r.finish(true);await flush();
+  action(r.modal,'GM模拟广告 · 代缴');await flush();action(r.modal,'GM模拟广告 · 加成');await flush();
+  assert.ok(r.lastResult.adSettlementBonus&&r.lastResult.companyFineCredit>0);
+  r.service.endGM();assert.equal(r.service.state.ledger.length,0);assert.equal(r.service.state.xp,0);assert.equal(r.service.pick().assignmentId,original.assignmentId);assert.equal(storage.getItem('rider-native-v1'),saved);assert.equal(actualAds,0);
+ }finally{r.onDestroy();select(false,false,true)}
 });

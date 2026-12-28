@@ -6,10 +6,18 @@ CCEffect %{
     passes:
     - vert: clay-vs:vert
       frag: clay-fs:frag
+      properties:
+        climateTint: { value: [1, 1, 1, 1], editor: {type: color} }
+        climateSky: { value: [.674, .849, .906, 1], editor: {type: color} }
+        climateHaze: { value: [.97, .905, .79, .94], editor: {type: color} }
   - name: glaze
     passes:
     - vert: clay-vs:vert
       frag: clay-fs:frag
+      properties:
+        climateTint: { value: [1, 1, 1, 1], editor: {type: color} }
+        climateSky: { value: [.674, .849, .906, 1], editor: {type: color} }
+        climateHaze: { value: [.97, .905, .79, .94], editor: {type: color} }
       embeddedMacros: { TRANSLUCENT: true }
       depthStencilState:
         depthTest: true
@@ -50,12 +58,20 @@ CCProgram clay-fs %{
   in vec3 normal;
   in vec3 eye;
   in float haze;
+  uniform Climate {
+    vec4 climateTint;
+    vec4 climateSky;
+    vec4 climateHaze;
+  };
   vec4 frag () {
     vec3 n = normalize(normal);
     vec3 v = normalize(eye);
     if (paint.a < -.5) {
-      return vec4(mix(vec3(1.,.941,.826),vec3(.674,.849,.906),smoothstep(-.083,.228,-v.y)),1.);
+      return vec4(mix(climateHaze.rgb,climateSky.rgb,smoothstep(-.083,.228,-v.y)),1.);
     }
+    // Opaque night lamp lenses use a reserved negative gloss value;
+    // negative-one remains the sky branch above.
+    if (paint.a < -.05) return vec4(mix(paint.rgb, climateHaze.rgb, haze*.35),1.);
     vec3 l = normalize(vec3(-.82, 1., .36));
     float sun = smoothstep(-.52, .94, dot(n,l));
     float rim = pow(1. - clamp(dot(n,v),0.,1.), 3.);
@@ -69,7 +85,8 @@ CCProgram clay-fs %{
       float spec = max(0.,dot(n,normalize(v+l)));
       c += paint.a * (pow(spec,52.)*.56 + pow(spec,9.)*.14 + rim*.16);
     #endif
-    c = mix(c,vec3(.97,.905,.79),haze*.94);
+    c *= climateTint.rgb;
+    c = mix(c,climateHaze.rgb,haze*climateHaze.a);
     // Mild paper grain breaks up large painted surfaces.
     float grain = fract(52.982 * fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
     c += (grain-.5)*.018;

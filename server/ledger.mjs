@@ -1,11 +1,12 @@
 import {DatabaseSync} from 'node:sqlite';import {randomUUID,randomBytes,createHash} from 'node:crypto';import {createRequire} from 'node:module';
 import C from '../assets/scripts/RiderCore.ts';
+import {beginOrderAd,cancelOrderAd,completeOrderAd} from '../assets/scripts/RiderOrderAds.ts';
 import {validateRoadEvents} from '../assets/scripts/RoadIncidents.ts';const hash=v=>createHash('sha256').update(v).digest('hex');
 export class Ledger {
- constructor(path=':memory:',clock=Date.now,{adRefreshEnabled=false}={}){this.adRefreshEnabled=adRefreshEnabled;this.db=new DatabaseSync(path);this.clock=clock;this.db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, tokenHash TEXT UNIQUE NOT NULL, state TEXT NOT NULL); CREATE TABLE IF NOT EXISTS orders (player TEXT NOT NULL, id TEXT NOT NULL, day TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(player,id)); CREATE INDEX IF NOT EXISTS idx_orders_day ON orders(player,day); CREATE TABLE IF NOT EXISTS dispatch_ops (player TEXT NOT NULL, id TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(player,id));')}
+ constructor(path=':memory:',clock=Date.now,{adRefreshEnabled=false,orderAdsEnabled=false}={}){this.adRefreshEnabled=adRefreshEnabled;this.orderAdsEnabled=orderAdsEnabled;this.db=new DatabaseSync(path);this.clock=clock;this.db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, tokenHash TEXT UNIQUE NOT NULL, state TEXT NOT NULL); CREATE TABLE IF NOT EXISTS orders (player TEXT NOT NULL, id TEXT NOT NULL, day TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(player,id)); CREATE INDEX IF NOT EXISTS idx_orders_day ON orders(player,day); CREATE TABLE IF NOT EXISTS dispatch_ops (player TEXT NOT NULL, id TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(player,id));')}
  create(){const id=randomUUID(),token=randomBytes(32).toString('hex'),s=C.empty();s.player=id;C.pick(s,this.clock());this.db.prepare('INSERT INTO accounts VALUES (?,?,?)').run(id,hash(token),JSON.stringify(s));return {id,token,state:s}}
  auth(token){if(typeof token!=='string'||token.length!==64)return null;return this.db.prepare('SELECT id,state FROM accounts WHERE tokenHash=?').get(hash(token))||null}
- snapshot(token){let a=this.auth(token);if(!a)throw Error('unauthorized');let s=C.restore(a.state),day=C.dayKey(this.clock());C.pick(s,this.clock());this.db.prepare('UPDATE accounts SET state=? WHERE id=?').run(JSON.stringify(s),a.id);return {state:s,day,adRefreshEnabled:this.adRefreshEnabled,now:this.clock(),today:C.stats(s,day),total:C.stats(s),days:[...new Set([...s.ledger,...s.dispatch.refusals].map(v=>v.day))].sort().reverse()}}
+ snapshot(token){let a=this.auth(token);if(!a)throw Error('unauthorized');let s=C.restore(a.state),day=C.dayKey(this.clock());C.pick(s,this.clock());this.db.prepare('UPDATE accounts SET state=? WHERE id=?').run(JSON.stringify(s),a.id);return {state:s,day,adRefreshEnabled:this.adRefreshEnabled,orderAdsEnabled:this.orderAdsEnabled,now:this.clock(),today:C.stats(s,day),total:C.stats(s),days:[...new Set([...s.ledger,...s.dispatch.refusals].map(v=>v.day))].sort().reverse()}}
  settle(token,input){let a=this.auth(token);if(!a)throw Error('unauthorized');if(!input||typeof input.id!=='string'||input.id.length<6||input.id.length>96)throw Error('invalid id');
   this.db.exec('BEGIN IMMEDIATE');try{
    const old=this.db.prepare('SELECT result FROM orders WHERE player=? AND id=?').get(a.id,input.id);if(old){this.db.exec('COMMIT');return {result:JSON.parse(old.result),snapshot:this.snapshot(token),duplicate:true}}
@@ -39,6 +40,16 @@ export class Ledger {
    else if(input.action==='refresh-ad-begin')result=this.adRefreshEnabled?C.beginRefreshAd(s,input.assignmentId,randomUUID(),now):{ok:false,message:'当前服务未开放广告刷新'};
    else if(input.action==='refresh-ad-cancel')result=C.cancelRefreshAd(s,input.ticket);
    else if(input.action==='refresh-ad-complete')result=this.adRefreshEnabled?C.completeRefreshAd(s,input.ticket,now):{ok:false,message:'当前服务未开放广告刷新'};
+   else if(input.action==='order-ad-begin')result=this.orderAdsEnabled?beginOrderAd(s,input.kind,input.targetId,randomUUID(),now,input.rescueType):{ok:false,message:'当前服务未开放配送广告奖励'};
+   else if(input.action==='order-ad-cancel')result=cancelOrderAd(s,input.ticket);
+   else if(input.action==='order-ad-complete'){
+    result=this.orderAdsEnabled?completeOrderAd(s,input.ticket,now):{ok:false,message:'当前服务未开放配送广告奖励'};
+    if(result.ok&&['company-fine','settlement-bonus'].includes(result.kind)&&!result.duplicate){
+     const r=s.ledger.find(v=>v.id===result.targetId);
+     // Keep the separately indexed settlement receipt in sync with the account.
+     this.db.prepare('UPDATE orders SET result=? WHERE player=? AND id=?').run(JSON.stringify(r),a.id,r.id);
+    }
+   }
    else if(input.action==='preferences')result=C.setPreferences(s,input.preferences);
    else throw Error('invalid dispatch action');
    // Successful and denied operations are both idempotent across retries.

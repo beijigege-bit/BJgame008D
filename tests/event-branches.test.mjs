@@ -8,7 +8,7 @@ const safeAction=e=>e.kind==='choice'?e.correct:0;
 function makeState(index,xp=0){const s=C.empty();s.nextOrder=index;s.xp=xp;return s}
 function accepted(s,mode='normal'){const o=C.pick(s);assert.ok(C.accept(s,o.assignmentId,Date.now(),mode).ok);return C.pick(s)}
 function skipTo(run,at,lane){
- run.distance=at-.01;run.lane=lane;run.x=(lane-1)*2.25;run.speed=15;run.held=false;
+ run.liveSeconds=Math.max(run.liveSeconds,12);run.distance=at-.01;run.lane=lane;run.x=(lane-1)*2.25;run.speed=15;run.held=false;
  for(const o of run.obstacles)if(o.at<run.distance)o.hit=true;
  for(const p of run.pickups)if(p.at<run.distance)p.passed=true;
  for(const g of run.pilot?.gates||[])if(g.at<run.distance)g.passed=true;

@@ -54,12 +54,12 @@ test('actual opposite lane position collides with opposing car, records wrong-wa
  assert.equal(r.shift(1),true);assert.equal(r.lane,-1);assert.equal(r.shift(1),true);assert.equal(r.lane,0);
  for(let i=0;i<20;i++)r.tick(1/60,clock+(i+1)/60);assert.equal(r.x,-SIM_LANE);
 });
-test('actual checkpoint stops motor violators but legal crossing is uncharged; opposing lane accumulates double exposure',()=>{
- const makeRun=()=>{const {r}=make(0);r.trip.legs=[];r.trip.trafficScenes=[{kind:'checkpoint',at:46,done:false,id:'traffic-checkpoint-0'}];r.trip.hazards=[];r.obstacles=[];r.pickups=[];r.pilot.gates=[];r.eventAt=Infinity;r.distance=40.95/r.worldScale;return r};
+test('scenic checkpoint does not impose instant fines; same five-second motor and wrong-way rule',()=>{
+ const makeRun=()=>{const {r}=make(0);r.trip.legs=[];r.trip.trafficScenes=[{kind:'checkpoint',at:46,done:false,id:'traffic-checkpoint-0'}];r.trip.hazards=[];r.obstacles=[];r.pickups=[];r.pilot.gates=[];r.eventAt=Infinity;r.distance=40.95/r.worldScale;r.liveSeconds=12;r.trafficVisible=()=>false;return r};
  const legal=makeRun();assert.equal(legal.tick(.02,0),'running');assert.equal(legal.roadEvents.length,0);assert.ok(legal.trip.trafficScenes[0].done);
  const wrong=makeRun();wrong.lane=0;wrong.shift(-1);wrong.shift(-1);wrong.x=-3*SIM_LANE;
- assert.equal(wrong.tick(.02,0),'police');assert.equal(wrong.roadEvents.filter(v=>v.kind==='police').length,1);
- assert.equal(wrong.rideViolations.wrongWay,1);assert.ok(wrong.acknowledgePolice());assert.equal(wrong.lane,-2);
+ assert.equal(wrong.tick(.02,0),'running');assert.equal(wrong.roadEvents.length,0);assert.equal(wrong.rideViolations.wrongWay,1);
  const a=makeRun(),b=makeRun();a.x=-2*SIM_LANE;b.x=-3*SIM_LANE;
- a.exposePolice(0,5,a.x);b.exposePolice(0,5,b.x);assert.equal(b.motorExposure,a.motorExposure*2);
+ a.exposePolice(3,a.x);b.exposePolice(3,b.x);assert.equal(b.motorExposure,a.motorExposure);assert.ok(a.policeAheadAt!==undefined&&b.policeAheadAt!==undefined);
+ for(const run of [a,b]){run.exposePolice(2,run.x);assert.equal(run.roadEvents.filter(v=>v.kind==='police').length,1);assert.ok(run.presentPolice());assert.ok(run.acknowledgePolice());assert.ok(!run.interceptPolice())}
 });

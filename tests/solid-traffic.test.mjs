@@ -54,7 +54,7 @@ test('rapid side swaps + opposite cars + large delta preserve solid footprints a
 test('overspeeding vehicle actually approaches from behind and triggers single driver-fault event after physical contact, not just proximity',()=>{
  const fast=CITY_ACTORS.find(v=>v.burst);assert.ok(fast);
  assert.ok((actorTravel(fast,.02)-actorTravel(fast,0))/.02>19);
- const {r}=prepare();r.distance=36/r.worldScale;r.lane=0;r.shift(-1);r.x=-2*SIM_LANE;r.motorViolation=true;r.violations=1;r.rideViolations.motorLane=1;
+ const {r}=prepare();r.liveSeconds=12;r.distance=36/r.worldScale;r.lane=0;r.shift(-1);r.x=-2*SIM_LANE;r.motorViolation=true;r.violations=1;r.rideViolations.motorLane=1;
  r.tick(0,0);const car=r.trafficPhysics.bodies.find(v=>v.a===fast);car.at=r.distance*r.worldScale-car.length-.30;r.trafficPhysics.bodies.find(v=>v.a.id==='delivery-van').at=r.distance*r.worldScale+36;
  const initialAt=r.distance;let result;
  for(let i=0;i<60;i++){result=r.tick(1/120,i/120);if(result==='road')break}

@@ -2,6 +2,8 @@ import {_decorator,EffectAsset,Camera,Canvas,Color,Component,EventTouch,EventKey
 import {PREVIEW,HTML5} from 'cc/env';
 import type {RenderTexture} from 'cc';
 import {districtName} from './RoadTrip';
+import {climateFor,themeAt} from './RiderClimate';
+import type {Climate,SceneTheme} from './RiderClimate';
 import C from './RiderCore';
 import {ClayUI} from './ClayUI';
 import type {Tone,Icon,Skin} from './ClayUI';
@@ -14,6 +16,8 @@ import {createPlatform,controlAnchors,RiderPlatform,GAME_TITLE} from './RiderPla
 import {HEALTH_NOTICE_TITLE,HEALTH_NOTICE_LINES,HEALTH_NOTICE_MIN_SECONDS} from './RiderBrand';
 import type {RecordResult} from './RiderPlatform';
 import {RiderService} from './RiderService';
+import {companyFineOffer,settlementAdOffer} from './RiderOrderAds';
+import type {OrderAdKind} from './RiderOrderAds';
 import {EQUIPMENT_CROP} from './RiderShareArt';
 import type {ReportArt,ShareGroup} from './RiderShareArt';
 import {dailyIncomeRank,FRIEND_RANK_WIDTH,FRIEND_RANK_HEIGHT} from './RiderRank';
@@ -35,7 +39,7 @@ function previewPilotGear(){
  const found=/(?:[?&])gear=([0-3])(?:&|$)/.exec(query);
  return found?Number(found[1]):-1;
 }
-type Page='gate'|'loading'|'lobby'|'dispatch'|'run'|'pause'|'pickup'|'handoff'|'event'|'reveal'|'settle'|'settings'|'game-settings'|'history'|'gear'|'gm'|'rank';
+type Page='gate'|'loading'|'lobby'|'dispatch'|'run'|'pause'|'pickup'|'handoff'|'event'|'reveal'|'settle'|'settings'|'game-settings'|'history'|'gear'|'gm'|'rank'|'daily-reward';
 @ccclass('RiderEntry')
 export class RiderEntry extends Component {
  @_decorator.property(EffectAsset)
@@ -58,6 +62,7 @@ export class RiderEntry extends Component {
  private plotTextures=new Map<string,Texture2D>();private plotFrames=new Map<string,SpriteFrame>();
  private xpHud?:Label;private xpIcon?:Node;private deductionHud?:Label;
  private foodIconHUD?:Node;private foodShakeRun?:RideRun;private foodLastQuality=100;private foodShakeAge=.48;private foodShakePower=0;
+ private climateLabel?:Label;private rideClimate?:Climate;
  private comboLabel?:Label;private phaseLabel?:Label;private pilotBanner?:{node:Node,age:number,duration?:number};private comboPulse=0;
  private xpFlights:{pickup:ExperiencePickup,node:Node,star:Node,label:Label,streak:Graphics,x:number,y:number,frontX:number,frontY:number,elapsed:number,chain:number}[]=[];
  private xpBursts:{node:Node,graphics:Graphics,x:number,y:number,elapsed:number,chain:number}[]=[];
@@ -69,6 +74,7 @@ export class RiderEntry extends Component {
  private spaceHeld=false;
  private wind:{sprite:Sprite,x:number,y:number}[]=[];
  private windColor=new Color(255,255,255,255);
+ private filmHud?:Label;
  private utilityOrigin:'lobby'|'dispatch'='lobby';private settingsParent=false;private lastDay='';private settlingInput:any;private lastResult:any;
  private rankTab:'daily'|'friend'='daily';private rankEpoch=0;private rankSlot=-1;
  private rankCanvas?:{node:Node,texture:Texture2D,frame:SpriteFrame,canvas:{width:number;height:number},age:number};
@@ -133,7 +139,7 @@ export class RiderEntry extends Component {
  private infoPill(p:Node,txt:string,x:number,y:number,w:number,h:number,hex='#f4dfbb',c=INK,size=23){
   this.panel(p,x,y,w,h,hex,h/2,'#fff8e8');this.text(p,txt,x+8,y+2,w-16,h-4,size,c,true)
  }
- private clear(){this.releaseRankCanvas();for(const f of this.bootFrames)f.destroy();this.bootFrames=[];this.bootBackground=this.bootMarker=this.bootRetry=this.bootTrack=undefined;this.bootStatus=this.bootPercent=undefined;this.bootBar=undefined;this.historyViewport=undefined;this.businessBody=this.businessFooter=undefined;this.plotPunch=undefined;this.comboPulse=0;this.clearPilotFeedback();this.comboLabel=undefined;this.phaseLabel=undefined;this.clearXPFeedback();this.deductionHud=undefined;this.foodIconHUD=undefined;this.foodShakeAge=.48;this.xpHud=undefined;this.xpIcon=undefined;this.xpHalo=undefined;this.resetInput();this.accelerator=undefined;this.wind=[];this.top=this.bottom=undefined;this.content.active=true;this.content.destroyAllChildren();this.modal.destroyAllChildren();this.hud=undefined;this.clock=undefined;this.paceLabel=undefined;this.speed=undefined;this.tip=undefined;this.bar=undefined;this.meter=undefined;this.pointer=undefined;this.progressText=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.shareButton=undefined;this.recordLabel=undefined;}
+ private clear(){this.releaseRankCanvas();for(const f of this.bootFrames)f.destroy();this.bootFrames=[];this.bootBackground=this.bootMarker=this.bootRetry=this.bootTrack=undefined;this.bootStatus=this.bootPercent=undefined;this.bootBar=undefined;this.historyViewport=undefined;this.businessBody=this.businessFooter=undefined;this.plotPunch=undefined;this.comboPulse=0;this.clearPilotFeedback();this.comboLabel=undefined;this.phaseLabel=undefined;this.climateLabel=undefined;this.rideClimate=undefined;this.clearXPFeedback();this.deductionHud=undefined;this.foodIconHUD=undefined;this.foodShakeAge=.48;this.xpHud=undefined;this.xpIcon=undefined;this.xpHalo=undefined;this.resetInput();this.accelerator=undefined;this.wind=[];this.top=this.bottom=undefined;this.content.active=true;this.content.destroyAllChildren();this.modal.destroyAllChildren();this.hud=undefined;this.clock=undefined;this.paceLabel=undefined;this.speed=undefined;this.tip=undefined;this.bar=undefined;this.meter=undefined;this.pointer=undefined;this.progressText=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.shareButton=undefined;this.recordLabel=undefined;}
  private shade(){this.releaseRankCanvas();this.plotPunch=undefined;this.clearPilotFeedback();this.clearXPFeedback();this.resetInput();this.sounds.stopRide();this.shareButton=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.recordLabel=undefined;this.modal.destroyAllChildren();this.content.active=false;this.world.hidePreview();const n=this.panel(this.modal,-W,-H,W*3,H*3,'#35221752',0,'');n.on(Node.EventType.TOUCH_START,(e:EventTouch)=>e.propagationStopped=true)}
  private async action(fn:()=>Promise<void>){if(this.busy)return;this.busy=true;try{await fn()}catch(e){this.notice(String((e as Error)?.message||e))}finally{this.busy=false}}
  private notice(msg:string){
@@ -185,7 +191,7 @@ export class RiderEntry extends Component {
  }
  onDestroy(){view.off('canvas-resize',this.reframe,this);input.off(Input.EventType.TOUCH_START,this.touchStart,this);input.off(Input.EventType.TOUCH_MOVE,this.touchMove,this);input.off(Input.EventType.TOUCH_END,this.touchEnd,this);input.off(Input.EventType.TOUCH_CANCEL,this.touchEnd,this);input.off(Input.EventType.KEY_DOWN,this.keyDown,this);input.off(Input.EventType.KEY_UP,this.keyUp,this);game.off(Game.EVENT_HIDE,this.onHide,this);game.off(Game.EVENT_SHOW,this.onShow,this);this.sounds.dispose();this.recorder.dispose();this.releaseRankCanvas();this.platform.dispose();this.studioFrame?.destroy();this.bootAttempt++;for(const f of this.bootFrames)f.destroy();this.bootFrames=[];for(const f of this.plotFrames.values())f.destroy();this.plotFrames.clear();this.plotTextures.clear();this.ui.destroy();this.world.destroy()}
  private onHide(){this.hidden=true;this.clearXPFeedback();this.sounds.hide();this.resetInput();if(this.mini)this.mini.held=false;this.recorder.hide()}
- private onShow(){this.hidden=false;this.sounds.show();this.recorder.show();if(this.platform.keepAwake)void this.platform.setKeepAwake(true,false);this.anchorControls();if(this.page==='lobby')this.lobby();else if(this.page==='dispatch')this.dispatch();else if(this.page==='rank')this.showRank(this.rankTab)}
+ private onShow(){this.hidden=false;this.sounds.show();this.recorder.show();if(this.platform.keepAwake)void this.platform.setKeepAwake(true,false);this.anchorControls();if(this.page==='lobby')this.lobby();else if(this.page==='dispatch')this.dispatch();else if(this.page==='rank')this.showRank(this.rankTab);else if(this.page==='daily-reward')this.dailyDeliveryRewards()}
  private resetInput(){
   this.drag=this.down=this.returning=undefined;
   this.spaceHeld=false;
@@ -449,7 +455,7 @@ export class RiderEntry extends Component {
   if(this.page==='settle')this.sounds.orderArrived(p.assignmentId,p.accepted);
   this.clear();this.page='lobby';
   const level=C.gearFor(this.s.xp),today=C.dayKey(this.service.now());
-  this.lastDay=today;this.world.showLobby(level);
+  this.lastDay=today;this.world.showLobby(level,p);
   const {top,bottom:root}=this.controls();
   this.press(this.badge(34,63,204,58),()=>this.history(today));
   this.icon(top,'calendar',63,92,33);
@@ -478,6 +484,12 @@ export class RiderEntry extends Component {
   if(this.pilotPreview||this.service.gmTesting)this.infoPill(top,this.service.gmTesting?'GM测试 · 不计入正式记录':'跑酷试验 · 不计入正式记录',34,137,370,40,'#e0efce','#397b56',21);
   const rank=this.refBtn(top,'排行榜',34,this.pilotPreview||this.service.gmTesting?188:135,204,56,'refCream',()=>this.showRank('daily'),27,'#69492e','cup');
   rank.name='LobbyIncomeRank';
+  const work=C.dailyRewardProgress(this.s,today),rewardY=(this.pilotPreview||this.service.gmTesting?188:135)+66;
+  const milestone=this.refCard(top,34,rewardY,262,76,22,'refCream');milestone.name='DailyDeliveryReward';
+  this.press(milestone,()=>this.dailyDeliveryRewards());
+  this.icon(top,'cup',67,rewardY+33,38);
+  this.refText(top,work.next?'冲单奖 '+work.orders+'/'+work.next.orders:'冲单奖 全部达标',92,rewardY+5,190,34,24,'#704c2d',true);
+  this.refText(top,work.next?'下档 +'+work.next.bonus+' 模拟元 ›':'今日奖励 +'+work.earned+' ›',92,rewardY+36,190,32,20,'#568465',true);
   const dispatchSettings=this.refBtn(root,'接单设置',226,875,288,60,'refCream',()=>this.settings(),30,'#67482d','gear');
   dispatchSettings.name='LobbyDispatchSettings';
   const open=this.candy(root,'gold',164,957,412,132,()=>this.dispatch());open.name='OpenDispatch';
@@ -491,6 +503,29 @@ export class RiderEntry extends Component {
   this.icon(root,'cup',444,1198,64);
   this.raised(root,'模拟 '+C.stats(this.s).income,481,1150,148,50,30);
   this.raised(root,'总战绩',478,1197,154,47,27);
+ }
+ private dailyDeliveryRewards(){
+  const day=C.dayKey(this.service.now()),work=C.dailyRewardProgress(this.s,day);
+  this.lastDay=day;this.page='daily-reward';this.shade();const p=this.modal;
+  this.shell(p,40,213,660,1000);this.titleCard('每日冲单奖励','gold',155,510,39);
+  this.refCard(p,74,292,592,148,26,'refTeal');
+  this.refText(p,'今日完成 '+work.orders+' 单',94,305,552,48,35,'#fffdf2',true,Label.HorizontalAlign.CENTER);
+  this.refText(p,'已自动入账 +'+work.earned+' 模拟元',94,355,552,40,26,'#e7f3dd',true,Label.HorizontalAlign.CENTER);
+  const to=work.next?.orders||C.DAILY_DELIVERY_REWARDS[C.DAILY_DELIVERY_REWARDS.length-1].orders;
+  this.panel(p,105,409,530,12,'#2f6f66',6);
+  if(work.orders>0)this.panel(p,105,409,Math.max(12,530*Math.min(1,work.orders/to)),12,'#ffe4a0',6);
+  work.milestones.forEach((v:any,i:number)=>{
+   const y=464+i*94;
+   this.refCard(p,75,y,590,83,20,v.paid?'refTeal':'refCream');
+   const ink=v.paid?'#fffdf4':'#6c4c2f';
+   this.icon(p,v.paid?'check':'coin',116,y+42,44);
+   this.refText(p,'完成 '+v.orders+' 单',154,y+5,230,42,30,ink,true);
+   this.refText(p,v.paid?'已自动入账':v.reached?'旧记录已达标':'还需 '+Math.max(0,v.orders-work.orders)+' 单',155,y+44,268,32,21,v.paid?'#e5f0df':'#88765b');
+   this.refText(p,'+'+v.bonus,480,y+7,157,66,38,v.paid?'#fff4b5':'#a57531',true,Label.HorizontalAlign.RIGHT);
+  });
+  this.refText(p,'每日 05:00 重置 · 达标自动结算，不影响经验',83,952,574,41,23,'#927354',true,Label.HorizontalAlign.CENTER);
+  this.refText(p,'模拟奖励 · 安全配送优先',83,999,574,36,21,'#927354',false,Label.HorizontalAlign.CENTER);
+  this.refBtn(p,'返回大厅',85,1080,570,86,'refGold',()=>this.lobby(),34,'#68401e','home');
  }
  private releaseRankCanvas(){
   ++this.rankEpoch;
@@ -619,7 +654,8 @@ export class RiderEntry extends Component {
   if(selected===0)this.surface(b,'refGoldPill',63,235,160,13);
   this.panel(b,35,265,670,58,selected===1?'#fce3d5':'#dcebea',16);
   this.icon(b,selected===1?'fire':'spark',85,294,36);
-  const banner=this.service.gmTesting?'GM测试 · 不计入正式记录':this.pilotPreview?'跑酷试验 · 不计入正式记录':selected===0?active.order.district+' · 系统自动派单':selected===1?'高峰急单 · 安全完成最高补贴 +8':active.checkpoint?'第一站已交付 · 继续第二单':'同路顺带 · 节省里程再获合单奖';
+  const forecast=climateFor(offer?.order?offer:active),climateText=forecast.sceneName+' · '+forecast.weatherName+' · '+forecast.periodName+(forecast.weatherBonus?' · 天气补贴 +'+forecast.weatherBonus+(selected===2?'/单':''):'');
+  const banner=this.service.gmTesting?'GM测试 · 不计入正式记录':this.pilotPreview?'跑酷试验 · 不计入正式记录':climateText+(selected===0?' · 自动派单':'');
   this.refText(b,banner,110,270,567,49,27,selected===1?'#a45136':'#376b6d',true,Label.HorizontalAlign.CENTER);
   const isPair=mode==='pair',firstY=344,firstH=isPair?434:374,secondY=firstY+firstH+20,secondH=1111-secondY;
   if(offer&&'order' in offer&&offer.order)this.offerCard(b,offer,firstY,firstH,true,info);
@@ -640,7 +676,36 @@ export class RiderEntry extends Component {
   const refreshLabel=pendingReward?'领取刷新奖励':free?'免费刷新 '+refresh.remaining+'/'+refresh.limit:credit?'奖励刷新 '+refresh.credits:ad?'看广告刷新 '+refresh.adRemaining:
    active.accepted?'已接单不可刷新':this.s.nextOrder<3?'前三单后开放':!refresh.available?'暂无可刷订单':'今日刷新已用完';
   this.refBtn(foot,refreshLabel,34,1124,304,63,ad?'refGold':'refCream',enabled?()=>void this.refreshDispatch(active.assignmentId,ad||pendingReward):undefined,26,enabled?'#73573c':'#a18c76',ad?'camera':undefined);
-  this.refBtn(foot,active.accepted?'本单已接单':'正在听单中…',351,1124,355,63,'refTeal',undefined,29,'#fffdf6','bolt');
+  const pendingAd=this.service.orderRewardPending,simFilm=this.service.canSimulateOrderAd,showFilm=offer?.available&&(this.service.canOrderAd('spill-film')||this.service.canClearProgress);
+  if(pendingAd)this.refBtn(foot,'领取配送广告奖励',351,1124,355,63,'refGold',()=>void this.prepareFilm(true),25,'#73573c','camera');
+  else if(showFilm){
+   const prepared=active.spillFilm===true,available=(this.service.canOrderAd('spill-film')||simFilm)&&!prepared;
+   const label=prepared?(active.checkpoint?.spillFilmUsed?'防洒膜已使用':'防洒膜已备好'):available?(simFilm?(active.accepted?'GM模拟广告 · 防洒膜':'GM接单 · 模拟防洒膜'):(active.accepted?'看广告 · 防洒膜':'接单 · 广告防洒膜')):'防洒膜 · 广告位待配置';
+   this.refBtn(foot,label,351,1124,355,63,available?'refGold':prepared?'refTeal':'stone',available?()=>void this.prepareFilm(false,simFilm):undefined,25,available?'#73573c':prepared?'#fffdf6':'#a18c76',available?'camera':undefined);
+  }else this.refBtn(foot,active.accepted?'本单已接单':'正在听单中…',351,1124,355,63,'refTeal',undefined,29,'#fffdf6','bolt');
+ }
+ private orderAdMessage(result:any){
+  if(!result.ok)return result.message||'广告奖励未领取';
+  return (result.simulation?'GM模拟 · ':'')+(result.kind==='company-fine'?'公司模拟代缴 +'+result.amount:result.kind==='settlement-bonus'?'额外奖励 +'+result.amount+' 模拟元 · +'+result.xp+' EXP':result.kind==='rescue'?'本单补救机会已领取':'防洒膜已备好 · 下一次餐损减半');
+ }
+ private async prepareFilm(recover=false,simulate=false){
+  await this.action(async()=>{
+   if(this.page!=='dispatch')return;
+   let result:any;
+   if(recover||this.service.orderRewardPending)result=await this.service.recoverOrderReward();
+   else{
+    if(!(simulate?this.service.canSimulateOrderAd:this.service.canOrderAd('spill-film')))return;
+    let assigned=this.service.pick();const mode=(['normal','urgent','pair'] as const)[this.dispatchTab];
+    if(!C.modeOffer(this.s,mode,this.service.now())?.available||assigned.spillFilm)return;
+    // Explicit "接单 · 广告防洒膜" click accepts this actual order. Even if
+    // the video is closed early, the user can immediately continue that order.
+    if(!assigned.accepted){const accepted=await this.service.command('accept',{assignmentId:assigned.assignmentId,mode});if(!accepted.ok){this.notice(accepted.message);return}assigned=this.service.pick();}
+    result=await this.service.watchOrderAd('spill-film',assigned.assignmentId,undefined,simulate);
+   }
+   if(this.page==='dispatch')this.dispatch(this.dispatchTab);
+   if(result.ok&&['company-fine','settlement-bonus'].includes(result.kind)&&this.rankAllowed()&&this.platform.friendRankOptedIn)void this.platform.syncFriendIncome(C.stats(this.s).income);
+   this.notice(this.orderAdMessage(result));
+  })
  }
  private async refreshDispatch(assignmentId:string,ad:boolean){
   await this.action(async()=>{
@@ -736,7 +801,9 @@ export class RiderEntry extends Component {
   }
   const metaY=pair?(current?y+292:y+182):y+209;
   this.panel(b,58,metaY,620,pair&&!current?40:46,pair?'#dcebea':urgent?'#fce9cf':'#fff0ce',12);
-  const note=long?'长途试单 · '+base.distance+'m · 原订单保留':pair?'顺路度 '+o.routeFit+'% · '+deadline+'秒 · 合单奖 +'+o.bonus:urgent?'餐品≥90% · 零违规':'备注：'+base.note;
+  const cardClimate=(current||longChoice)?climateFor(o):undefined;
+  const cardWeather=cardClimate?cardClimate.sceneName+' · '+cardClimate.weatherName+' · '+cardClimate.periodName+(cardClimate.weatherBonus?' +'+cardClimate.weatherBonus+'/单':''):'';
+  const note=long?(cardWeather?cardWeather+' · 原订单保留':'长途试单 · '+base.distance+'m · 原订单保留'):pair?'顺路度 '+o.routeFit+'% · '+deadline+'秒 · 合单奖 +'+o.bonus:urgent?'餐品≥90% · 零违规':'备注：'+base.note;
   if(urgent){this.refText(b,note,70,metaY+1,280,43,25,'#895337',true);this.refText(b,'备注：'+base.note,351,metaY+1,316,43,23,'#76532f',false)}else this.refText(b,note,70,metaY+1,596,43,26,pair?'#386b6c':'#76532f',true);
   const btnY=y+h-(pair&&!current?78:86),accepted=this.service.pick().accepted&&o.mode===this.service.pick().mode;
   const btnText=o.suspended?'原订单 · 完成长途后恢复':longChoice?(live?'接长途单出发':o.reason):!current?'下一单 · 待系统派发':!live?o.reason:accepted?(o.checkpoint?'继续第二单':'继续本单'):pair?'接单出发 · 2单':urgent?'接急单出发':long?'接长途单出发':'接单出发';
@@ -941,7 +1008,7 @@ export class RiderEntry extends Component {
   b.node.setScale(scale,scale,1);
  }
  private showRun(){
-  this.clear();this.world.hidePreview();this.page='run';
+  this.clear();this.filmHud=undefined;this.world.hidePreview();this.page='run';
   this.sounds.startRide(this.run!);
   for(let i=0;i<(this.run!.feelTrial?20:14);i++){
    const x=(i%2?1:-1)*W/2,y=50+((i*311)%810);
@@ -957,6 +1024,9 @@ export class RiderEntry extends Component {
   this.icon(top,'pause',136,93,29);
   this.soundToggle(180,64);
   if(this.videoEnabled&&this.s.recording)this.recordLabel=this.text(top,'',253,72,260,40,20,INK,true,Label.HorizontalAlign.LEFT);
+  this.rideClimate=climateFor(this.run!);
+  const climateBar=this.surface(top,'cream',248,117,461,31,15);climateBar.name='RideClimateBadge';
+  this.climateLabel=this.text(top,'',255,117,447,31,20,'#55756f',true);
   this.foodIconHUD=this.icon(top,'bubble',85,210,128).node;this.foodIconHUD.name='FoodIntegrityIcon';
   if(this.foodShakeRun!==this.run){this.foodShakeRun=this.run;this.foodLastQuality=this.run!.quality;this.foodShakePower=0;}
   this.hud=this.raised(top,'',43,215,84,37,23);
@@ -1002,6 +1072,10 @@ export class RiderEntry extends Component {
    this.comboLabel=this.text(this.content,'×0',83,331,124,45,37,'#318d75',true,Label.HorizontalAlign.LEFT);
    this.phaseLabel=this.text(this.content,'',40,376,170,25,19,'#90704b',true);
   }else {this.panel(this.content,28,328,194,58,'#fff3d7',25,'#ffe9b3');this.phaseLabel=this.text(this.content,'',37,334,176,46,23,'#90704b',true);}
+  if(this.run!.spillFilm){
+   this.panel(this.content,28,410,194,38,'#e4f6e2',18,'#fff8e8');
+   this.filmHud=this.text(this.content,'',30,411,190,36,21,GREEN,true);
+  }
   this.image(this.content,'talk',539,356,350,94);
   this.icon(this.content,'spark',410,347,32);
   this.tip=this.text(this.content,'左右滑动切道 · 松手稳餐',427,320,271,53,22,INK,true);
@@ -1012,6 +1086,7 @@ export class RiderEntry extends Component {
  private refreshHUD(dt=0){
   const r=this.run;if(!r||!this.hud||!this.bar||!this.meter||!this.clock||!this.speed)return;
   this.hud.string=Math.round(r.quality)+'%';
+  if(this.filmHud?.node?.isValid){this.filmHud.string=r.filmAvailable?'防洒膜 · 已装备':'防洒膜 · 已消耗';this.filmHud.color=this.color(r.filmAvailable?GREEN:'#9a775d');}
   // Detect raw quality loss, including penalties applied while an incident popup was open.
   // Keep the numerical label fixed and readable while only the soup/circle art wobbles.
   if(this.foodShakeRun===r&&this.foodIconHUD?.isValid){
@@ -1044,6 +1119,10 @@ export class RiderEntry extends Component {
    this.tip.string=r.distance>=r.parkingAt?(r.lane===r.stopLane?'松手减速 · 绿区停靠':r.lane<r.stopLane?'向右切道 · 绿区停靠':'向左切道 · 绿区停靠'):ahead?(ahead.type==='bump'?'前方减速带 · 松手慢行':'前方有障碍 · 滑动切道'):r.message||(r.distance<38?'收集经验星 · 送达后入账':'左右滑动切道 · 松手稳餐');
   }
   const at=r.distance*r.worldScale,trip=r.trip,leg=trip?.section(at),gate=trip?.approach(at);
+  if(this.climateLabel&&this.rideClimate){
+   const c=this.rideClimate,t=themeAt(c,at,r.order.distance*r.worldScale),names:Record<SceneTheme,string>={market:'商业街',oldtown:'老城区',newtown:'新城区',countryside:'城郊'};
+   this.climateLabel.string=names[t]+' · '+c.weatherName+' · '+c.periodName+(c.weatherBonus?' · 天气补贴 +'+c.weatherBonus+(r.mode==='pair'?'/单':''):'');
+  }
   if(this.phaseLabel&&!r.nearingFirstStop&&r.distance<r.parkingAt)this.phaseLabel.string=leg?districtName[leg.area]:trip?.separated(at)?'隔离道路':'开放道路';
   const hazard=trip?.hazardHint(at);
   if(this.tip){
@@ -1111,14 +1190,27 @@ export class RiderEntry extends Component {
  }
  private pause(home=false){
   if(!this.run)return;this.run.held=false;this.page='pause';this.shade();const p=this.modal;
-  this.shell(p,48,385,644,592);this.titleCard(home?'返回大厅？':'配送暂停','gold',341,416,40);
+  const run=this.run,pendingAd=this.service.orderRewardPending,simFilm=this.service.canSimulateOrderAd,canFilm=!run.spillFilm&&(this.service.canOrderAd('spill-film')||simFilm);
+  const filmRow=!home&&(!!pendingAd||canFilm||run.spillFilm||this.service.canClearProgress);
+  this.shell(p,48,385,644,592+(filmRow?83:0));this.titleCard(home?'返回大厅？':'配送暂停','gold',341,416,40);
   this.icon(p,home?'home':'pause',370,485,88);
   this.shell(p,86,542,568,105,'well',25);
   this.text(p,this.run.order.food+' · '+this.run.order.place,100,550,540,47,29,INK,true);
   this.text(p,'已配送 '+Math.floor(this.run.distance)+' / '+this.run.order.distance+' 米',100,597,540,38,24,GREEN,true);
   this.text(p,this.run.firstDelivered?'第一站已保留，返回后从第二站继续。':'返回大厅仍会保留当前订单。',85,672,570,56,27,'#8e7054');
-  this.clayButton(p,'继续配送',100,751,540,89,home?'cream':'gold',()=>this.showRun(),'bike',33);
-  this.clayButton(p,'返回大厅',100,864,540,76,home?'gold':'cream',()=>{this.recorder.finish(this.attempt);this.run=undefined;this.lobby()},'home',30);
+  if(filmRow){
+   const label=pendingAd?'领取配送广告奖励':run.spillFilm?(run.spillFilmUsed?'防洒膜已消耗':'防洒膜 · 下次餐损减半'):canFilm?(simFilm?'GM模拟广告 · 防洒膜':'看广告 · 防洒膜'):'防洒膜 · 广告位待配置';
+   this.clayButton(p,label,100,745,540,68,pendingAd||canFilm?'blue':'cream',pendingAd||canFilm?()=>void this.action(async()=>{
+    const result=pendingAd?await this.service.recoverOrderReward():await this.service.watchOrderAd('spill-film',run.assignmentId,undefined,simFilm);
+    if(result.ok&&result.kind==='spill-film'&&result.targetId===run.assignmentId)run.spillFilm=true;
+    if(result.ok&&['company-fine','settlement-bonus'].includes(result.kind)&&this.rankAllowed()&&this.platform.friendRankOptedIn)void this.platform.syncFriendIncome(C.stats(this.s).income);
+    if(this.page==='pause'&&this.run===run)this.pause();
+    this.notice(this.orderAdMessage(result));
+   }):undefined,canFilm?'camera':undefined,27);
+  }
+  const dy=filmRow?83:0;
+  this.clayButton(p,'继续配送',100,751+dy,540,89,home?'cream':'gold',()=>this.showRun(),'bike',33);
+  this.clayButton(p,'返回大厅',100,864+dy,540,76,home?'gold':'cream',()=>{this.recorder.finish(this.attempt);this.run=undefined;this.lobby()},'home',30);
  }
  // The studio renders vehicles and event props into a single reusable texture.
  private studioSprite(node:Node,texture:RenderTexture,w:number,h:number){
@@ -1173,8 +1265,8 @@ export class RiderEntry extends Component {
   const tex=this.plotTextures.get(atlas);if(tex)use(tex);else resources.load('events/'+atlas+'/texture',Texture2D,(err,t)=>{if(!err&&t&&n.isValid){this.plotTextures.set(atlas,t);use(t)}});
  }
  private plotDelta(p:Node,outcome:any,y:number,before?:{id:string,amount:number}[],cashLabel?:string){
-  const cash=Number(outcome.cash)||0,loss=outcome.loss!==undefined?-outcome.loss:Number(outcome.quality)||0,secs=Number(outcome.seconds)||0;
-  const vals=[['处理用时',secs?'−'+secs+' 秒':'零耽搁',secs?'#aa7041':GREEN],['餐品状态',loss<0?loss+'%':loss>0?'+'+loss+'%':'完好',loss<0?'#c4543e':GREEN],[cashLabel||(cash<0?'模拟赔付':'模拟收支'),cash<0?'−'+Math.abs(cash):cash>0?'+'+cash:'0',cash<0?'#c4543e':cash>0?GREEN:INK]];
+  const cash=Number(outcome.cash)||0,rawLoss=outcome.loss!==undefined?-outcome.loss:Number(outcome.quality)||0,protectedLoss=rawLoss<0&&!!this.run?.filmAbsorbed,loss=protectedLoss?-Math.round(this.run!.lastFoodLoss*10)/10:rawLoss,secs=Number(outcome.seconds)||0;
+  const vals=[['处理用时',secs?'−'+secs+' 秒':'零耽搁',secs?'#aa7041':GREEN],[protectedLoss?'防洒膜减损':'餐品状态',loss<0?loss+'%':loss>0?'+'+loss+'%':'完好',loss<0?'#c4543e':GREEN],[cashLabel||(cash<0?'模拟赔付':'模拟收支'),cash<0?'−'+Math.abs(cash):cash>0?'+'+cash:'0',cash<0?'#c4543e':cash>0?GREEN:INK]];
   vals.forEach(([label,value,c],i)=>{const left=75+i*199;this.shell(p,left,y,192,98,'well',23);this.text(p,label,left+8,y+4,176,35,22,'#947152',true);this.softShadow(this.text(p,value,left+5,y+39,182,51,cash<0&&i===2?40:34,c,true),'#fff7e4',2,1)});
   if(this.run){
    const lines=this.run.deductionPreview,total=lines.reduce((n,v)=>n+v.amount,0);
@@ -1269,8 +1361,35 @@ export class RiderEntry extends Component {
    if(this.page==='handoff'&&run.confirmHandoff(result.checkpoint)){this.recorder.mark(this.attempt);this.showRun();this.sounds.play('clear')}
   }),35,'#fffdf4');
  }
- private finish(complete:boolean){
-  if(this.page!=='run'||!this.run)return;this.page='settle';this.run.held=false;this.settlingInput=this.run.result(complete);this.shade();const p=this.modal;
+ private failureRescue(){
+  const run=this.run;if(!run)return false;
+  const pending=this.service.orderRewardPending,kind=run.rescueAvailable;
+  const retry=pending?.kind==='rescue'&&pending.targetId===run.assignmentId;
+  const earned=!!run.adRescue,simRescue=this.service.canSimulateOrderAd,real=!!kind&&(earned||retry||this.service.canOrderAd('rescue')||simRescue);
+  if(!kind||!real)return false;
+  run.held=false;this.page='settle';this.shade();const p=this.modal;
+  this.shell(p,48,310,644,715);this.titleCard('配送补救','coral',260,445,42);
+  this.icon(p,'warning',370,445,105);
+  this.text(p,kind==='both'?'配送时间耗尽，餐品已损坏':kind==='time'?'配送时间耗尽':'餐品完整度已降至 0',80,516,580,61,38,INK,true);
+  this.text(p,kind==='both'?'延长补救15秒，餐品恢复至65%':kind==='time'?'延长补救15秒，原超时记录保留':'餐品恢复至65%，确认安全再出发',80,585,580,68,29,GREEN,true);
+  this.text(p,'每单仅1次 · 原违规、赔偿和超时不清除',85,657,570,40,23,'#9e7c56',true);
+  this.clayButton(p,earned?'使用已领取补救':retry?'领取配送补救':real?(simRescue?'GM模拟广告 · 继续补救':'看广告 · 继续补救'):'补救 · 正式广告位待配置',84,724,572,90,real?'blue':'cream',real?()=>void this.action(async()=>{
+   const result=earned?{ok:true,kind:'rescue',targetId:run.assignmentId,rescueType:run.adRescue,simulation:simRescue}:retry?await this.service.recoverOrderReward():await this.service.watchOrderAd('rescue',run.assignmentId,kind,simRescue);
+   if(result.ok&&result.kind==='rescue'&&result.targetId===run.assignmentId&&run.applyAdRescue(result.rescueType)){
+    if(this.page==='settle'&&this.run===run)this.showRun();
+    this.notice((result.simulation?'GM模拟 · ':'')+'补救成功 · 继续安全配送');
+   }else{
+    if(this.page==='settle'&&this.run===run)this.failureRescue();
+    this.notice(result.ok?'本次补救已不可用':result.message);
+   }
+  }):undefined,real?'camera':undefined,32);
+  this.clayButton(p,'直接结算',84,848,572,89,'gold',()=>{if(this.page==='settle'&&this.run===run){this.page='run';this.finish(false,true)}},undefined,34);
+  this.text(p,'不观看广告也可以正常结算',85,945,570,28,21,'#98744e',true);
+  return true;
+ }
+ private finish(complete:boolean,skipRescue=false){
+  if(this.page!=='run'||!this.run)return;
+  if(!complete&&!skipRescue&&this.failureRescue())return;this.page='settle';this.run.held=false;this.settlingInput=this.run.result(complete);this.shade();const p=this.modal;
   this.shell(p,60,449,620,415);this.titleCard('结算中','blue',404,360,40);
   this.icon(p,'list',370,561,85);this.text(p,'正在生成配送小票',82,623,576,75,35,INK,true);
   this.clayButton(p,'重试结算',110,741,520,85,'gold',()=>void this.finishRequest(),undefined,32);void this.finishRequest();
@@ -1278,9 +1397,13 @@ export class RiderEntry extends Component {
  private async finishRequest(){await this.action(async()=>{const old=C.gearFor(this.s.xp);const result=await this.service.settle(this.settlingInput);this.lastResult=result;this.receipt(result,C.gearFor(this.s.xp)>old);if(this.rankAllowed()&&this.platform.friendRankOptedIn)void this.platform.syncFriendIncome(C.stats(this.s).income);const attempt=this.attempt;this.scheduleOnce(()=>this.recorder.finish(attempt),1.1)})}
  private receipt(r:any,unlocked:boolean,quiet=false){
   this.page='settle';this.shade();const p=this.modal;
-  if(!quiet)this.sounds.play(!r.complete?'miss':unlocked?'upgrade':'delivery');
+  if(!quiet)this.sounds.play(r.dailyRewardBonus>0?'upgrade':!r.complete?'miss':unlocked?'upgrade':'delivery');
   const video=this.videoEnabled&&this.s.recording,card=this.platform.canShareCard;
-  this.shell(p,38,174,664,video||card?1050:940);this.titleCard(r.mode==='pair'?'顺路拼单小票':r.mode==='urgent'?'高价急单小票':'骑手配送小票','blue',124,486,39);
+  const credit=Number(r.companyFineCredit)||0,offerFine=companyFineOffer(r),pending=this.service.orderRewardPending,pendingFine=pending?.kind==='company-fine'&&pending.targetId===r.id;
+  const simReceipt=this.service.canSimulateOrderAd,canFine=!!offerFine&&(this.service.canOrderAd('company-fine')||simReceipt),showFine=!!credit||pendingFine||canFine||!!offerFine&&this.service.canClearProgress;
+  const bonus=r.adSettlementBonus,bonusOffer=settlementAdOffer(r),pendingBonus=pending?.kind==='settlement-bonus'&&pending.targetId===r.id;
+  const canBonus=!!bonusOffer&&(this.service.canOrderAd('settlement-bonus')||simReceipt),showBonus=!!bonus||pendingBonus||canBonus||!!bonusOffer&&this.service.canClearProgress;
+  this.shell(p,38,174,664,video||card||showFine||showBonus?1050:940);this.titleCard(r.mode==='pair'?'顺路拼单小票':r.mode==='urgent'?'高价急单小票':'骑手配送小票','blue',124,486,39);
   this.icon(p,r.complete?'check':'warning',120,270,70);
   this.text(p,r.mode==='pair'?'已交付 '+r.deliveredCount+'/2 单':r.complete?'送达成功！':'本单已结束',168,238,484,63,47,INK,true,Label.HorizontalAlign.LEFT);
   this.text(p,r.food+' · '+r.place,169,303,470,52,26,'#946f50',false,Label.HorizontalAlign.LEFT);
@@ -1303,7 +1426,7 @@ export class RiderEntry extends Component {
   const data=[
    ['coin','模拟配送收入',String(r.gross),'#a97731'],
    ['warning','扣减明细 ›','− '+r.penalty,'#c46d4e'],
-   ['star',r.xpPickup?'配送 +'+r.xpBase+' · 拾取 +'+r.xpPickup:'骑手经验','+'+r.xp+' EXP','#398965'],
+   ['star',r.adSettlementBonus?'含广告额外 '+r.adSettlementBonus.xp+' EXP':r.xpPickup?'配送 +'+r.xpBase+' · 拾取 +'+r.xpPickup:'骑手经验','+'+r.xp+' EXP','#398965'],
    ['bowl','餐品完整',r.quality+'%','#438cb0'],
   ];
   data.forEach(([icon,caption,val,color],i)=>{const x=71+i%2*303,y=577+Math.floor(i/2)*102;
@@ -1315,22 +1438,57 @@ export class RiderEntry extends Component {
   });
   const driverComp=Math.max(0,Number(r.driverCompensation)||0);
   const summary=driverComp?'对方模拟赔偿 +'+driverComp+(r.eventCompensation?' · 奇遇赔付 −'+r.eventCompensation:''):r.eventCompensation?'奇遇模拟赔付 −'+r.eventCompensation:r.eventBonus?'奇遇模拟奖励 +'+r.eventBonus:r.lateSeconds?'超时 '+r.lateSeconds+' 秒 · 已扣 '+r.latePenalty:r.mode==='pair'?'拼单完成 '+r.deliveredCount+'/2 · 合单奖 +'+r.modeBonus:r.mode==='urgent'?'安全急单补贴 +'+r.modeBonus:unlocked?'装备升级 · '+C.GEAR[C.gearFor(this.s.xp)].name:r.tag||'安全送达比什么都重要';
-  this.infoPill(p,summary,75,795,590,58,unlocked?'#d3ebc8':'#f4dfbb',unlocked?'#397f57':'#89613e',27);
+  const extras=[r.weatherBonus>0?'恶劣天气补贴 +'+r.weatherBonus:'',r.dailyRewardBonus>0?'冲单达标奖 +'+r.dailyRewardBonus:''].filter(Boolean).join(' · ');
+  this.infoPill(p,summary,75,795,590,extras?35:58,unlocked?'#d3ebc8':'#f4dfbb',unlocked?'#397f57':'#89613e',extras?22:27);
+  if(extras)this.infoPill(p,extras+' · 已入账',75,834,590,34,'#d3ebc8','#397f57',21);
   const today=C.stats(this.s,C.dayKey(this.service.now())).orders;
   if(r.timingVersion===5){
    const timeNote='配送 '+r.rideSeconds+'秒 / '+r.deadline+'秒 · '+(r.roadEvents?.length||0)+' 次道路事件';
-   this.text(p,timeNote+'\n'+(r.pilotStage?'最佳连击 ×'+r.bestCombo+' · ':'')+'今日累计完成 '+today+' 单',76,855,588,58,22,'#88694f',true);
-  }else this.text(p,'今日累计完成 '+today+' 单',76,862,588,42,25,'#88694f',true);
-  if(video){
-   const sh=this.clayButton(p,'发布本单视频',84,916,572,88,'blue',()=>{if(this.recorder.state().state==='ready')this.recorder.share(this.attempt,GAME_TITLE+' · '+(r.eventTitle||'今日骑手'),[GAME_TITLE,'骑手奇遇'])},'camera',32);
-   this.shareButton=sh.n;this.shareLabel=sh.l;this.shareShadow=sh.shadow;
-   this.recordLabel=this.text(p,'',82,1011,576,50,22,'#98744e',true);
-  }else if(card){
-   this.clayButton(p,'分享给好友',84,916,572,88,'blue',()=>this.shareCard(r.complete?'这单送到了，餐品完整度 '+r.quality+'%！你能拿满分吗？':'这单有点难，你能稳稳送到吗？'),'message',32);
-   this.text(p,'和好友一起体验骑手奇遇',82,1011,576,50,22,'#98744e',true);
+   this.text(p,timeNote+'\n'+(r.pilotStage?'最佳连击 ×'+r.bestCombo+' · ':'')+'今日累计完成 '+today+' 单',76,extras?870:855,588,extras?44:58,extras?18:22,'#88694f',true);
+  }else this.text(p,'今日累计完成 '+today+' 单',76,extras?872:862,588,42,extras?20:25,'#88694f',true);
+  // Advertising actions occupy one reserved row below the unchanged receipt
+  // details. Sharing remains its own user-initiated action, never a reward.
+  const shared=!!(video||card),ads=showFine||showBonus,both=showFine&&showBonus;
+  const shareX=ads&&!both?378:84,shareW=ads&&!both?278:572,shareY=both?1007:916,shareH=both?56:88;
+  if(showFine){
+   const label=credit?'公司已代缴 +'+credit:pendingFine?'领取代缴奖励':canFine?(simReceipt?'GM模拟广告 · 代缴':'公司代缴（看广告）'):'公司代缴 · 待配置';
+   this.clayButton(p,label,84,916,both||shared?278:572,both?61:88,credit?'mint':canFine||pendingFine?'blue':'cream',pendingFine||canFine?()=>void this.claimReceiptAd(r,unlocked,'company-fine',simReceipt):undefined,undefined,both||shared?25:31);
   }
-  this.clayButton(p,'再跑一单',84,video||card?1082:972,572,101,'gold',()=>{this.recorder.finish(this.attempt);this.run=undefined;this.lobby()},'bike',42);
+  if(showBonus){
+   const label=bonus?'基础奖励已加成':pendingBonus?'领取基础加成':canBonus?(simReceipt?'GM模拟广告 · 加成':'基础奖励加倍（广告）'):'基础奖励加倍 · 待配置';
+   this.clayButton(p,label,both?378:84,916,both||shared?278:572,both?61:88,bonus?'mint':canBonus||pendingBonus?'blue':'cream',pendingBonus||canBonus?()=>void this.claimReceiptAd(r,unlocked,'settlement-bonus',simReceipt):undefined,undefined,both||shared?24:31);
+  }
+  if(ads){
+   const notes=[];
+   if(showFine)notes.push((credit?'代缴 +'+credit:'可代缴 '+offerFine)+'（超时/未完成/临检模拟扣款）');
+   if(showBonus)notes.push((bonus?'额外奖励 +'+bonus.fare+' · '+bonus.xp+'EXP':'基础酬劳 +'+(bonusOffer?.fare||0)+' · 基础经验 +'+(bonusOffer?.xp||0)));
+   this.text(p,notes.join('  ｜  '),80,both?978:1004,580,both?26:29,19,'#58806e',true);
+   if(!both)this.text(p,showFine?'违规记录照记，事故赔偿与餐损不代缴':'额外基础收入与经验，不重复补贴、拾取或单量',80,1034,580,27,19,'#98744e',true);
+  }
+  if(video){
+   const sh=this.clayButton(p,'发布本单视频',shareX,shareY,shareW,shareH,'blue',()=>{if(this.recorder.state().state==='ready')this.recorder.share(this.attempt,GAME_TITLE+' · '+(r.eventTitle||'今日骑手'),[GAME_TITLE,'骑手奇遇'])},'camera',ads?25:32);
+   this.shareButton=sh.n;this.shareLabel=sh.l;this.shareShadow=sh.shadow;
+   if(!ads)this.recordLabel=this.text(p,'',82,1011,576,50,22,'#98744e',true);
+  }else if(card){
+   this.clayButton(p,'分享给好友',shareX,shareY,shareW,shareH,'blue',()=>this.shareCard(r.complete?'这单送到了，餐品完整度 '+r.quality+'%！你能拿满分吗？':'这单有点难，你能稳稳送到吗？'),'message',ads?25:32);
+   if(!ads)this.text(p,'和好友一起体验骑手奇遇',82,1011,576,50,22,'#98744e',true);
+  }
+  this.clayButton(p,'再跑一单',84,video||card||ads?1082:972,572,101,'gold',()=>{this.recorder.finish(this.attempt);this.run=undefined;this.lobby()},'bike',42);
   this.refreshRecording(this.recorder.state());
+ }
+ private async claimReceiptAd(r:any,unlocked:boolean,kind:OrderAdKind,simulate=false){
+  await this.action(async()=>{
+   if(this.page!=='settle')return;
+   const pending=this.service.orderRewardPending;
+   const oldLevel=C.gearFor(this.s.xp),result=pending?await this.service.recoverOrderReward():await this.service.watchOrderAd(kind,r.id,undefined,simulate);
+   if(!result.ok){this.notice(result.message);return}
+   const updated=this.s.ledger.find((v:any)=>v.id===r.id)||r;
+   this.lastResult=updated;
+   const raised=C.gearFor(this.s.xp)>oldLevel;
+   if(this.page==='settle')this.receipt(updated,unlocked||raised,true);if(raised)this.sounds.play('upgrade');
+   if(['company-fine','settlement-bonus'].includes(result.kind)&&this.rankAllowed()&&this.platform.friendRankOptedIn)void this.platform.syncFriendIncome(C.stats(this.s).income);
+   this.notice(this.orderAdMessage(result)+(raised?' · 装备升级':''));
+  })
  }
  private deductionDetails(r:any,back:()=>void,index=0,estimate=false){
   this.shade();const p=this.modal,lines=C.receiptDeductions(r);
@@ -1343,7 +1501,7 @@ export class RiderEntry extends Component {
   this.refCard(p,73,top+66,594,112,25,'refCream');
   this.refText(p,estimate?'当前预计扣减':'扣减合计',92,top+77,272,40,28,'#a36647',true);
   this.refText(p,'− '+this.money(Number(r.penalty)||0),360,top+72,286,63,46,'#bd523c',true,Label.HorizontalAlign.RIGHT);
-  this.refText(p,estimate?'配送已暂停 · 最终金额以结算小票为准':'模拟配送 '+this.money(Number(r.gross)||0)+'  −  扣减  =  净收入 '+this.money(Number(r.income)||0),92,top+134,552,36,24,'#73533a',true,Label.HorizontalAlign.CENTER);
+  this.refText(p,estimate?'配送已暂停 · 最终金额以结算小票为准':'模拟配送 '+this.money(Number(r.gross)||0)+(r.companyFineCredit?' + 代缴 '+this.money(r.companyFineCredit):'')+'  −  扣减  =  净收入 '+this.money(Number(r.income)||0),92,top+134,552,36,24,'#73533a',true,Label.HorizontalAlign.CENTER);
   if(!lines.length)this.refText(p,'本单无扣减，保持平稳配送！',93,top+195,552,76,28,'#40866c',true,Label.HorizontalAlign.CENTER);
   else{
    const viewport=this.nodeAt(p,'DeductionViewport',370,top+187+viewH/2,608,viewH);
@@ -1601,10 +1759,12 @@ export class RiderEntry extends Component {
   this.shade();const p=this.modal;
   const entries=[...(r.eventResultText?[{title:r.eventPlotTitle||r.eventTitle||'骑手奇遇',tag:r.eventCash?'模拟 '+(r.eventCash>0?'+':'')+r.eventCash:r.eventPhase==='parked'?'停车交付':'骑行途中',text:r.eventResultText}]:[]),
    ...(Array.isArray(r.roadEvents)?r.roadEvents.map((v:any)=>({title:v.plotTitle||{gate:'门岗通行',elder:'道路礼让',football:'足球突发',tipsy:'醉汉避让',box:'纸箱盲盒',duck:'鸭鸭来碰瓷',police:'交警临检',signal:'信号灯通行',zebra:'斑马线礼让',turn:'机动车右转',door:'车门突发',driver:'后车追尾险情'}[v.kind]||'道路事件',tag:v.cash?'模拟 '+(v.cash>0?'+':'')+v.cash:'耗时 '+v.seconds+' 秒'+(v.loss?' · 餐损 '+v.loss+'%':''),text:v.text})):[])];
+  if(r.weatherBonus>0)entries.push({title:'恶劣天气补贴',tag:'模拟 +'+r.weatherBonus,text:(r.weatherName||'雨天')+'配送完成，平台补贴已自动入账。'});
+  if(r.dailyRewardBonus>0)entries.push({title:'每日冲单达标奖',tag:'模拟 +'+r.dailyRewardBonus,text:(r.dailyRewards||[]).map((m:any)=>'完成 '+m.orders+' 单，奖励 +'+m.bonus).join(' · ')+'，奖励已计入净收入。'});
   const lastPage=Math.max(0,Math.ceil(entries.length/4)-1);detailPage=Math.max(0,Math.min(lastPage,detailPage));
   const list=entries.slice(detailPage*4,detailPage*4+4),height=250+list.length*160,top=Math.max(165,(H-height)/2);
   this.refCard(p,36,top,668,height,35);this.refCard(p,75,top-48,590,94,30,'refGold');
-  this.refText(p,'奇遇回放',89,top-31,562,65,40,'#754e22',true,Label.HorizontalAlign.CENTER);
+  this.refText(p,r.eventResultText||r.roadEvents?.length?'奇遇回放':r.weatherBonus>0||r.dailyRewardBonus>0?'订单明细':'奇遇回放',89,top-31,562,65,40,'#754e22',true,Label.HorizontalAlign.CENTER);
   if(lastPage){this.refBtn(p,'‹',76,top+12,65,45,'refCream',()=>this.eventHistory(r,day,index,detailPage-1),29,'#6e4c25');this.refText(p,(detailPage+1)+'/'+(lastPage+1),153,top+12,432,42,24,'#946d43',true,Label.HorizontalAlign.CENTER);this.refBtn(p,'›',599,top+12,65,45,'refCream',()=>this.eventHistory(r,day,index,detailPage+1),29,'#6e4c25')}
   list.forEach((v,i)=>{
    const y=top+66+i*160;this.refCard(p,72,y,596,146,25,'refCream');
@@ -1645,6 +1805,7 @@ export class RiderEntry extends Component {
   }),27,'#735035','message');
   this.panel(p,64,425,498,35,'#ffefd38e',17);
   this.refText(p,'完单 '+st.orders+' 单 · 安全 '+this.safeCount(settled)+' · 超时 '+st.late+' · 拒接 '+st.refused,69,425,488,35,25,'#674321',true,Label.HorizontalAlign.CENTER);
+  this.refText(p,'天气补贴 +'+this.money(st.weatherBonus)+'  ·  冲单奖励 +'+this.money(st.dailyRewardBonus),72,462,596,30,22,'#674321',true,Label.HorizontalAlign.CENTER);
   this.refCard(p,35,497,670,390,27);
   this.icon(p,'chart',73,540,44);
   this.refText(p,day?'当日跑单数据':'最近四个营业日',104,511,360,55,32,'#322c24',true);
@@ -1687,22 +1848,25 @@ export class RiderEntry extends Component {
   page.forEach((r,i)=>{
    const y=HISTORY_FIRST_ROW+i*HISTORY_STEP;
    const row=this.refCard(p,38,y,664,77,21);
-   if(r.eventResultText||r.roadEvents?.length){row.name='EventHistoryRow';this.press(row,()=>this.eventHistory(r,day,index))}
+   if(r.eventResultText||r.roadEvents?.length||r.weatherBonus>0||r.dailyRewardBonus>0){row.name='EventHistoryRow';this.press(row,()=>this.eventHistory(r,day,index))}
    else if(r.kind==='settle'&&r.penalty>0){row.name='DeductionHistoryRow';this.press(row,()=>this.deductionDetails(r,()=>this.history(day,index,true)))}
    this.icon(p,r.kind==='reject'?'warning':this.foodIcon(r.food),91,y+39,61);
    this.refText(p,r.food+' · '+r.place,132,y+5,409,37,27,'#322820',true);
    const status=r.kind==='reject'?'拒接':r.mode==='pair'?'拼单 '+r.deliveredCount+'/2':r.complete?(r.lateSeconds?'超时送达':'已送达'):'未完成';
-   this.refText(p,(day?'':r.day.slice(5)+' ')+this.displayTime(r.at)+(r.penalty>0&&!r.eventResultText&&!r.roadEvents?.length?' · 扣减明细 ›':'')+' '+status+(r.eventResultText||r.roadEvents?.length?(r.penalty>0?' · 奇遇/扣减 ›':r.eventResultText?' · '+r.eventTitle+' ›':' · 道路奇遇 ›'):'').toString(),132,y+42,423,30,23,'#7d7063');
+   const hasRewards=r.weatherBonus>0||r.dailyRewardBonus>0,hasStory=!!(r.eventResultText||r.roadEvents?.length);
+   const detail=(hasRewards?' · 补贴/奖励 ›':r.penalty>0&&!hasStory?' · 扣减明细 ›':'');
+   this.refText(p,(day?'':r.day.slice(5)+' ')+this.displayTime(r.at)+detail+' '+status+(!hasRewards&&hasStory?(r.penalty>0?' · 奇遇/扣减 ›':r.eventResultText?' · '+r.eventTitle+' ›':' · 道路奇遇 ›'):'').toString(),132,y+42,423,30,23,'#7d7063');
    const score=r.kind==='reject'?'拒接':(r.income>0?'+':'')+this.money(r.income);
    const rated=r.kind==='settle'&&Number.isInteger(r.rating)&&r.rating>=1&&r.rating<=5;
    this.refText(p,score,545,y+(rated?5:9),132,rated?35:59,rated?28:30,r.kind==='reject'||r.income<0?'#d47758':'#332921',true,Label.HorizontalAlign.RIGHT);
-   if(rated)this.refText(p,r.rating+'星'+(r.ratingBonus?' +'+r.ratingBonus:''),545,y+45,132,26,21,r.rating===5?'#9e741e':'#8c7c67',true,Label.HorizontalAlign.RIGHT);
+   if(rated||r.companyFineCredit)this.refText(p,(rated?r.rating+'星':'')+(r.companyFineCredit?' · 代缴+'+r.companyFineCredit:r.ratingBonus?' +'+r.ratingBonus:''),545,y+45,132,26,21,r.rating===5?'#9e741e':'#8c7c67',true,Label.HorizontalAlign.RIGHT);
   });
   this.refBtn(p,'上一页',38,pagerY,169,50,index>0?'refCream':'stone',index>0?()=>this.history(day,index-1,true):undefined,25,'#7b6754');
   this.refText(p,(index+1)+' / '+(maxPage+1),220,pagerY,300,50,24,'#907b60',true,Label.HorizontalAlign.CENTER);
   this.refBtn(p,'下一页',533,pagerY,169,50,index<maxPage?'refCream':'stone',index<maxPage?()=>this.history(day,index+1,true):undefined,25,'#7b6754');
  }
  update(dt:number){if(this.hidden)return;if(this.page==='rank'){if(this.rankTab==='daily'&&this.rankSlot!==Math.floor((this.service.now()+3*3600000)/600000))this.showRank('daily');else if(this.rankTab==='friend')this.updateRankCanvas(dt)}if((this.page==='lobby'||this.page==='dispatch')&&!this.busy&&this.lastDay!==C.dayKey(this.service.now())){if(this.page==='dispatch')this.dispatch();else this.lobby()}
+  if(this.page==='daily-reward'&&this.lastDay!==C.dayKey(this.service.now()))this.dailyDeliveryRewards();
   if(this.page==='run'&&this.run){const k=this.run.tick(dt,this.world.trafficTime);this.sounds.update(this.run,dt);this.world.update(this.run,dt);this.updateControls(dt,this.run);this.refreshHUD(dt);if(this.run.pickedThisFrame.some(p=>this.run!.pickupChainFor(p)===5))this.platform.vibrate('light');for(const pickup of this.run.pickedThisFrame)this.pickupFeedback(pickup);this.updateXPFeedback(dt);this.updatePilotFeedback(dt,this.run);if(k==='police')this.policeNotice();else if(k==='road')this.gateChoice();else if(k==='event')this.event();else if(k==='pickup')this.pairPickup();else if(k==='handoff')this.pairHandoff();else if(k==='complete'||k==='failed')this.finish(k==='complete')}
   else if(this.page==='event'&&this.mini&&this.pointer){
    const v=this.mini,result=v.step(Math.min(.1,dt));

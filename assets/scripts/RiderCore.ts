@@ -1,5 +1,7 @@
 // @ts-nocheck
 'use strict';
+// Explicit extension keeps the native Cocos bundle and Node development ledger on the same pure climate plan.
+import {climateFor} from './RiderClimate.ts';
 const GEAR=[
  {name:'新手骑手',model:'共享单车',bag:'方便袋',color:'#f4bd3d',xp:0,steady:0,risk:1,bonus:1},
  {name:'熟练骑手',model:'小电驴',bag:'保温箱',color:'#f59d3b',xp:65,steady:.18,risk:1.1,bonus:1.18},
@@ -263,7 +265,7 @@ function nextTemplate(a,settings,exclude=''){
   saved=base.distance+secondary.distance-distance;bonus=5;
   order={...base,mode,food:base.food+' + '+secondary.food,place:secondary.place,distance,fragility:Math.max(base.fragility,secondary.fragility)*1.08};
  }
- return {order,event,index,assignmentId:a.id,plotSeed:a.plotSeed||'',accepted:!!a.accepted,mode,base,secondary,bonus,saved,firstStop,checkpoint:a.checkpoint||null,routeFit:secondary?Math.max(0,Math.round((1-(order.distance-base.distance)/secondary.distance)*100)):0};
+ return {order,event,index,assignmentId:a.id,plotSeed:a.plotSeed||'',accepted:!!a.accepted,spillFilm:a.spillFilm===true,adRescue:a.adRescue||'',mode,base,secondary,bonus,saved,firstStop,checkpoint:a.checkpoint||null,routeFit:secondary?Math.max(0,Math.round((1-(order.distance-base.distance)/secondary.distance)*100)):0};
 }
 function pick(s,now=Date.now()){
  const a=assign(s,now);if(!a)throw Error('no matching order');
@@ -387,6 +389,11 @@ function accept(s,id,now=Date.now(),mode='normal'){
  a.mode=mode;if(offer.secondary)a.secondaryId=offer.secondary.id;
  a.accepted=true;a.acceptedAt=now;return {ok:true};
 }
+function appliedRescueKind(granted,payload){
+ if(!['time','quality','both'].includes(granted)||payload?.rescueApplied!==true)return '';
+ const used=payload.rescueKind||granted;
+ return ['time','quality','both'].includes(used)&&(granted==='both'||granted===used)?used:'';
+}
 function confirmHandoff(s,id,payload,now=Date.now()){
  const d=dispatchState(s),a=d.assigned,p=pick(s,now);
  if(!a||a.id!==id||!a.accepted||p.mode!=='pair')return {ok:false,message:'不是当前已接的顺路拼单'};
@@ -397,12 +404,16 @@ function confirmHandoff(s,id,payload,now=Date.now()){
  const plan=routePlan(p.order,p.index,gearFor(s.xp)),bound=(v,min,max)=>Math.max(min,Math.min(max,Number.isFinite(v)?v:min));
  const quality=Math.round(bound(payload.quality,1,100)),valid=new Set(plan.pickups.filter(x=>x.at<=p.firstStop).map(x=>x.id));
  const ids=Array.isArray(payload.experienceIds)?[...new Set(payload.experienceIds.filter(x=>valid.has(x)))]:[];
- const timing=plan.timing,used=bound(payload.rideSeconds,timing.fast*p.firstStop/p.order.distance,timing.deadline+timing.grace-1);
+ const rescueKind=appliedRescueKind(a.adRescue,payload),rescueApplied=!!rescueKind,rescueExtra=['time','both'].includes(rescueKind)?15:0;
+ const timing=plan.timing,used=bound(payload.rideSeconds,timing.fast*p.firstStop/p.order.distance,timing.deadline+timing.grace+rescueExtra-1);
  const passedGates=plan.pilot?.gates.filter(g=>g.at<=p.firstStop).length||0;
  const safeGates=Math.floor(bound(payload.safeGates,0,passedGates));
  const bestCombo=Math.floor(bound(payload.bestCombo,0,safeGates+2));
  const combo=Math.floor(bound(payload.combo,0,bestCombo));
- a.checkpoint={distance:p.firstStop,quality,violations:Math.min(5,Math.max((outcome?.violation?1:0)+roadRecords(payload.roadEvents).filter(v=>v.violation).length,Math.floor(bound(payload.violations,0,5)))),good:outcome?outcome.good:!!payload.good,...(outcome?{eventResultId:outcome.id,eventResultText:outcome.text}:{}),experienceIds:ids,combo,bestCombo,safeGates,rideSeconds:used,remaining:timing.deadline-used,timingVersion:5,roadEvents:roadRecords(payload.roadEvents),rideViolations:rideViolationCounts(payload.rideViolations)};
+ a.checkpoint={distance:p.firstStop,quality,violations:Math.min(5,Math.max((outcome?.violation?1:0)+roadRecords(payload.roadEvents).filter(v=>v.violation).length,Math.floor(bound(payload.violations,0,5)))),good:outcome?outcome.good:!!payload.good,...(outcome?{eventResultId:outcome.id,eventResultText:outcome.text}:{}),experienceIds:ids,combo,bestCombo,safeGates,rideSeconds:used,remaining:timing.deadline-used,timingVersion:5,roadEvents:roadRecords(payload.roadEvents),rideViolations:rideViolationCounts(payload.rideViolations),
+  liveSeconds:bound(payload.liveSeconds??used,0,used+20),lastUnexpectedAt:bound(payload.lastUnexpectedAt??payload.liveSeconds??used,0,bound(payload.liveSeconds??used,0,used+20))};
+ if(a.spillFilm===true)a.checkpoint.spillFilmUsed=payload.spillFilmUsed===true;
+ if(rescueApplied){a.checkpoint.rescueApplied=true;a.checkpoint.rescueKind=rescueKind;a.checkpoint.rescueExtra=rescueExtra;a.checkpoint.remaining+=rescueExtra;}
  return {ok:true,checkpoint:a.checkpoint};
 }
 function refuse(s,id,now=Date.now()){
@@ -416,7 +427,21 @@ function refuse(s,id,now=Date.now()){
  d.cursor=(a.orderIndex+1)%orders.length;d.assigned=null;
  assign(s,now,o.id);return {ok:true,remaining:refusalInfo(s,now).remaining};
 }
-function stats(s, day=null){const l=day?s.ledger.filter(r=>r.day===day):s.ledger;const d=dispatchState(s);return l.reduce((a,r)=>{a.orders+=r.deliveredCount??(r.complete?1:0);a.attempts+=r.mode==='pair'?2:1;a.income+=r.income;a.penalty+=r.penalty;a.distance+=r.distance;a.good+=r.good?1:0;a.events+=r.eventId?1:0;a.violations+=r.violations||0;a.exp+=r.xp;a.late+=(r.lateSeconds>0?1:0);a.latePenalty+=r.latePenalty||0;if(Number.isInteger(r.rating)&&r.rating>=1&&r.rating<=5){a.rated++;a.ratingStars+=r.rating;a.fiveStar+=r.rating===5?1:0;a.ratingBonus+=r.ratingBonus||0}return a},{orders:0,attempts:0,income:0,penalty:0,distance:0,good:0,events:0,violations:0,exp:0,late:0,latePenalty:0,rated:0,ratingStars:0,fiveStar:0,ratingBonus:0,refused:d.refusals.filter(r=>!day||r.day===day).length})}
+// Settlement owns these simulated extra earnings. The business day starts at 05:00 China time.
+const DAILY_DELIVERY_REWARDS=Object.freeze([{orders:5,bonus:8},{orders:10,bonus:15},{orders:15,bonus:24},{orders:20,bonus:35},{orders:30,bonus:50}].map(v=>Object.freeze(v)));
+const deliveredByReceipt=r=>Math.max(0,Math.min(r.mode==='pair'?2:1,Number.isInteger(r.deliveredCount)?r.deliveredCount:r.complete?1:0));
+function dailyRewardProgress(s,day=dayKey()){
+ const receipts=s.ledger.filter(r=>r.day===day),orders=receipts.reduce((n,r)=>n+deliveredByReceipt(r),0);
+ const paid=new Set(receipts.flatMap(r=>Array.isArray(r.dailyRewards)?r.dailyRewards.map(v=>v.orders):[]));
+ const milestones=DAILY_DELIVERY_REWARDS.map(v=>({...v,reached:orders>=v.orders,paid:paid.has(v.orders)}));
+ return {day,orders,earned:receipts.reduce((n,r)=>n+(Number(r.dailyRewardBonus)||0),0),milestones,next:milestones.find(v=>!v.reached)||null};
+}
+function crossedDailyRewards(s,day,delivered){
+ const {orders,milestones}=dailyRewardProgress(s,day);
+ // Existing pre-update receipts count toward progress but are never credited retroactively.
+ return milestones.filter(v=>!v.paid&&orders<v.orders&&orders+delivered>=v.orders).map(({orders,bonus})=>({orders,bonus}));
+}
+function stats(s, day=null){const l=day?s.ledger.filter(r=>r.day===day):s.ledger;const d=dispatchState(s);return l.reduce((a,r)=>{a.orders+=r.deliveredCount??(r.complete?1:0);a.attempts+=r.mode==='pair'?2:1;a.income+=r.income;a.penalty+=r.penalty;a.distance+=r.distance;a.good+=r.good?1:0;a.events+=r.eventId?1:0;a.violations+=r.violations||0;a.exp+=r.xp;a.late+=(r.lateSeconds>0?1:0);a.latePenalty+=r.latePenalty||0;if(Number.isInteger(r.rating)&&r.rating>=1&&r.rating<=5){a.rated++;a.ratingStars+=r.rating;a.fiveStar+=r.rating===5?1:0;a.ratingBonus+=r.ratingBonus||0}a.weatherBonus+=r.weatherBonus||0;a.dailyRewardBonus+=r.dailyRewardBonus||0;return a},{orders:0,attempts:0,income:0,penalty:0,distance:0,good:0,events:0,violations:0,exp:0,late:0,latePenalty:0,rated:0,ratingStars:0,fiveStar:0,ratingBonus:0,weatherBonus:0,dailyRewardBonus:0,refused:d.refusals.filter(r=>!day||r.day===day).length})}
 /** First three settled-order slots only. Use authored, time-normalized beats so
  * a changed system-assigned distance does not change the intended pacing.
  * Times below are reference seconds at full legal acceleration, not a speed reward.
@@ -619,11 +644,19 @@ function pilotRoute(order,index){
   // the distance and pricing data intact. Each route uses one internally unified scale.
   worldScale:14.7*design.fast/distance,gates}};
 }
-/** V5: coasting is the nominal on-time route; safe boost recovers interruption time.
- * Numbers are game simulation seconds, not real geographic travel or road speeds. */
+/** V5-compatible timing contract: retain the onboarding trio, extend standard
+ * jobs gradually to one minute, then interleave progressively longer jobs.
+ * Scene-time world distance is sized by streetDesign; gear speed gain remains
+ * +10% and the UI's delivery distance remains the authored order distance. */
+const NORMAL_DEADLINES=[32,39,44,46,48,50,53,55,57,60,60,60,60,62,60,65,60,66,60,68,60,70,60,72,60,74,60,76,60,80];
+function normalDeadline(index){
+ const i=Math.max(0,Math.floor(Number(index)||0));
+ return i<NORMAL_DEADLINES.length?NORMAL_DEADLINES[i]:i%2===0?60:80;
+}
+/** Numbers are simulation seconds, not geographic travel or road speeds. */
 function timingFor(order,index,gearLevel=0){
  const mode=order.mode||'normal';
- const baseCoast=longSecond(order,index)?LONG_SECOND_TRIAL.coast:mode==='urgent'?35:mode==='pair'?56:index<3&&index>=0?[31,38,43][index]:Math.round(33+(order.distance-380)/17+Math.min(6,Math.max(0,index-3)/5));
+ const baseCoast=longSecond(order,index)?LONG_SECOND_TRIAL.coast:mode==='urgent'?35:mode==='pair'?56:index<0?31:normalDeadline(index)-1;
  const gain=mode==='pair'?.40:.45;
  const deadline=Math.ceil(baseCoast)+1,speedFactor=gearLevel>0?1.10:1,coast=baseCoast/speedFactor;
  return {version:5,coast,fast:coast/(1+gain),gain,deadline,grace:mode==='pair'?24:20,baseCoast,speedFactor};
@@ -749,8 +782,9 @@ function settle(s,input,now=Date.now()){
  const g=GEAR[gearFor(s.xp)],o=p.order
  const quality=Math.max(0,Math.min(100,Math.round(input.quality)));
  const timing=timingFor(o,p.index,gearFor(s.xp)),timed=input.timingVersion===5&&Number.isFinite(input.rideSeconds);
- const elapsed=timed?Math.max(p.checkpoint?.rideSeconds||0,Math.min(timing.deadline+timing.grace*2,Math.max(0,input.rideSeconds))):0;
- const completed=!!input.complete&&quality>0&&(p.mode==='normal'&&!timed&&!o.longTrial||input.distance>=o.distance-1)&&(!timed||elapsed<timing.deadline+timing.grace);
+ const rescueKind=appliedRescueKind(p.adRescue,p.checkpoint)||appliedRescueKind(p.adRescue,input),rescueApplied=!!rescueKind,rescueExtra=['time','both'].includes(rescueKind)?15:0;
+ const elapsed=timed?Math.max(p.checkpoint?.rideSeconds||0,Math.min(timing.deadline+timing.grace*2+rescueExtra,Math.max(0,input.rideSeconds))):0;
+ const completed=!!input.complete&&quality>0&&(p.mode==='normal'&&!timed&&!o.longTrial||input.distance>=o.distance-1)&&(!timed||elapsed<timing.deadline+timing.grace+rescueExtra);
  const pair=p.mode==='pair',firstDelivered=pair&&!!p.checkpoint;
  if(firstDelivered&&input.distance<p.firstStop-1)throw Error('result precedes saved handoff');
  if(pair&&completed&&!firstDelivered)throw Error('first handoff not completed');
@@ -768,13 +802,16 @@ function settle(s,input,now=Date.now()){
  const baseFare=pair?(firstDelivered?p.base.fare:0)+(completed?p.secondary.fare:0):completed?o.fare:0;
  const rating=orderRating({complete:completed,deliveredCount,quality:pair?Math.min(quality,firstQuality):quality,violations,lateSeconds,timed,elapsed,minElapsed:timing.fast,safeEvent:!!outcome&&(outcome.safeChoice??outcome.good),roadSafe:canonicalRoad.every(v=>!v.violation&&v.safeChoice!==false)});
  const ratingBonus=rating===5?3*deliveredCount:0;
- const gross=(deliveredCount?Math.round(baseFare*g.bonus+(input.good?4:0)+((pair?firstQuality:quality)>=90?3:0))+(qualifies?p.bonus:0):0)+eventBonus+ratingBonus;
+ // Climate is derived from the persisted assignment and never trusted from the client.
+ const climate=climateFor(p),weatherBonus=climate.weatherBonus*deliveredCount;
+ const dailyRewards=crossedDailyRewards(s,dayKey(now),deliveredCount),dailyRewardBonus=dailyRewards.reduce((sum,m)=>sum+m.bonus,0);
+ const gross=(deliveredCount?Math.round(baseFare*g.bonus+(input.good?4:0)+((pair?firstQuality:quality)>=90?3:0))+(qualifies?p.bonus:0):0)+eventBonus+ratingBonus+weatherBonus+dailyRewardBonus;
  const baseExp=pair?(firstDelivered?p.base.exp:0)+(completed?p.secondary.exp:0):completed?o.exp:0;
  const xpBase=deliveredCount?Math.max(1,Math.round(baseExp+((outcome?.safeChoice??input.good)?9:1)+(quality>=90?5:0)-violations*8)):0;
  const xpPickup=deliveredCount?pickupXP(input,p,gearFor(s.xp)):0;
  const xp=xpBase+xpPickup;
  const r={id:input.id,assignmentId:p.assignmentId,day:dayKey(now),at:now,orderId:o.id,eventId:input.eventId||'',eventTitle:input.eventTitle||'',food:o.food,place:o.place,complete:completed,
- quality,good:!!input.good&&completed,violations,penalty:deduction,deductions,rating,ratingBonus,gross,income:gross-deduction,distance:Math.round(Math.max(0,Math.min(o.distance,input.distance||0))),xp,xpBase,xpPickup,tag:String(input.tag||''),...(outcome?{eventResultId:outcome.id,eventResultText:outcome.text,eventChoice:outcome.action,eventPhase:eventPhase(p.event),...(outcome.plotTitle?{eventPlotTitle:outcome.plotTitle,eventVisual:outcome.visual,eventCash:outcome.cash,eventSecondsCost:outcome.seconds,eventQuality:outcome.quality}:{})}:{})};
+ quality,good:!!input.good&&completed,violations,penalty:deduction,deductions,rating,ratingBonus,weather:climate.weather,weatherName:climate.weatherName,weatherBonus,dailyRewards,dailyRewardBonus,gross,income:gross-deduction,distance:Math.round(Math.max(0,Math.min(o.distance,input.distance||0))),xp,xpBase,xpPickup,tag:String(input.tag||''),...(outcome?{eventResultId:outcome.id,eventResultText:outcome.text,eventChoice:outcome.action,eventPhase:eventPhase(p.event),...(outcome.plotTitle?{eventPlotTitle:outcome.plotTitle,eventVisual:outcome.visual,eventCash:outcome.cash,eventSecondsCost:outcome.seconds,eventQuality:outcome.quality}:{})}:{})};
  // Optional new receipt fields are display/QA metadata, never additional XP or income.
  if(eventCompensation||eventBonus){r.eventCompensation=eventCompensation;r.eventBonus=eventBonus}
  const driverCompensation=canonicalRoad.filter(v=>v.kind==='turn'||v.kind==='driver').reduce((n,v)=>n+Math.max(0,Number(v.cash)||0),0);if(driverCompensation)r.driverCompensation=driverCompensation;
@@ -793,6 +830,9 @@ function settle(s,input,now=Date.now()){
   if(!timed)r.rideSeconds=Number.isFinite(input.rideSeconds)?Math.round(Math.max(0,Math.min(timing.deadline+timing.grace*2,input.rideSeconds))*10)/10:0;
   r.eventSeconds=Number.isFinite(input.eventSeconds)?Math.round(Math.max(0,Math.min(600,input.eventSeconds))*10)/10:0;
  }
+ if(p.spillFilm){r.spillFilm=true;r.spillFilmUsed=p.checkpoint?.spillFilmUsed===true||input.spillFilmUsed===true;}
+ if(rescueApplied)r.adRescue=rescueKind;
+ if(completed&&violations===0){r.adBonusBaseFare=baseFare;r.adBonusBaseXp=xpBase;}
  if(o.longTrial)r.longTrial=true;
  s.ledger.push(r);s.xp+=xp;
  if(o.longTrial){
@@ -804,5 +844,5 @@ function settle(s,input,now=Date.now()){
  s.streak=completed&&quality===100&&violations===0?s.streak+1:0;s.bestStreak=Math.max(s.bestStreak,s.streak)
  return r
 }
-const RiderCore={GEAR,orders,events,dayKey,gearFor,empty,restore,stats,pick,settle,dispatchState,refusalInfo,setPreferences,preferenceCount,accept,acceptLong,refuse,DEFAULT_PREFS,routePlan,modeUnlocked,modeOffer,longOffer,previewOffer,confirmHandoff,refreshInfo,refresh,beginRefreshAd,cancelRefreshAd,completeRefreshAd,eventPhase,eventResults,eventOutcome,eventOutcomeById,plotResults,plotOutcome,timingFor,rideViolationCounts,deductionBreakdown,receiptDeductions,orderRating}
+const RiderCore={GEAR,orders,events,dayKey,gearFor,empty,restore,stats,pick,settle,dispatchState,refusalInfo,setPreferences,preferenceCount,accept,acceptLong,refuse,DEFAULT_PREFS,routePlan,modeUnlocked,modeOffer,longOffer,previewOffer,confirmHandoff,refreshInfo,refresh,beginRefreshAd,cancelRefreshAd,completeRefreshAd,eventPhase,eventResults,eventOutcome,eventOutcomeById,plotResults,plotOutcome,timingFor,rideViolationCounts,deductionBreakdown,receiptDeductions,orderRating,DAILY_DELIVERY_REWARDS,dailyRewardProgress}
 export default RiderCore;

@@ -3,7 +3,7 @@ import type {RideRun,Obstacle,ExperiencePickup,PilotGate} from './RideRun';
 import {FEEL,damp} from './RideFeel';
 import {ClayMesh} from './ClayMesh';
 import * as courier from './Courier';
-import {block,obstacle,parking,worldLaneX,travelWorldX,ridingLean,trafficFixture,trafficSignalLamp,trafficDoorLeaf,LANE,BLOCK,BLOCKS,route,trafficBody,trafficWheel,experienceStar,experienceShadow,pilotMarker} from './Street';
+import {block,obstacle,parking,worldLaneX,travelWorldX,ridingLean,trafficFixture,trafficSignalLamp,trafficDoorLeaf,LANE,BLOCK,BLOCKS,route,trafficBody,trafficWheel,experienceStar,experienceShadow,pilotMarker,weatherWetTile,weatherLampTile,weatherLightPools,weatherHeadlamps,weatherRainGroup,weatherWindowTile,weatherBusLights} from './Street';
 import {CITY_ACTORS,actorPose} from './CityMotion';
 import type {StreetActor} from './CityMotion';
 import * as life from './CityActors';
@@ -13,6 +13,8 @@ import {makeModel,motion} from './RoadModels';
 import type {ModelId} from './RoadModels';
 import {buildEventStage} from './EventStage';
 import type {EventActor} from './EventStage';
+import {climateFor,climatePalette,lobbyClimate,themeAt} from './RiderClimate';
+import type {Climate,SceneTheme} from './RiderClimate';
 
 type Leg={side:number, thigh:Node, shin:Node, boot:Node, crank?:Node};
 type Mobile={spec:StreetActor,node:Node,body:Node,wheels:Node[],limbs:Node[],tail?:Node,rotor?:Node};
@@ -40,6 +42,17 @@ export class RiderWorld {
     private shadow:Node;
     private road:Node[]=[];
     private distant:Node[]=[];
+    private climate:Climate=lobbyClimate;
+    private climateDistance=Infinity;
+    private climateSignature='';
+    private sceneryTiles=new Map<string,{near:Node,far:Node}>();
+    private wetTiles:Node[]=[];
+    private lampTiles:{bulb:Node,pool:Node}[]=[];
+    private windowTiles=new Map<string,Node>();
+    private rainNodes:Node[]=[];
+    private headlamps:Node[]=[];
+    get environment(){return this.climate}
+    get environmentTheme(){return themeAt(this.climate,this.playerAt,this.climateDistance)}
     private wheels:Node[]=[];
     private legs:Leg[]=[];
     private obstacles=new Map<Obstacle,Node>();
@@ -86,8 +99,8 @@ export class RiderWorld {
         this.camera.near=.15;
         this.camera.far=100;
 
-        for(let technique=0;technique<2;technique++){
-            const mat=new Material();
+        for(let slot=0;slot<4;slot++){
+            const technique=slot%2, mat=new Material();
             mat.initialize(clay?{effectAsset:clay,technique}:
                 {effectName:'builtin-unlit',technique,defines:{USE_VERTEX_COLOR:true}});
             this.materials.push(mat);
@@ -132,8 +145,76 @@ export class RiderWorld {
         const node=this.part(key,parent);
         const renderer=node.addComponent(MeshRenderer);
         renderer.mesh=this.meshes.get(key)!;
-        renderer.setMaterial(this.materials[transparent?1:0],0);
+        renderer.setMaterial(this.materials[(parent.layer===STUDIO_LAYER?2:0)+(transparent?1:0)],0);
         return node;
+    }
+
+    /** World lighting does not tint the offscreen vehicle/event studio. */
+    private setClimate(plan:Climate,length=Infinity){
+        this.climate=plan;this.climateDistance=length;
+        const sig=[plan.weather,plan.period,...plan.themes].join('|');
+        if(sig===this.climateSignature)return;
+        this.climateSignature=sig;
+        const p=climatePalette(plan),rgba=(v:number[],a=255)=>new Color(v[0],v[1],v[2],a);
+        this.camera.clearColor=rgba(p.sky);
+        for(let i=0;i<2;i++){
+            this.materials[i].setProperty('climateTint',rgba(p.tint));
+            this.materials[i].setProperty('climateSky',rgba(p.sky));
+            this.materials[i].setProperty('climateHaze',rgba(p.haze,Math.round(p.fog*255)));
+        }
+        // Keep at most the two zones required by this assignment, plus the
+        // original lobby/market tiles. Release unused meshes before next order.
+        for(const [key,tile] of this.sceneryTiles)if(!plan.themes.includes(key.split(':')[1] as SceneTheme)){
+            tile.near.active=tile.far.active=false;tile.near.destroy();tile.far.destroy();
+            this.sceneryTiles.delete(key);
+            for(const [name,mesh] of this.meshes)if(name===key||name.startsWith(key+':')){mesh.destroy();this.meshes.delete(name)}
+        }
+        for(const [key,n] of this.windowTiles)if(!plan.themes.includes(key.split(':')[1] as SceneTheme)){
+            n.active=false;n.destroy();this.windowTiles.delete(key);this.meshes.get(key)?.destroy();this.meshes.delete(key);
+        }
+        for(const n of this.windowTiles.values())n.active=false;
+        for(const n of this.headlamps)n.active=p.night;
+        for(const n of this.rainNodes)n.destroy();
+        this.rainNodes=[];
+        for(const [k,mesh] of this.meshes)if(k.startsWith('WeatherRain:')){mesh.destroy();this.meshes.delete(k)}
+        if(p.wet){
+            for(let i=0;i<3;i++){
+                const key='WeatherRain:'+i;
+                const node=this.model(this.root,key,()=>weatherRainGroup(101+i*37,plan.weather==='storm'),true);
+                this.rainNodes.push(node);
+            }
+        }
+        // Lazy-build shared road decals only when the climate needs them.
+        if(p.wet&&!this.wetTiles.length)for(let i=0;i<BLOCKS;i++)this.wetTiles.push(this.model(this.root,'WetRoad:'+i,()=>weatherWetTile(i)));
+        if(p.night&&!this.lampTiles.length)for(let i=0;i<BLOCKS;i++){
+            this.lampTiles.push({bulb:this.model(this.root,'NightLamp:'+i,()=>weatherLampTile(i)),pool:this.model(this.root,'NightPool:'+i,()=>weatherLightPools(i),true)});
+        }
+        for(const n of this.wetTiles)n.active=false;
+        for(const n of this.lampTiles)n.bulb.active=n.pool.active=false;
+    }
+    private sceneTile(theme:SceneTheme,i:number){
+        const key='Scenery:'+theme+':'+i;
+        let tile=this.sceneryTiles.get(key);
+        if(!tile){
+            const near=this.part(key,this.root),{m,shade}=block(i,false,false,theme);
+            this.model(near,key,()=>m);this.model(near,key+':Shade',()=>shade,true);
+            const far=this.model(this.root,key+':Far',()=>block(i,true,false,theme).m);
+            tile={near,far};this.sceneryTiles.set(key,tile);
+        }
+        return tile;
+    }
+    private warmWindows(theme:SceneTheme,i:number){
+        const key='WarmWindows:'+theme+':'+i;
+        let n=this.windowTiles.get(key);
+        if(!n){n=this.model(this.root,key,()=>weatherWindowTile(i,theme));this.windowTiles.set(key,n)}
+        return n;
+    }
+    private animateRain(){
+        const cam=this.camera.node.position,storm=this.climate.weather==='storm';
+        for(let i=0;i<this.rainNodes.length;i++){
+            const phase=(this.elapsed*(storm?11:7)+i*3.23)%9;
+            this.rainNodes[i].setPosition(cam.x+phase*(storm?.19:.09)-.5,6-phase,cam.z-12-i*7);
+        }
     }
 
     setGear(level:number){
@@ -186,6 +267,7 @@ export class RiderWorld {
     trip?:RoadTrip;
     private localTiles=new Map<string,{near:Node,far:Node}>();
     private guests:{kind:ModelId,root:Node,parts:{name:string,node:Node,y:number}[],leg?:RoadLeg,offset:number,side:number,prop?:boolean,hazard?:Hazard}[]=[];
+    private policeAhead?:Node;
     private trafficNodes:{scene:import('./RoadTrip').TrafficScene;root:Node;red?:Node;green?:Node;actor?:Node;door?:Node}[]=[];
     private gateNodes:{leg:RoadLeg,root:Node,arms:Node[],extra?:Node}[]=[];
 
@@ -196,6 +278,7 @@ export class RiderWorld {
             node.setPosition(...p.p);
             return {name:p.name,node,y:p.p[1]};
         });
+        if(kind==='bus'||kind==='school'){const lamps=this.model(root,'NightBusLights:'+kind,()=>weatherBusLights(kind==='school'));lamps.active=this.climate.period==='night'||this.climate.period==='dusk'}
         root.active=false;this.guests.push({kind,root,parts,leg,offset,side,prop,hazard});
         return root;
     }
@@ -207,6 +290,7 @@ export class RiderWorld {
         this.localTiles.clear();
         for(const list of [this.guests,this.gateNodes,this.trafficNodes])for(const a of list){a.root.active=false;a.root.destroy()}
         this.guests=[];this.gateNodes=[];this.trafficNodes=[];
+        if(this.policeAhead){this.policeAhead.active=false;this.policeAhead.destroy();this.policeAhead=undefined}
         for(const [key,mesh] of this.meshes)if(key.startsWith('District:')||key.startsWith('Merge:')||key.startsWith('TrafficFixture:')){
             mesh.destroy();this.meshes.delete(key);
         }
@@ -214,6 +298,14 @@ export class RiderWorld {
     private beginTrip(run:RideRun){
         this.clearTrip();
         this.trip=run.enableRoadTrip();
+        // The timed enforcement officer is independent of the harmless
+        // scenic checkpoint; visual appears only on actual prolonged occupation.
+        this.policeAhead=this.part('PoliceAhead',this.root);
+        this.model(this.policeAhead,'TrafficFixture:police-ahead',()=>trafficFixture('checkpoint'));
+        const officer=this.part('TimedPoliceOfficer',this.policeAhead);
+        for(const p of makeModel('officer'))this.model(officer,'TrafficFixture:police-ahead:'+p.name,()=>p.m,p.shade).setPosition(...p.p);
+        officer.setPosition(3.1,0,.5);officer.setRotationFromEuler(0,-70,0);
+        this.policeAhead.active=false;
         // Replace two motor vehicles; keep their exact slots and speeds.
         this.addGuest('bus',undefined,1);
         this.addGuest('school',undefined,4);
@@ -272,6 +364,11 @@ export class RiderWorld {
     private trafficRun?:RideRun;
     private updateGuests(){
         const t=this.elapsed,pos=this.playerAt;
+        if(this.policeAhead){
+            const at=this.trafficRun?.policeAheadAt;
+            this.policeAhead.active=at!==undefined;
+            if(at!==undefined)this.onLane(this.policeAhead,1,at,pos);
+        }
         for(const n of this.trafficNodes){
             const h=n.scene,remain=h.at-pos;
             n.root.active=remain<50&&remain>-13;if(!n.root.active)continue;
@@ -352,13 +449,13 @@ export class RiderWorld {
         return tile;
     }
 
-    private mergeTile(i:number){
-        const name='Merge:'+i;
+    private mergeTile(i:number,theme:SceneTheme='market'){
+        const name='Merge:'+theme+':'+i;
         let tile=this.localTiles.get(name);
         if(!tile){
-            const near=this.part(name,this.root),{m,shade}=block(i,false,true);
+            const near=this.part(name,this.root),{m,shade}=block(i,false,true,theme);
             this.model(near,name,()=>m);this.model(near,name+':Shade',()=>shade,true);
-            const far=this.model(this.root,name+':Far',()=>block(i,true,true).m);
+            const far=this.model(this.root,name+':Far',()=>block(i,true,true,theme).m);
             tile={near,far};this.localTiles.set(name,tile);
         }
         return tile;
@@ -377,6 +474,7 @@ export class RiderWorld {
                 }
                 this.model(body,key);
                 this.model(node,key+':Shade',undefined,true);
+                const lamps=this.model(body,'NightHeadlamps',weatherHeadlamps);lamps.active=false;this.headlamps.push(lamps);
                 for(const side of [-1,1])for(const axle of [-1,1]){
                     const w=this.model(body,'TrafficWheel',trafficWheel);
                     w.setPosition(side*.787,.31,axle*.983);mobile.wheels.push(w);
@@ -432,6 +530,7 @@ export class RiderWorld {
         if(this.showcase)this.syncStudioTarget();
         const step=Math.max(0,Math.min(.1,dt));
         this.elapsed+=step;
+        this.animateRain();
         if(this.trip){
             for(const l of this.trip.legs)if(l.done&&l.opening<1)l.opening=Math.min(1,l.opening+step*1.8);
             this.updateGuests();
@@ -581,30 +680,39 @@ export class RiderWorld {
     }
 
     private scroll(pos:number){
-        // Each block wraps independently behind the camera, never swapping a visible building.
-        const span=this.road.length*BLOCK;
+        // Each block is assigned its theme by the ABSOLUTE tile centre and
+        // wraps behind the camera; no visible building is ever replaced.
+        const span=this.road.length*BLOCK,wetWeather=this.climate.weather==='rain'||this.climate.weather==='storm',night=this.climate.period==='night'||this.climate.period==='dusk';
         for(let i=0;i<this.road.length;i++){
             const forward=span-1.5*BLOCK;
-            const z=(pos+span+forward-i*BLOCK)%span-forward;
-            const far=z < -26;
-            const leg=this.trip?.section(pos-z),merge=!leg&&this.trip?.mergeTile(pos-z);
-            const wanted=leg?'District:'+leg.area+i:merge?'Merge:'+i:'';
+            const z=(pos+span+forward-i*BLOCK)%span-forward,at=pos-z;
+            const far=z < -26,visible=z<14;
+            const leg=this.trip?.section(at),merge=!leg&&this.trip?.mergeTile(at);
+            const theme=themeAt(this.climate,at,this.climateDistance);
+            const wanted=leg?'District:'+leg.area+i:merge?'Merge:'+theme+':'+i:'';
+            const scene=!leg&&!merge&&theme!=='market'?'Scenery:'+theme+':'+i:'';
             for(const [key,tile] of this.localTiles){
-                if(key.endsWith(String(i))&&(key!==wanted||z>=14)){
-                    tile.near.active=tile.far.active=false;
-                }
+                if(key.endsWith(String(i))&&(key!==wanted||!visible))tile.near.active=tile.far.active=false;
             }
-            if(leg||merge){
+            for(const [key,tile] of this.sceneryTiles){
+                if(key.endsWith(':'+i)&&(key!==scene||!visible))tile.near.active=tile.far.active=false;
+            }
+            const windowKey='WarmWindows:'+theme+':'+i;
+            for(const [key,n] of this.windowTiles)if(key.endsWith(':'+i)&&(key!==windowKey||!night||!visible||leg))n.active=false;
+            if(night&&visible&&!leg){const n=this.warmWindows(theme,i);n.active=true;n.setPosition(0,0,z)}
+            const wet=this.wetTiles[i];if(wet){wet.active=wetWeather&&visible&&!far&&!leg;if(wet.active)wet.setPosition(0,0,z)}
+            const lamp=this.lampTiles[i];if(lamp){lamp.bulb.active=night&&visible&&!far&&!leg;lamp.pool.active=lamp.bulb.active;if(lamp.bulb.active){lamp.bulb.setPosition(0,0,z);lamp.pool.setPosition(0,0,z)}}
+            if(leg||merge||scene){
                 this.road[i].active=this.distant[i].active=false;
-                if(z<14){
-                    const tile=leg?this.localTile(leg.area,i):this.mergeTile(i);
+                if(visible){
+                    const tile=leg?this.localTile(leg.area,i):merge?this.mergeTile(i,theme):this.sceneTile(theme,i);
                     tile.near.active=!far;tile.far.active=far;
                     (far?tile.far:tile.near).setPosition(0,0,z);
                 }
                 continue;
             }
-            this.road[i].active=!far && z<14;
-            this.distant[i].active=far;
+            this.road[i].active=!far&&visible;
+            this.distant[i].active=far&&visible;
             (far?this.distant[i]:this.road[i]).setPosition(0,0,z);
         }
     }
@@ -723,11 +831,12 @@ export class RiderWorld {
         this.eventMeshes=[];
     }
 
-    showLobby(level:number){
+    showLobby(level:number,assignment?:{index:number;assignmentId?:string;plotSeed?:string;order?:any}){
         this.hidePreview();
         this.clearObstacles();
         this.setGear(level);
         this.clearTrip();this.trafficRun=undefined;this.riding=false;this.playerAt=0;this.worldScale=STREET_UNITS_PER_METRE;
+        this.setClimate(assignment?climateFor(assignment):lobbyClimate);
         this.scroll(0);
         this.pose(0,0);
         this.rider.setPosition(0,0,0);
@@ -748,6 +857,7 @@ export class RiderWorld {
         this.riding=true;
         this.clearObstacles();
         this.worldScale=run.worldScale;this.feelVisual=run.feelTrial;
+        this.setClimate(climateFor(run),run.order.distance*run.worldScale);
         this.beginTrip(run);this.trafficRun=run;
         for(const o of run.obstacles){
             const n=this.part(o.type,this.root);

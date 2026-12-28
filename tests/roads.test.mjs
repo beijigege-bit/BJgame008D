@@ -34,7 +34,7 @@ for(let index=0;index<30;index++)for(let level of [0,65,175,360])for(let mode of
    assert(r.obstacles.every(o=>Math.abs(o.at*s-l.entry)>8));
    assert(r.pickups.every(o=>Math.abs(o.at*s-l.entry)>4));
    const old=r.time;
-   tr.advance(l.entry-5.5);assert.equal(tr.pending?.leg,l);
+   r.liveSeconds=12;r.eventAt=Infinity;tr.advance(l.entry-5.5,l.entry-5.6,r);assert.equal(tr.pending?.leg,l);
    const choice=tr.choose(r,id%2);assert.equal(old-r.time,choice.seconds);assert.equal(tr.choose(r,1),undefined);
    tr.advance(l.entry-4);assert(!tr.pending);
   }else{auto++;tr.advance(l.entry-7);assert.equal(l.opening,l.storyGate?0:1)}

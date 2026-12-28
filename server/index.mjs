@@ -1,5 +1,5 @@
 import {createServer} from 'node:http';import {Ledger} from './ledger.mjs';
-const ledger=new Ledger(process.env.RIDER_DB||'rider.sqlite',Date.now,{adRefreshEnabled:process.env.RIDER_AD_REFRESH_ENABLED==='1'}),port=Number(process.env.PORT||8080);
+const ledger=new Ledger(process.env.RIDER_DB||'rider.sqlite',Date.now,{adRefreshEnabled:process.env.RIDER_AD_REFRESH_ENABLED==='1',orderAdsEnabled:process.env.RIDER_ORDER_ADS_ENABLED==='1'}),port=Number(process.env.PORT||8080);
 const origin=process.env.RIDER_DEV_ORIGIN||'';
 const json=(req,res,status,value)=>{const headers={'content-type':'application/json; charset=utf-8','cache-control':'no-store'};if(origin&&req.headers.origin===origin)headers['access-control-allow-origin']=origin;res.writeHead(status,headers);res.end(JSON.stringify(value))};
 async function body(req){let chunks=[],len=0;for await(const c of req){len+=c.length;if(len>16384)throw Error('body too large');chunks.push(c)}return JSON.parse(Buffer.concat(chunks).toString()||'{}')}

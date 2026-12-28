@@ -11,7 +11,8 @@ function offer(index,xp=0,mode='normal',cursor=index%30){
  const p=C.pick(s);assert.ok(C.accept(s,p.assignmentId,Date.now(),mode).ok);return {s,p:C.pick(s)};
 }
 function skip(run,world,lane=1,speed=15,held=false){
- run.distance=(world-.04)/run.worldScale;run.lane=lane;run.x=(lane-1)*2.25;run.speed=speed;run.held=held;
+ // Synthetic waypoint jump represents a run beyond the introductory quiet window.
+ run.liveSeconds=Math.max(run.liveSeconds,12);run.distance=(world-.04)/run.worldScale;run.lane=lane;run.x=(lane-1)*2.25;run.speed=speed;run.held=held;
  run.obstacles.forEach(o=>{if(o.at<run.distance)o.hit=true});
  run.pilot?.gates.forEach(g=>{if(g.at<run.distance)g.passed=true});
  run.pickups.forEach(p=>{if(p.at<run.distance)p.passed=true});
@@ -19,7 +20,7 @@ function skip(run,world,lane=1,speed=15,held=false){
 function safeController(s,p,boost,road=true){
  const run=new RideRun(p,s.xp);if(road)run.enableRoadTrip();
  const points=run.pilot?[...run.pilot.gates.map(g=>({at:g.at,lane:g.lane,kind:g.kind})),...run.pickups.map(g=>({at:g.at,lane:g.lane,kind:'star'}))].sort((a,b)=>a.at-b.at):[];
- let result='running';const dt=1/60;let maxSpeed=0;
+ let result='running';const dt=1/60;let maxSpeed=0;const popups=[];
  for(let i=0;i<8000;i++){
   const pos=run.distance*run.worldScale, next=points.find(g=>g.at>=run.distance-1e-7);
   const slow=run.pilot?.gates.some(g=>!g.passed&&g.kind==='slow'&&(g.at-run.distance)*run.worldScale<=15);
@@ -32,6 +33,7 @@ function safeController(s,p,boost,road=true){
   else if(legacy)run.lane=(legacy.lane+1)%3;
   run.held=boost&&!slow&&!park&&legacy?.type!=='bump'&&!(h&&h.at-pos<20)&&!(gate&&gate.entry-pos<17);
   result=run.tick(dt);maxSpeed=Math.max(maxSpeed,run.speed);
+  if(result==='road'||result==='event'){const at=run.liveSeconds;assert.ok(at>=10-1e-7);assert.ok(!popups.length||at-popups.at(-1)>5);popups.push(at)}
   if(result==='road'){
    const choices=run.trip.pending.incident.choices;
    const i=choices.map((v,i)=>({v,i})).filter(x=>!x.v.violation).sort((a,b)=>a.v.seconds-b.v.seconds)[0].i;
@@ -44,18 +46,18 @@ function safeController(s,p,boost,road=true){
   }
   if(result==='complete'||result==='failed')break;
  }
- return {run,result,maxSpeed};
+ return {run,result,maxSpeed,popups};
 }
 test('road events are distinct from gate: first four delivery slots teach guard, granny, ball, tipsy; safe/unsafe choices freeze and charge exactly once',()=>{
  const first=offer(0),r0=new RideRun(first.p,0),t0=r0.enableRoadTrip();
  const g=t0.legs.find(l=>l.incident);assert.equal(g.incident.kind,'guard');assert.equal(t0.hazards.length,0);
- skip(r0,g.entry-5.6);assert.equal(r0.tick(.02),'road');assert.equal(t0.pending.type,'gate');let time=r0.time,pos=r0.distance;assert.equal(r0.tick(.1),'road');assert.equal(r0.time,time);assert.equal(r0.distance,pos);
+ r0.eventAt=Infinity;skip(r0,g.entry-5.6);assert.equal(r0.tick(.02),'road');assert.equal(t0.pending.type,'gate');let time=r0.time,pos=r0.distance;assert.equal(r0.tick(.1),'road');assert.equal(r0.time,time);assert.equal(r0.distance,pos);
  const result=t0.choose(r0,0);assert.equal(result.kind,'gate');assert.equal(time-r0.time,result.seconds);assert.equal(t0.choose(r0,0),undefined);assert.equal(r0.roadEvents.length,1);
  const second=offer(1),r1=new RideRun(second.p,0),t1=r1.enableRoadTrip(),h=t1.hazards[0];assert.equal(h.kind,'elder');assert.ok(t1.legs.every(l=>l.incident?.kind!=='elder'));
- skip(r1,h.at-4);assert.equal(r1.tick(.02),'road');assert.equal(t1.pending.type,'elder');time=r1.time;pos=r1.distance;assert.equal(r1.tick(.1),'road');assert.equal(r1.time,time);assert.equal(r1.distance,pos);
+ r1.eventAt=Infinity;skip(r1,h.at-4);assert.equal(r1.tick(.02),'road');assert.equal(t1.pending.type,'elder');time=r1.time;pos=r1.distance;assert.equal(r1.tick(.1),'road');assert.equal(r1.time,time);assert.equal(r1.distance,pos);
  const choice=t1.choose(r1,0);assert.equal(choice.kind,'elder');assert.ok(choice.loss>=0&&choice.loss<=8);assert.equal(time-r1.time,choice.seconds);
- const replay=new RideRun(second.p,0),t=replay.enableRoadTrip();skip(replay,t.hazards[0].at-4);assert.equal(replay.tick(.02),'road');assert.deepEqual(t.choose(replay,0),choice);
- const dangerous=new RideRun(second.p,0),td=dangerous.enableRoadTrip();skip(dangerous,td.hazards[0].at-4);dangerous.tick(.02);
+ const replay=new RideRun(second.p,0),t=replay.enableRoadTrip();replay.eventAt=Infinity;skip(replay,t.hazards[0].at-4);assert.equal(replay.tick(.02),'road');assert.deepEqual(t.choose(replay,0),choice);
+ const dangerous=new RideRun(second.p,0),td=dangerous.enableRoadTrip();dangerous.eventAt=Infinity;skip(dangerous,td.hazards[0].at-4);dangerous.tick(.02);
  const unsafe=td.pending.incident.choices.findIndex(v=>v.violation);const bad=td.choose(dangerous,unsafe);assert.ok(bad.violation&&bad.loss>0&&bad.seconds>choice.seconds);assert.equal(dangerous.violations,1);
 });
 test('football and tipsy hazards use actual player speed and lateral position, no invisible or repeated hits',()=>{
@@ -114,13 +116,13 @@ test('real box and duck impacts pause into separate once-per-kind stories, unlik
   const g=run.pilot?.gates.find(g=>g.id===o.gateId);
   const safeLane=g?g.lane:(o.lane+1)%3;
   skip(safe,o.at*safe.worldScale,safeLane);assert.notEqual(safe.tick(.02),'road');assert.equal(safeTrip.pending,undefined);assert.ok(!safe.roadEvents.some(v=>v.kind===kind));
-  skip(run,o.at*run.worldScale,o.lane,15,false);
+  run.eventAt=Infinity;skip(run,o.at*run.worldScale,o.lane,15,false);
   let time=run.time;assert.equal(run.tick(.02),'road');assert.equal(trip.pending.type,kind);assert.ok(run.quality<100);assert.ok(time-run.time>=1);
   time=run.time;const pos=run.distance;assert.equal(run.tick(.1),'road');assert.equal(run.time,time);assert.equal(run.distance,pos);assert.equal(run.held,false);
   const answer=trip.choose(run,0);assert.equal(answer.kind,kind);assert.equal(run.time,time-answer.seconds);assert.equal(trip.choose(run,0),undefined);
   assert.equal(run.roadEvents.filter(v=>v.kind===kind).length,1);
   assert.equal(trip.collision(run,o),false);
-  const same=new RideRun(p,0),sameTrip=same.enableRoadTrip();skip(same,o.at*same.worldScale,o.lane);same.tick(.02);assert.deepEqual(sameTrip.choose(same,0),answer);
+  const same=new RideRun(p,0),sameTrip=same.enableRoadTrip();same.eventAt=Infinity;skip(same,o.at*same.worldScale,o.lane);same.tick(.02);assert.deepEqual(sameTrip.choose(same,0),answer);
  }
 });
 test('partial last frame never bills a late fee, 30 orders at four gear tiers and two frame rates',()=>{

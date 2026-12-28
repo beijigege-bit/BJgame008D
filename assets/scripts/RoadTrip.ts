@@ -24,6 +24,34 @@ export class RoadTrip {
  hazards:Hazard[]=[];
  trafficScenes:TrafficScene[]=[];
  pending?:Encounter;
+ // A real collision is never discarded simply because another story just
+ // played. Its choice is queued separately from physical crossings.
+ private deferred:Encounter[]=[];
+ get hasDeferred(){return this.deferred.length>0}
+ private seen(run:RideRun,id:string){return this.pending?.id===id||this.deferred.some(e=>e.id===id)||run.roadEvents.some(v=>v.id.startsWith(id+':'))}
+ private request(run:RideRun,e:Encounter,physical=false){
+  if(this.pending||this.seen(run,e.id))return false;
+  if(run.canShowRoadPopup&&run.markUnexpected()){
+   this.pending=e;return true;
+  }
+  if(!physical){this.deferred.push(e);return false}
+  // Real junction/gate/pedestrian safety cannot be suspended retroactively.
+  // In a forbidden popup window, execute the safe canonical choice, retain
+  // the fixture and road record, and give non-modal HUD feedback.
+  this.pending=e;
+  const outcome=this.choose(run,0);
+  if(outcome&&e.leg)e.leg.opening=1;
+  return false;
+ }
+ presentDeferred(run:RideRun,parked=false){
+  if(this.pending||!this.deferred.length||!(parked?run.canShowUnexpected:run.canShowRoadPopup)||!run.markUnexpected())return false;
+  this.pending=this.deferred.shift()!;run.held=false;run.speed=0;return true;
+ }
+ flushDeferred(run:RideRun){
+  // Only an expired/failed run can no longer display its queued story.
+  // Preserve the actual incident with its deterministic safe outcome.
+  while(!this.pending&&this.deferred.length){this.pending=this.deferred.shift();if(!this.choose(run,0)){this.pending=undefined;break}}
+ }
  private key:string;
  private stopMergePoints:number[]=[];
  constructor(run:RideRun){
@@ -83,7 +111,12 @@ export class RoadTrip {
   }
   if(!candidates.length)return;
   const beforeStory=run.index<4?candidates.filter(a=>a<run.eventAt*run.worldScale-23):[];
-  const available=beforeStory.length?beforeStory:candidates;
+  let available=beforeStory.length?beforeStory:candidates;
+  if(kind==='elder'){
+   const pace=run.order.distance/run.timing.baseCoast*(1+run.timing.gain)*run.worldScale*1.10;
+   const window=available.filter(a=>a-4>=pace*10.15&&Math.abs(a-4-run.eventAt*run.worldScale)>pace*5.25);
+   if(window.length)available=window;
+  }
   available.sort((a,b)=>Math.abs(a-ideal)-Math.abs(b-ideal));
   const movement=run.plotSeed?seed(run.plotKey+'|movement'):h;
   const at=available[0],lane=(movement>>>11)%3,side=(movement>>>15)%2?1:-1;
@@ -108,8 +141,14 @@ export class RoadTrip {
    candidates.push(a);
   }
   if(!candidates.length)return;
-  const ideal=end*.40;
-  candidates.sort((a,b)=>Math.abs(a-ideal)-Math.abs(b-ideal));
+  const ideal=end*.40,pace=run.order.distance/run.timing.baseCoast*(1+run.timing.gain)*scale*1.10;
+  const main=this.legs.find(l=>l.storyGate)?.entry;
+  const popupAnchors=[main!==undefined?main-5.6:run.eventAt*scale,...this.legs.filter(l=>l.incident).map(l=>l.entry-5.6),...this.hazards.filter(h=>h.kind==='elder').map(h=>h.at-4)];
+  const gap=a=>Math.min(...popupAnchors.map(v=>Math.abs(a-5-v)));
+  // Prefer a real window even at the fastest electric pace; keep the
+  // visible fixture on short tutorial routes if all authored beats are tight.
+  const cost=a=>Math.abs(a-ideal)+4*Math.max(0,pace*10.15-(a-5))+3*Math.max(0,pace*5.25-gap(a));
+  candidates.sort((a,b)=>cost(a)-cost(b));
   const at=candidates[0],id='traffic-'+kind+'-0';
   this.trafficScenes.push({kind,at,id,done:at0>=at||run.roadEvents.some(v=>v.id.startsWith(id+':'))});
   // A real roadside officer is visible on another clear street segment. A
@@ -149,33 +188,39 @@ export class RoadTrip {
    if(leg.done||leg.area==='country')continue;
    if(!leg.incident&&!leg.storyGate)leg.opening=Math.max(0,Math.min(1,(leg.entry-at-22)/-14));
    else if(leg.incident&&at>=leg.entry-5.6&&at<leg.entry&&previous<=leg.entry-5.6+.1){
-    this.pending={type:'gate',incident:leg.incident,at:leg.entry,place:leg.place,id:leg.id,leg};return;
+    if(run)this.request(run,{type:'gate',incident:leg.incident,at:leg.entry,place:leg.place,id:leg.id,leg},true);return;
    }
    if(at>=leg.entry){leg.done=true;leg.opening=1}
   }
   for(const t of this.trafficScenes){
    if(t.done||at<t.at-5||at>t.at+.5||previous>t.at-5+.1)continue;
-   if(t.kind==='checkpoint'){t.done=true;run?.interceptPolice();if(run?.roadEvents.some(v=>v.kind==='police'))return;continue}
-   this.pending={type:t.kind,incident:trafficIncidents[t.kind],at:t.at,place:'交通安全',id:t.id,traffic:t};return;
+   if(t.kind==='checkpoint'){t.done=true;continue}
+   if(run)this.request(run,{type:t.kind,incident:trafficIncidents[t.kind],at:t.at,place:'交通安全',id:t.id,traffic:t},true);return;
   }
   const h=this.hazards.find(h=>h.kind==='elder'&&!h.done&&at>=h.at-4&&at<h.at+.5&&previous<=h.at-4+.1);
-  if(h)this.pending={type:'elder',incident:elderIncident,at:h.at,place:'道路礼让',id:h.id,hazard:h};
+  if(h&&run)this.request(run,{type:'elder',incident:elderIncident,at:h.at,place:'道路礼让',id:h.id,hazard:h},true);
   for(const other of this.hazards)if(other.kind==='elder'&&!other.done&&at>=other.at+.5)other.done=true;
  }
  /** Open a collision story only after RideRun has registered an actual impact.
   * Slot IDs survive pair checkpoints and prevent repeated modal interruptions. */
  collision(run:RideRun,o:Obstacle){
   const type=o.type==='box'?'box':o.type==='goose'?'duck':undefined;
-  if(!type||this.pending)return false;
+  if(!type)return false;
   const id='collision-'+type+'-0';
-  if(run.roadEvents.some(v=>v.id.startsWith(id+':')))return false;
-  this.pending={type,incident:type==='box'?boxIncident:duckIncident,at:o.at*run.worldScale,place:'碰撞奇遇',id};
-  return true;
+  if(this.seen(run,id))return false;
+  const e:Encounter={type,incident:type==='box'?boxIncident:duckIncident,at:o.at*run.worldScale,place:'碰撞奇遇',id};
+  if(this.pending){this.deferred.push(e);return false}
+  return this.request(run,e);
+
  }
  driverCollision(run:RideRun){
-  if(this.pending||run.roadEvents.some(v=>v.id.startsWith('driver-cutoff-0:')))return false;
-  this.pending={type:'driver',incident:driverCutoffIncident,at:run.distance*run.worldScale,place:'后车险情',id:'driver-cutoff-0'};
-  run.held=false;run.speed=0;return true;
+  const id='driver-cutoff-0';
+  if(this.seen(run,id))return false;
+  const e:Encounter={type:'driver',incident:driverCutoffIncident,at:run.distance*run.worldScale,place:'后车险情',id};
+  run.held=false;
+  if(this.pending){this.deferred.push(e);return false}
+  if(this.request(run,e)){run.speed=0;return true}
+  return false;
  }
  confirmStoryGate(){const l=this.legs.find(l=>l.storyGate&&!l.done);if(l)l.done=true}
  choose(run:RideRun,index:number){

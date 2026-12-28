@@ -24,7 +24,7 @@ test('motor lane crossing uses curved-world adjacent lane; manual return works a
 function safeClock(r){return (r.distance*r.worldScale+11-CITY_ACTORS[0].start)/CITY_ACTORS[0].speed}
 test('continuing through ordinary divider seams never changes lane; crossing is blocked until the next physical gap',()=>{
  for(const index of [0,3,29])for(const hz of [30,60,120])for(const held of [false,true])for(const xp of [0,65,360]){
-  const {r}=make(index,43.5,[],xp);r.held=held;r.speed=held?25:15;
+  const {r}=make(index,43.5,[],xp);r.liveSeconds=12;r.held=held;r.speed=held?25:15;
   assert.equal(r.shift(-1),true);let reached=false,protectedSeen=false,returned=false;
   for(let i=0;i<1200;i++){
    const result=r.tick(1/hz,safeClock(r)),at=r.distance*r.worldScale;
@@ -66,19 +66,19 @@ test('actual rendered car contact costs 2 seconds, reduces food quality and does
  assert.equal(r.quality,q);assert.equal(r.violations,v);assert.equal(r.x,-2*SIM_LANE);
  assert.equal(r.shift(1),true);for(let i=0;i<24;i++)r.tick(1/60,safeClock(r));assert.equal(r.x,-SIM_LANE);
 });
-test('police check is stable by assignment and actual accumulated exposure, never by frame or legal driving',async()=>{
+test('police warning at 3s and actual interception at 5s are frame stable, with one canonical penalty',async()=>{
  const {validateRoadEvents,policeRoadResult}=await import('../assets/scripts/RoadIncidents.ts');
  const {r:base,p}=make(0,30.2);
  const outcomes=[];
  for(const hz of [30,60,120]){
   const r=new RideRun(p,0);r.enableRoadTrip();r.trip.legs=[];r.trip.hazards=[];r.trip.trafficScenes=[];r.obstacles=[];r.pickups=[];r.pilot.gates=[];r.eventAt=Infinity;
-  r.distance=30.2/r.worldScale;r.lane=0;r.x=-SIM_LANE;r.shift(-1);
+  r.distance=30.2/r.worldScale;r.liveSeconds=12;r.trafficVisible=()=>false;r.lane=0;r.x=-SIM_LANE;r.shift(-1);
   let caught=false,exposed=0;
   for(let i=0;i<1800;i++){
    const result=r.tick(1/hz,safeClock(r));
    if(result==='police'){caught=true;exposed=r.motorExposure;break}
   }
-  assert.ok(caught&&exposed>=55&&exposed<=111);assert.equal(r.roadEvents.length,1);
+  assert.ok(caught&&exposed>=5-1e-7&&exposed<=5+1/hz+1e-6);assert.equal(r.roadEvents.length,1);
   const v=r.roadEvents[0];assert.deepEqual(v,policeRoadResult());
   const time=r.time,dist=r.distance;assert.equal(r.tick(.1),'police');assert.equal(r.time,time);assert.equal(r.distance,dist);
   assert.ok(r.acknowledgePolice());assert.equal(r.acknowledgePolice(),false);
@@ -86,7 +86,7 @@ test('police check is stable by assignment and actual accumulated exposure, neve
   assert.equal(r.roadEvents.filter(v=>v.kind==='police').length,1);
   outcomes.push(exposed);
  }
- assert.ok(Math.max(...outcomes)-Math.min(...outcomes)<1);
+ assert.ok(Math.max(...outcomes)-Math.min(...outcomes)<.04);
  assert.deepEqual(validateRoadEvents([{id:'motor-police-0:checked',cash:500,seconds:0}],0,base.plotKey),[policeRoadResult()]);
  const {r}=make(0,30.2);for(let i=0;i<600;i++)r.tick(1/60,safeClock(r));
  assert.equal(r.roadEvents.length,0);assert.equal(r.violations,0);
@@ -108,7 +108,7 @@ test('police records survive a pair checkpoint; remaining exposure starts a new 
  r.handoffWaiting=true;assert.ok(r.confirmHandoff(ack.checkpoint));assert.equal(r.motorExposure,0);
  const restored=new RideRun(C.pick(C.restore(JSON.stringify(s))),s.xp);restored.enableRoadTrip();
  assert.equal(restored.motorExposure,0);assert.equal(restored.roadEvents.filter(v=>v.kind==='police').length,1);assert.equal(restored.violations,r.violations);
- restored.exposePolice(0,200,-2*SIM_LANE);assert.equal(restored.roadEvents.length,1);
+ restored.exposePolice(10,-2*SIM_LANE);assert.equal(restored.roadEvents.length,1);
 });
 test('protected motor lane still has traffic collision risk and stays on the motor road',()=>{
  const {r}=make(0,72);r._lane=-1;r.x=-2*SIM_LANE;assert.ok(r.trip.separated(72));
