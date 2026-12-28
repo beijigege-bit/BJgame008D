@@ -3,7 +3,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';import {r
 const fake=`
 export const _decorator={ccclass:()=>v=>v};
 export const isValid=(obj,strict=false)=>!!obj&&obj.isValid!==false&&!(strict&&obj.pendingDestroy);
-export class Node{static EventType={TOUCH_START:'down',TOUCH_END:'up',TOUCH_MOVE:'move',TOUCH_CANCEL:'cancel'};constructor(name){this.name=name;this.children=[];this.isValid=true;this.active=true;this.listeners={};this.components=[];this.position={x:0,y:0,z:0};this.scale={x:1,y:1,z:1};this.eulerAngles={x:0,y:0,z:0}}addChild(n){this.children.push(n);n.parent=this}addComponent(C){const a=new C();a.node=this;this.components.push(a);return a}getComponent(C){return this.components.find(x=>x instanceof C)}destroyAllChildren(){for(const n of this.children)n.destroy();this.children=[]}destroy(){this.isValid=false;for(const n of this.children)n.destroy()}setPosition(x,y,z){this.position=typeof x==='object'?x:{x,y,z}}setScale(x,y,z){this.scale=typeof x==='object'?x:{x,y,z}}setRotationFromEuler(x,y,z){this.eulerAngles=typeof x==='object'?x:{x,y,z}}lookAt(){}on(e,f,c){(this.listeners[e]||=[]).push([f,c])}}
+export class Node{static EventType={TOUCH_START:'down',TOUCH_END:'up',TOUCH_MOVE:'move',TOUCH_CANCEL:'cancel'};constructor(name){this.name=name;this.children=[];this.isValid=true;this.active=true;this.listeners={};this.components=[];this.position={x:0,y:0,z:0};this.scale={x:1,y:1,z:1};this.eulerAngles={x:0,y:0,z:0}}addChild(n){this.children.push(n);n.parent=this}addComponent(C){const a=new C();a.node=this;a.isValid=true;this.components.push(a);return a}getComponent(C){return this.components.find(x=>x instanceof C)}destroyAllChildren(){for(const n of this.children)n.destroy();this.children=[]}destroy(){this.isValid=false;for(const c of this.components){c.isValid=false;c.node=null}for(const n of this.children)n.destroy()}setPosition(x,y,z){this.position=typeof x==='object'?x:{x,y,z}}setScale(x,y,z){this.scale=typeof x==='object'?x:{x,y,z}}setRotationFromEuler(x,y,z){this.eulerAngles=typeof x==='object'?x:{x,y,z}}lookAt(){}on(e,f,c){(this.listeners[e]||=[]).push([f,c])}}
 export class Component{node=new Node('entry');scheduleOnce(f){f()}}
 export class Color{constructor(){}fromHEX(){return this}}
 export class Vec3{constructor(x=0,y=0,z=0){Object.assign(this,{x,y,z})}set(x,y,z){Object.assign(this,{x,y,z})}}
@@ -1047,4 +1047,18 @@ test('Creator-only preview can jump straight to stage 30 and compare bicycle vs 
   }
   select(false,false,true,false);ui=new RiderEntry();ui.onLoad();await flush();assert.equal(ui.pilotPreview,0);assert.equal(ui.service.pick().index,0);
  }finally{ui?.onDestroy();select(false,false,true);globalThis.location=previous;sys.localStorage.setItem(key,saved)}
+});
+
+test('returning from a run to lobby and opening dispatch clears destroyed xpHalo without throwing',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();
+ try{
+  r.onLoad();await flush();r.service.state=C.empty();
+  r.lobby();r.dispatch();await r.acceptOrder();
+  assert.ok(r.xpHalo?.node?.isValid);
+  r.lobby();
+  assert.equal(r.xpHalo,undefined);
+  assert.doesNotThrow(()=>r.dispatch());
+  assert.equal(r.page,'dispatch');
+ }finally{r.onDestroy()}
 });

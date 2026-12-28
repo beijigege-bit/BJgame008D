@@ -130,7 +130,7 @@ export class RiderEntry extends Component {
  private infoPill(p:Node,txt:string,x:number,y:number,w:number,h:number,hex='#f4dfbb',c=INK,size=23){
   this.panel(p,x,y,w,h,hex,h/2,'#fff8e8');this.text(p,txt,x+8,y+2,w-16,h-4,size,c,true)
  }
- private clear(){for(const f of this.bootFrames)f.destroy();this.bootFrames=[];this.bootBackground=this.bootMarker=this.bootRetry=this.bootTrack=undefined;this.bootStatus=this.bootPercent=undefined;this.bootBar=undefined;this.historyViewport=undefined;this.businessBody=this.businessFooter=undefined;this.comboPulse=0;this.clearPilotFeedback();this.comboLabel=undefined;this.phaseLabel=undefined;this.clearXPFeedback();this.xpHud=undefined;this.xpIcon=undefined;this.resetInput();this.accelerator=undefined;this.wind=[];this.top=this.bottom=undefined;this.content.active=true;this.content.destroyAllChildren();this.modal.destroyAllChildren();this.hud=undefined;this.clock=undefined;this.speed=undefined;this.tip=undefined;this.bar=undefined;this.meter=undefined;this.pointer=undefined;this.progressText=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.shareButton=undefined;this.recordLabel=undefined;}
+ private clear(){for(const f of this.bootFrames)f.destroy();this.bootFrames=[];this.bootBackground=this.bootMarker=this.bootRetry=this.bootTrack=undefined;this.bootStatus=this.bootPercent=undefined;this.bootBar=undefined;this.historyViewport=undefined;this.businessBody=this.businessFooter=undefined;this.plotPunch=undefined;this.comboPulse=0;this.clearPilotFeedback();this.comboLabel=undefined;this.phaseLabel=undefined;this.clearXPFeedback();this.xpHud=undefined;this.xpIcon=undefined;this.xpHalo=undefined;this.resetInput();this.accelerator=undefined;this.wind=[];this.top=this.bottom=undefined;this.content.active=true;this.content.destroyAllChildren();this.modal.destroyAllChildren();this.hud=undefined;this.clock=undefined;this.paceLabel=undefined;this.speed=undefined;this.tip=undefined;this.bar=undefined;this.meter=undefined;this.pointer=undefined;this.progressText=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.shareButton=undefined;this.recordLabel=undefined;}
  private shade(){this.plotPunch=undefined;this.clearPilotFeedback();this.clearXPFeedback();this.resetInput();this.sounds.stopRide();this.shareButton=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.recordLabel=undefined;this.modal.destroyAllChildren();this.content.active=false;this.world.hidePreview();const n=this.panel(this.modal,-W,-H,W*3,H*3,'#35221752',0,'');n.on(Node.EventType.TOUCH_START,(e:EventTouch)=>e.propagationStopped=true)}
  private async action(fn:()=>Promise<void>){if(this.busy)return;this.busy=true;try{await fn()}catch(e){this.notice(String((e as Error)?.message||e))}finally{this.busy=false}}
  private notice(msg:string){
@@ -303,9 +303,9 @@ export class RiderEntry extends Component {
  private setLoadingProgress(percent:number,status:string){
   if(this.page!=='loading')return;
   const value=Math.max(0,Math.min(100,Math.round(percent)));
-  if(this.bootStatus?.node.isValid)this.bootStatus.string=status;
-  if(this.bootPercent?.node.isValid)this.bootPercent.string=value+'%';
-  if(this.bootBar?.node.isValid){
+  if(this.bootStatus?.node?.isValid)this.bootStatus.string=status;
+  if(this.bootPercent?.node?.isValid)this.bootPercent.string=value+'%';
+  if(this.bootBar?.node?.isValid){
    const width=548*value/100;this.bootBar.node.active=width>0;
    this.bootBar.node.setPosition(width/2,0,0);
    this.bootBar.setContentSize(width/this.bootBar.node.scale.x,this.bootBar.height);
@@ -337,7 +337,7 @@ export class RiderEntry extends Component {
    }catch{
     failed=true;if(!current())return;
     this.setLoadingProgress(30+loaded*10,'连接失败，请重试');
-    if(this.bootRetry?.isValid)this.bootRetry.active=true;if(this.bootTrack?.isValid)this.bootTrack.active=false;if(this.bootBar?.node.isValid)this.bootBar.node.active=false;if(this.bootMarker?.isValid)this.bootMarker.active=false;
+    if(this.bootRetry?.isValid)this.bootRetry.active=true;if(this.bootTrack?.isValid)this.bootTrack.active=false;if(this.bootBar?.node?.isValid)this.bootBar.node.active=false;if(this.bootMarker?.isValid)this.bootMarker.active=false;
    }
   })
  }
@@ -689,12 +689,13 @@ export class RiderEntry extends Component {
   g.moveTo(0,-r*.35);g.lineTo(0,r*.42);g.moveTo(-r*.24,r*.14);g.lineTo(0,r*.42);g.lineTo(r*.24,r*.14);g.stroke();
  }
  private clearXPFeedback(){
-  for(const f of this.xpFlights)if(f.node.isValid)f.node.destroy();
-  for(const b of this.xpBursts)if(b.node.isValid)b.node.destroy();
-  if(this.xpChainBanner?.node.isValid)this.xpChainBanner.node.destroy();
+  for(const f of this.xpFlights)if(f.node?.isValid)f.node.destroy();
+  for(const b of this.xpBursts)if(b.node?.isValid)b.node.destroy();
+  if(this.xpChainBanner?.node?.isValid)this.xpChainBanner.node.destroy();
   this.xpChainBanner=undefined;this.xpFlights=[];this.xpBursts=[];this.xpPulse=0;this.xpStrength=1;
-  this.xpIcon?.setScale(1,1,1);this.xpHud?.node.setScale(1,1,1);
-  if(this.xpHalo?.node.isValid)this.xpHalo.clear();
+  if(this.xpIcon?.isValid)this.xpIcon.setScale(1,1,1);
+  if(this.xpHud?.node?.isValid)this.xpHud.node.setScale(1,1,1);
+  if(this.xpHalo?.node?.isValid)this.xpHalo.clear();
   this.world?.clearExperienceFeedback();
  }
  private xpPulseNow(chain:number){
@@ -769,13 +770,13 @@ export class RiderEntry extends Component {
    this.xpPulse=Math.max(0,this.xpPulse-step);
    const t=1-this.xpPulse/.29,pulse=Math.sin(Math.PI*Math.min(1,t*1.45))*Math.exp(-.45*t);
    const strength=1+(this.xpStrength-1)*.22;
-   this.xpIcon?.setScale(1+.46*pulse*strength,1+.46*pulse*strength,1);
-   this.xpHud?.node.setScale(1+.17*pulse*strength,1+.17*pulse*strength,1);
-   if(this.xpHalo?.node.isValid){const g=this.xpHalo;g.clear();
+   if(this.xpIcon?.isValid)this.xpIcon.setScale(1+.46*pulse*strength,1+.46*pulse*strength,1);
+   if(this.xpHud?.node?.isValid)this.xpHud.node.setScale(1+.17*pulse*strength,1+.17*pulse*strength,1);
+   if(this.xpHalo?.node?.isValid){const g=this.xpHalo;g.clear();
     if(this.xpPulse>0){const col=this.color(this.xpStrength===3?'#ffd761':'#90f6bc');col.a=Math.round(255*(1-t));
      g.strokeColor=col;g.lineWidth=2+3*(1-t);g.circle(0,0,16+17*t);g.stroke()}
    }
-   if(this.xpPulse===0){this.xpIcon?.setScale(1,1,1);this.xpHud?.node.setScale(1,1,1)}
+   if(this.xpPulse===0){if(this.xpIcon?.isValid)this.xpIcon.setScale(1,1,1);if(this.xpHud?.node?.isValid)this.xpHud.node.setScale(1,1,1)}
   }
  }
  private clearPilotFeedback(){
