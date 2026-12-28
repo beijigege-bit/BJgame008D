@@ -33,6 +33,7 @@ export class RideRun {
  }
  get x(){return this._x}set x(v:number){this._x=this.trip&&!this.trip.section(this.distance*this.worldScale)?limitTravelX(v):limitRideX(v)}
  private motorViolation=false;
+ rideViolations={motorLane:0,motorCollision:0};
  private trafficClock=0;
  private motorImpactFor=0;
  private motorExposure=0;
@@ -87,7 +88,7 @@ export class RideRun {
   const at=this.distance*this.worldScale,prev=priorDistance*this.worldScale;
   const x0=travelWorldX(priorX),x1=travelWorldX(this.x);
   if(Math.min(x0,x1)< -2.50&&!this.motorViolation){
-   this.motorViolation=true;this.violations++;this.combo=0;
+   this.motorViolation=true;this.violations++;this.rideViolations.motorLane++;this.combo=0;
   }
   if(this.motorExposed||priorX< -SIM_LANE-1e-6){
    this.combo=0;
@@ -107,7 +108,7 @@ export class RideRun {
       if(Math.abs(p.at-pos)<halfLength&&Math.abs(a.lane-lateral)<halfWidth){touched=true;break}
      }
      if(!touched)continue;
-     this.violations++;this.hit({at:this.distance,lane:MOTOR_LANE,type:'motor',hit:true});
+     this.violations++;this.rideViolations.motorCollision++;this.hit({at:this.distance,lane:MOTOR_LANE,type:'motor',hit:true});
      this.held=false;this.motorImpactFor=2.2;break;
     }
    }
@@ -142,7 +143,7 @@ export class RideRun {
   if(C.eventPhase(this.event)==='parked')this.eventAt=this.mode==='pair'?this.firstStop:this.order.distance;
   if(this.mode==='pair'&&p.checkpoint){
    const c=p.checkpoint;this.distance=c.distance;this.rideSeconds=c.rideSeconds;this.time=this.timing.deadline-this.rideSeconds;this.quality=c.quality;this.roadEvents=Array.isArray(c.roadEvents)?c.roadEvents.slice():[];
-   this.secondPicked=true;this.firstDelivered=true;this.firstQuality=c.quality;this.combo=c.combo||0;this.bestCombo=c.bestCombo||0;this.safeGates=c.safeGates||0;this.eventStarted=this.eventDone=true;this.good=c.good;this.violations=c.violations;this.eventResult=C.eventOutcomeById(this.event,c.eventResultId,d,this.plotKey)||undefined;this.tag=this.eventResult?.tag||'';
+   this.secondPicked=true;this.firstDelivered=true;this.firstQuality=c.quality;this.combo=c.combo||0;this.bestCombo=c.bestCombo||0;this.safeGates=c.safeGates||0;this.eventStarted=this.eventDone=true;this.good=c.good;this.violations=c.violations;this.rideViolations=C.rideViolationCounts(c.rideViolations);this.eventResult=C.eventOutcomeById(this.event,c.eventResultId,d,this.plotKey)||undefined;this.tag=this.eventResult?.tag||'';
    this.lane=1;this.x=0;this.obstacles.forEach(o=>{if(o.at<=this.distance)o.hit=true});
    this.pilot?.gates.forEach(g=>{if(g.at<=this.distance)g.passed=true});
    const ids=new Set(c.experienceIds);this.pickups.forEach(p=>{if(p.at<=this.distance){p.passed=true;p.collected=ids.has(p.id)}});
@@ -176,6 +177,9 @@ export class RideRun {
  }
  get overtime(){return Math.max(0,Math.ceil(-this.time-1e-6))}
  get expired(){return this.time<=-this.timing.grace}
+ /** Current known deductions, not a guarantee of final settlement. No
+  * incomplete charge while the ride can still be delivered successfully. */
+ get deductionPreview(){return C.deductionBreakdown({quality:this.quality,violations:this.violations,complete:true,lateSeconds:this.overtime,risk:this.gear.risk,eventTitle:this.event.title,outcome:this.eventResult,roadEvents:this.roadEvents,rideViolations:this.rideViolations}) as {id:string,label:string,detail:string,amount:number}[]}
  applyRoadOutcome(v:RoadOutcome){
   if(this.roadEvents.some(x=>x.id===v.id))return false;
   this.roadEvents.push(v);this.roadThisFrame=v;this.time-=v.seconds;this.rideSeconds+=v.seconds;
@@ -366,7 +370,7 @@ export class RideRun {
  }
  confirmPickup(){if(this.mode!=='pair'||!this.pickupWaiting)return false;this.secondPicked=true;this.pickupWaiting=false;return true}
  confirmHandoff(checkpoint:any){if(this.mode!=='pair'||!this.handoffWaiting||!checkpoint)return false;this.firstDelivered=true;this.firstQuality=checkpoint.quality;this.motorExposure=0;this.time=checkpoint.remaining;this.handoffWaiting=false;this.parkedAt=undefined;this.speed=15;return true}
- result(complete:boolean){return {id:this.assignmentId,assignmentId:this.assignmentId,orderId:this.order.id,eventId:this.eventDone?this.event.id:'',eventTitle:this.eventDone?this.event.title:'',eventResultId:this.eventResult?.id||'',quality:this.quality,complete,good:this.good,violations:this.violations,distance:this.distance,tag:this.tag,firstDelivered:this.firstDelivered,firstQuality:this.firstQuality,experienceIds:this.pickups.filter(p=>p.collected).map(p=>p.id),timingVersion:5,rideSeconds:this.rideSeconds,roadEvents:this.roadEvents.slice(),...(this.pilot?{pilotStage:this.pilot.stage,combo:this.combo,bestCombo:this.bestCombo,safeGates:this.safeGates,eventSeconds:this.eventSeconds}:{})}}
+ result(complete:boolean){return {id:this.assignmentId,assignmentId:this.assignmentId,orderId:this.order.id,eventId:this.eventDone?this.event.id:'',eventTitle:this.eventDone?this.event.title:'',eventResultId:this.eventResult?.id||'',quality:this.quality,complete,good:this.good,violations:this.violations,rideViolations:{...this.rideViolations},distance:this.distance,tag:this.tag,firstDelivered:this.firstDelivered,firstQuality:this.firstQuality,experienceIds:this.pickups.filter(p=>p.collected).map(p=>p.id),timingVersion:5,rideSeconds:this.rideSeconds,roadEvents:this.roadEvents.slice(),...(this.pilot?{pilotStage:this.pilot.stage,combo:this.combo,bestCombo:this.bestCombo,safeGates:this.safeGates,eventSeconds:this.eventSeconds}:{})}}
 }
 export class EventMini{
  value=.48;elapsed=0;stable=0;held=false;kind:string;constructor(kind:string){this.kind=kind}

@@ -55,7 +55,7 @@ export class RiderEntry extends Component {
  private accelerator?:Node;
  private plotPunch?:{node:Node;age:number;x:number;y:number;bad:boolean};
  private plotTextures=new Map<string,Texture2D>();private plotFrames=new Map<string,SpriteFrame>();
- private xpHud?:Label;private xpIcon?:Node;
+ private xpHud?:Label;private xpIcon?:Node;private deductionHud?:Label;
  private comboLabel?:Label;private phaseLabel?:Label;private pilotBanner?:{node:Node,age:number,duration?:number};private comboPulse=0;
  private xpFlights:{pickup:ExperiencePickup,node:Node,star:Node,label:Label,streak:Graphics,x:number,y:number,frontX:number,frontY:number,elapsed:number,chain:number}[]=[];
  private xpBursts:{node:Node,graphics:Graphics,x:number,y:number,elapsed:number,chain:number}[]=[];
@@ -129,7 +129,7 @@ export class RiderEntry extends Component {
  private infoPill(p:Node,txt:string,x:number,y:number,w:number,h:number,hex='#f4dfbb',c=INK,size=23){
   this.panel(p,x,y,w,h,hex,h/2,'#fff8e8');this.text(p,txt,x+8,y+2,w-16,h-4,size,c,true)
  }
- private clear(){for(const f of this.bootFrames)f.destroy();this.bootFrames=[];this.bootBackground=this.bootMarker=this.bootRetry=this.bootTrack=undefined;this.bootStatus=this.bootPercent=undefined;this.bootBar=undefined;this.historyViewport=undefined;this.businessBody=this.businessFooter=undefined;this.plotPunch=undefined;this.comboPulse=0;this.clearPilotFeedback();this.comboLabel=undefined;this.phaseLabel=undefined;this.clearXPFeedback();this.xpHud=undefined;this.xpIcon=undefined;this.xpHalo=undefined;this.resetInput();this.accelerator=undefined;this.wind=[];this.top=this.bottom=undefined;this.content.active=true;this.content.destroyAllChildren();this.modal.destroyAllChildren();this.hud=undefined;this.clock=undefined;this.paceLabel=undefined;this.speed=undefined;this.tip=undefined;this.bar=undefined;this.meter=undefined;this.pointer=undefined;this.progressText=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.shareButton=undefined;this.recordLabel=undefined;}
+ private clear(){for(const f of this.bootFrames)f.destroy();this.bootFrames=[];this.bootBackground=this.bootMarker=this.bootRetry=this.bootTrack=undefined;this.bootStatus=this.bootPercent=undefined;this.bootBar=undefined;this.historyViewport=undefined;this.businessBody=this.businessFooter=undefined;this.plotPunch=undefined;this.comboPulse=0;this.clearPilotFeedback();this.comboLabel=undefined;this.phaseLabel=undefined;this.clearXPFeedback();this.deductionHud=undefined;this.xpHud=undefined;this.xpIcon=undefined;this.xpHalo=undefined;this.resetInput();this.accelerator=undefined;this.wind=[];this.top=this.bottom=undefined;this.content.active=true;this.content.destroyAllChildren();this.modal.destroyAllChildren();this.hud=undefined;this.clock=undefined;this.paceLabel=undefined;this.speed=undefined;this.tip=undefined;this.bar=undefined;this.meter=undefined;this.pointer=undefined;this.progressText=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.shareButton=undefined;this.recordLabel=undefined;}
  private shade(){this.plotPunch=undefined;this.clearPilotFeedback();this.clearXPFeedback();this.resetInput();this.sounds.stopRide();this.shareButton=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.recordLabel=undefined;this.modal.destroyAllChildren();this.content.active=false;this.world.hidePreview();const n=this.panel(this.modal,-W,-H,W*3,H*3,'#35221752',0,'');n.on(Node.EventType.TOUCH_START,(e:EventTouch)=>e.propagationStopped=true)}
  private async action(fn:()=>Promise<void>){if(this.busy)return;this.busy=true;try{await fn()}catch(e){this.notice(String((e as Error)?.message||e))}finally{this.busy=false}}
  private notice(msg:string){
@@ -471,7 +471,9 @@ export class RiderEntry extends Component {
    const gm=this.clayButton(top,'GM',soundX+68,63,55,58,'cream',()=>this.gm(),undefined,21);
    gm.l.enableWrapText=gm.shadow.enableWrapText=false;
   }
-  if(this.pilotPreview)this.infoPill(top,'跑酷试验 · 不计入正式记录',34,137,370,40,'#e0efce','#397b56',21);
+  if(this.pilotPreview||this.service.gmTesting)this.infoPill(top,this.service.gmTesting?'GM测试 · 不计入正式记录':'跑酷试验 · 不计入正式记录',34,137,370,40,'#e0efce','#397b56',21);
+  const dispatchSettings=this.refBtn(root,'接单设置',226,875,288,60,'refCream',()=>this.settings(),30,'#67482d','gear');
+  dispatchSettings.name='LobbyDispatchSettings';
   const open=this.candy(root,'gold',164,957,412,132,()=>this.dispatch());open.name='OpenDispatch';
   this.icon(root,'bike',257,1024,78);
   this.raised(root,p.accepted?'继续本单':'开始跑单',302,980,220,80,46);
@@ -528,7 +530,7 @@ export class RiderEntry extends Component {
   if(selected===0)this.surface(b,'refGoldPill',63,235,160,13);
   this.panel(b,35,265,670,58,selected===1?'#fce3d5':'#dcebea',16);
   this.icon(b,selected===1?'fire':'spark',85,294,36);
-  const banner=this.pilotPreview?'跑酷试验 · 不计入正式记录':selected===0?active.order.district+' · 系统自动派单':selected===1?'高峰急单 · 安全完成最高补贴 +8':active.checkpoint?'第一站已交付 · 继续第二单':'同路顺带 · 节省里程再获合单奖';
+  const banner=this.service.gmTesting?'GM测试 · 不计入正式记录':this.pilotPreview?'跑酷试验 · 不计入正式记录':selected===0?active.order.district+' · 系统自动派单':selected===1?'高峰急单 · 安全完成最高补贴 +8':active.checkpoint?'第一站已交付 · 继续第二单':'同路顺带 · 节省里程再获合单奖';
   this.refText(b,banner,110,270,567,49,27,selected===1?'#a45136':'#376b6d',true,Label.HorizontalAlign.CENTER);
   const isPair=mode==='pair',firstY=344,firstH=isPair?434:374,secondY=firstY+firstH+20,secondH=1111-secondY;
   if(offer&&'order' in offer&&offer.order)this.offerCard(b,offer,firstY,firstH,true,info);
@@ -562,32 +564,55 @@ export class RiderEntry extends Component {
  private gm(){
   const origin=this.page;
   if((origin!=='lobby'&&origin!=='dispatch')||this.busy||!this.service.canClearProgress)return;
-  this.page='gm';this.shade();
-  const p=this.modal,stage=this.pilotPreview;
+  this.page='gm';
+  // Stage is the actual progression slot, not merely a template ID: events,
+  // obstacle timing and the temporary long second-order trial all follow it.
+  let stage=Math.max(1,Math.min(C.orders.length,this.service.pick().index%C.orders.length+1)),gear=C.gearFor(this.s.xp);
   const cancel=()=>{
    if(this.page!=='gm')return;
-   p.destroyAllChildren();this.content.active=true;this.page=origin;
+   this.modal.destroyAllChildren();this.content.active=true;this.page=origin;
   };
-  this.shell(p,58,377,624,574);
-  this.titleCard('GM · 清除数据','blue',323,390,36);
-  this.closeCard(403,cancel);
-  this.shell(p,95,472,550,111,'well',26);
-  this.icon(p,'warning',151,527,64);
-  this.text(p,stage?'第 '+stage+' 单试跑存档':'本机游戏存档',202,483,420,43,29,INK,true,Label.HorizontalAlign.LEFT);
-  this.text(p,'Lv.'+(C.gearFor(this.s.xp)+1)+'   ·   '+this.s.xp+' EXP   ·   已完成 '+C.stats(this.s).orders+' 单',
-   202,528,420,40,23,'#88694f',false,Label.HorizontalAlign.LEFT);
-  this.text(p,stage?'将重新开始第 '+stage+' 单试跑':'将从第一单重新开始，清除后无法恢复',83,607,574,54,28,'#b54b37',true);
-  this.text(p,'当前订单、战绩、经验、装备和接单条件将重置',83,668,574,43,23,INK);
-  this.text(p,stage?'仅清除本次试跑进度，正式存档不受影响':'保留音效和录屏设置',83,719,574,42,23,GREEN,true);
-  this.clayButton(p,'取消',95,811,239,88,'cream',cancel,undefined,31);
-  this.clayButton(p,'确认清除',354,811,291,88,'coral',()=>void this.action(async()=>{
-   if(this.page!=='gm')return;
-   const order=this.service.clearProgress();
-   this.run=undefined;this.mini=undefined;this.attempt='';
+  const resetRun=()=>{
+   this.recorder.finish(this.attempt);this.run=undefined;this.mini=undefined;this.attempt='';
    this.settlingInput=this.lastResult=undefined;
-   this.lobby(order);
-   this.notice(stage?'试跑已重置':'已清除游戏进度，回到第一单');
-  }),undefined,31);
+  };
+  const draw=()=>{
+   this.shade();const p=this.modal,testing=this.service.gmTesting,template=C.orders[stage-1];
+   this.shell(p,40,129,660,1070);
+   this.titleCard('GM · 订单体验','blue',78,470,36);
+   this.closeCard(153,cancel);
+   this.shell(p,70,230,600,96,'well',25);
+   this.refText(p,testing?'GM测试存档（独立）':this.pilotPreview?'跑酷试验存档':'本机游戏存档',90,237,560,39,28,'#6d4a2d',true);
+   this.refText(p,'当前 Lv.'+(C.gearFor(this.s.xp)+1)+'  ·  '+this.s.xp+' EXP  ·  已完成 '+C.stats(this.s).orders+' 单',90,276,560,42,24,'#88694f');
+   this.refText(p,'指定订单 · 30单',72,337,594,44,29,'#5b3a27',true);
+   for(let i=0;i<C.orders.length;i++){
+    const x=75+i%6*99,y=390+Math.floor(i/6)*67;
+    const n=this.refBtn(p,String(i+1).padStart(2,'0'),x,y,91,58,i+1===stage?'refGold':'refCream',()=>{stage=i+1;draw()},28,i+1===stage?'#573617':'#7e654e');
+    n.name='GMOrder:'+String(i+1).padStart(2,'0');
+   }
+   this.refText(p,'第 '+stage+' 单 · '+template.food+' · '+template.place,75,727,590,42,25,'#5b3a27',true,Label.HorizontalAlign.CENTER);
+   this.refText(p,'指定骑手等级',73,780,592,43,29,'#5b3a27',true);
+   C.GEAR.forEach((g,i)=>{
+    const n=this.refBtn(p,'Lv.'+(i+1),75+i*149,827,141,59,gear===i?'refTeal':'refCream',()=>{gear=i;draw()},29,gear===i?'#fffdf5':'#7e654e');
+    n.name='GMLevel:'+(i+1);
+   });
+   this.refText(p,C.GEAR[gear].name+' · '+C.GEAR[gear].model+' · '+C.GEAR[gear].xp+' EXP',73,891,592,40,24,'#437e69',true,Label.HorizontalAlign.CENTER);
+   this.refBtn(p,'进入测试',75,942,396,75,'refGold',()=>void this.action(async()=>{
+    if(this.page!=='gm')return;
+    this.service.startGM(stage,gear);resetRun();this.dispatch(0);this.notice('已进入独立GM测试');
+   }),34,'#583916','bike');
+   this.refBtn(p,'升一级',483,942,182,75,gear<C.GEAR.length-1?'refTeal':'refCream',gear<C.GEAR.length-1?()=>{gear++;draw()}:undefined,27,gear<C.GEAR.length-1?'#fffdf5':'#a18c76');
+   this.refText(p,testing?'测试数据不会写入原存档，清除仅重置试跑':'确认清除后无法恢复本机存档；试跑不影响正式记录',74,1025,594,38,22,'#b54b37',true,Label.HorizontalAlign.CENTER);
+   if(testing)this.refBtn(p,'退出测试',75,1069,186,75,'refTeal',()=>void this.action(async()=>{
+    if(this.page!=='gm')return;const order=this.service.endGM();resetRun();this.lobby(order);this.notice('已恢复原存档');
+   }),26,'#fffdf5');
+   else this.refBtn(p,'取消',75,1069,186,75,'refCream',cancel,28,'#785d43');
+   this.refBtn(p,'确认清除',273,1069,392,75,'refCoral',()=>void this.action(async()=>{
+    if(this.page!=='gm')return;const order=this.service.clearProgress();resetRun();this.lobby(order);
+    this.notice(testing||this.pilotPreview?'试跑已重置':'已清除游戏进度，回到第一单');
+   }),28,'#fffdf5');
+  };
+  draw();
  }
  private offerCard(b:Node,o:any,y:number,h:number,current:boolean,refusal:any){
   const mode=o.mode,pair=mode==='pair',urgent=mode==='urgent',live=current&&o.available;
@@ -804,7 +829,7 @@ export class RiderEntry extends Component {
    this.clearPilotFeedback();
    const n=this.nodeAt(this.content,'RoadFlash',370,426,408,86);
    this.ui.skin(n,road.violation?'coral':'mint',408,86);
-   const label=road.kind==='police'?'交警临检 · 模拟扣罚':(road.violation?(road.kind==='football'?'追球碰撞':'紧急避让'):'安全礼让')+'  −'+road.seconds+'秒'+(road.loss?' · 餐损−'+road.loss+'%':'');
+   const label=(road.kind==='police'?'交警临检 · 模拟扣罚':(road.violation?(road.kind==='football'?'追球碰撞':'紧急避让'):'安全礼让')+'  −'+road.seconds+'秒'+(road.loss?' · 餐损−'+road.loss+'%':''))+(road.cash<0?' · −'+Math.abs(road.cash):road.violation?' · 违规扣减':'');
    this.softShadow(this.localLabel(n,label,0,0,388,68,28,'#fffdf3'));
    this.pilotBanner={node:n,age:0};if(!road.violation)this.sounds.play('clear');if(run.feelTrial&&(road.violation||road.loss))this.platform.vibrate('medium');this.recorder.mark(this.attempt);
   }else if(f&&(f.milestone||f.kind==='impact'||run.feelTrial)){
@@ -857,6 +882,16 @@ export class RiderEntry extends Component {
    this.panel(top,x,199,2,15,'#966d4360',1);
    this.text(top,percent+'%',x+4,194,37,23,13,'#624531',false);
   }
+  // Dedicated compact amount in the previously empty right side of the distance strip.
+  const estimate=this.badge(515,151,201,63);estimate.name='RideDeductionDetails';
+  this.press(estimate,()=>{
+   const run=this.run;if(this.page!=='run'||!run)return;
+   run.held=false;this.page='pause';
+   const deductions=run.deductionPreview,penalty=deductions.reduce((n,v)=>n+v.amount,0);
+   this.deductionDetails({deductions,penalty},()=>this.showRun(),0,true);
+  });
+  this.icon(top,'warning',540,181,25);
+  this.deductionHud=this.text(top,'',557,155,154,54,24,'#ae6243',true);
   this.badge(151,226,102,39);this.icon(top,'clock',170,245,25);
   this.clock=this.text(top,'',183,227,64,37,19,INK,true);
   this.badge(515,226,201,39);this.paceLabel=this.text(top,'',520,226,191,39,20,GREEN,true);
@@ -887,6 +922,7 @@ export class RiderEntry extends Component {
  private refreshHUD(){
   const r=this.run;if(!r||!this.hud||!this.bar||!this.meter||!this.clock||!this.speed)return;
   this.hud.string=Math.round(r.quality)+'%';
+  if(this.deductionHud){const amount=r.deductionPreview.reduce((n,v)=>n+v.amount,0);this.deductionHud.string='预计扣减 '+amount+' ›';this.deductionHud.color=this.color(amount?'#b34d34':'#90704b');}
   const seconds=Math.max(0,Math.ceil(r.time-1e-6));
   if(this.paceLabel){this.paceLabel.string=r.paceHint;this.paceLabel.color=this.color(r.projection< -1e-6?'#af452b':GREEN)}
   this.clock.string=r.overtime?'+'+r.overtime+'s':String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
@@ -936,7 +972,7 @@ export class RiderEntry extends Component {
   g.moveTo(0,71);g.lineTo(-75,-64);g.lineTo(75,-64);g.close();g.fill();g.stroke();
   g.fillColor=this.color('#a83a2d');g.roundRect(-8,-26,16,53,6);g.fill();g.circle(0,-43,8);g.fill();
   this.shell(p,84,640,572,128,'well',28);this.text(p,answer.text,105,651,530,106,30,INK,true);
-  this.plotDelta(p,answer,785);
+  this.plotDelta(p,answer,785,undefined,'临检模拟扣款');
   this.clayButton(p,'接受处理 · 安全回道',85,949,570,100,'gold',()=>{
    if(this.page!=='gate'||this.run!==run||!run.acknowledgePolice())return;
    if(run.expired||run.quality<=0){run.finished=true;this.page='run';this.finish(false)}else this.showRun();
@@ -954,13 +990,13 @@ export class RiderEntry extends Component {
   this.shell(p,72,655,596,130,'well',28);this.text(p,e.story,87,662,566,115,29,INK,true);
   e.choices.forEach((opt,i)=>this.clayButton(p,opt.label,86,809+85*i,568,74,opt.violation?'coral':i?'cream':'gold',()=>{
    if(this.page!=='gate'||this.run!==run)return;
-   const answer=trip.choose(run,i);if(!answer)return;
+   const before=run.deductionPreview;const answer=trip.choose(run,i);if(!answer)return;
    this.recorder.mark(this.attempt);this.shade();this.sounds.play(answer.cash<0||answer.loss||answer.violation?'miss':'clear');
    this.shell(p,39,180,662,1007);this.titleCard(answer.cash<0?'惨遭反转！':answer.cash>0?'意外惊喜！':'竟然这样！',answer.cash<0||answer.violation?'coral':'mint',132,508,39);
    this.text(p,answer.plotTitle||e.title,70,248,600,65,42,INK,true);
    this.eventStage({id},77,325,586,true,answer);
    this.shell(p,72,684,596,155,'well',30);this.text(p,answer.text,89,690,562,142,29,INK,true);
-   this.plotDelta(p,answer,855);
+   this.plotDelta(p,answer,855,before);
    this.clayButton(p,run.expired||run.quality<=0?'查看结果':'继续送餐',85,1002,570,104,'gold',()=>{
     if(this.page!=='gate'||this.run!==run)return;
     if(enc.leg){enc.leg.opening=1;this.sounds.gateOpened(enc.leg)}
@@ -1008,10 +1044,18 @@ export class RiderEntry extends Component {
   };
   const tex=this.plotTextures.get(atlas);if(tex)use(tex);else resources.load('events/'+atlas+'/texture',Texture2D,(err,t)=>{if(!err&&t&&n.isValid){this.plotTextures.set(atlas,t);use(t)}});
  }
- private plotDelta(p:Node,outcome:any,y:number){
+ private plotDelta(p:Node,outcome:any,y:number,before?:{id:string,amount:number}[],cashLabel?:string){
   const cash=Number(outcome.cash)||0,loss=outcome.loss!==undefined?-outcome.loss:Number(outcome.quality)||0,secs=Number(outcome.seconds)||0;
-  const vals=[['处理用时',secs?'−'+secs+' 秒':'零耽搁',secs?'#aa7041':GREEN],['餐品状态',loss<0?loss+'%':loss>0?'+'+loss+'%':'完好',loss<0?'#c4543e':GREEN],['模拟收支',cash<0?'−'+Math.abs(cash):cash>0?'+'+cash:'0',cash<0?'#c4543e':cash>0?GREEN:INK]];
+  const vals=[['处理用时',secs?'−'+secs+' 秒':'零耽搁',secs?'#aa7041':GREEN],['餐品状态',loss<0?loss+'%':loss>0?'+'+loss+'%':'完好',loss<0?'#c4543e':GREEN],[cashLabel||(cash<0?'模拟赔付':'模拟收支'),cash<0?'−'+Math.abs(cash):cash>0?'+'+cash:'0',cash<0?'#c4543e':cash>0?GREEN:INK]];
   vals.forEach(([label,value,c],i)=>{const left=75+i*199;this.shell(p,left,y,192,98,'well',23);this.text(p,label,left+8,y+4,176,35,22,'#947152',true);this.softShadow(this.text(p,value,left+5,y+39,182,51,cash<0&&i===2?40:34,c,true),'#fff7e4',2,1)});
+  if(this.run){
+   const lines=this.run.deductionPreview,total=lines.reduce((n,v)=>n+v.amount,0);
+   const changed=before?lines.filter(v=>v.amount>(before.find(w=>w.id===v.id)?.amount||0)&&!v.id.startsWith('cash:')):lines.filter(v=>v.id.startsWith('violation:')&&v.label.startsWith('交警'));
+   const compact=(id:string)=>id==='damage'?'餐损':id==='late'?'超时':id.startsWith('violation:')?'违规':'其他';
+   const extras=changed.reduce((m,v)=>{const key=compact(v.id);m[key]=(m[key]||0)+v.amount-(before?.find(w=>w.id===v.id)?.amount||0);return m},{} as Record<string,number>);
+   const extra=Object.entries(extras).map(([k,v])=>k+' '+v).join(' · ');
+   this.text(p,(extra?'另计 '+extra+'  ｜  ':'')+'本单预计扣减 '+total,76,y+100,588,40,22,total?'#b34d34':'#68866e',true);
+  }
  }
  private event(){
   if(!this.run)return;this.page='event';this.run.held=false;this.shade();const e=this.run.event,p=this.modal;
@@ -1048,7 +1092,7 @@ export class RiderEntry extends Component {
   this.text(p,'安全送达，才是真正的快！',95,1170,550,36,22,'#9e7c56',true);
  }
  private resolve(decision:boolean|number){
-  if(this.page!=='event'||!this.run?.resolve(decision))return;const outcome=this.run.eventResult!,ok=outcome.good;this.page='reveal';this.mini=undefined;this.pointer=undefined;this.progressText=undefined;this.recorder.mark(this.attempt);this.shade();const e=this.run.event,p=this.modal;
+  if(this.page!=='event'||!this.run)return;const before=this.run.deductionPreview;if(!this.run.resolve(decision))return;const outcome=this.run.eventResult!,ok=outcome.good;this.page='reveal';this.mini=undefined;this.pointer=undefined;this.progressText=undefined;this.recorder.mark(this.attempt);this.shade();const e=this.run.event,p=this.modal;
   this.sounds.play(ok?'clear':'miss');
   this.shell(p,39,180,662,1007);this.titleCard((outcome.cash||0)<0?'惨遭反转！':(outcome.cash||0)>0?'意外惊喜！':ok?'神反转！':'竟然这样！',ok?'mint':'coral',132,508,39);
   this.icon(p,ok?'star':'warning',103,181,59);if(ok)this.icon(p,'spark',632,170,47);
@@ -1056,7 +1100,7 @@ export class RiderEntry extends Component {
   this.eventStage(e,77,325,586,true,outcome);
   this.shell(p,72,684,596,155,'well',30);this.icon(p,ok?'check':'warning',114,761,57);
   this.text(p,outcome.text,151,697,493,128,31,INK,true,Label.HorizontalAlign.LEFT);
-  this.plotDelta(p,outcome,855);
+  this.plotDelta(p,outcome,855,before);
   const parked=this.run.parkedAt;
   this.clayButton(p,parked==='final'?'确认交付':parked==='first'?'确认第一站交付':'继续配送',85,1002,570,104,'gold',()=>{
    this.showRun();
@@ -1104,9 +1148,9 @@ export class RiderEntry extends Component {
   this.clayButton(p,'重试结算',110,741,520,85,'gold',()=>void this.finishRequest(),undefined,32);void this.finishRequest();
  }
  private async finishRequest(){await this.action(async()=>{const old=C.gearFor(this.s.xp);const result=await this.service.settle(this.settlingInput);this.lastResult=result;this.receipt(result,C.gearFor(this.s.xp)>old);const attempt=this.attempt;this.scheduleOnce(()=>this.recorder.finish(attempt),1.1)})}
- private receipt(r:any,unlocked:boolean){
+ private receipt(r:any,unlocked:boolean,quiet=false){
   this.page='settle';this.shade();const p=this.modal;
-  this.sounds.play(!r.complete?'miss':unlocked?'upgrade':'delivery');
+  if(!quiet)this.sounds.play(!r.complete?'miss':unlocked?'upgrade':'delivery');
   const video=this.videoEnabled&&this.s.recording,card=this.platform.canShareCard;
   this.shell(p,38,174,664,video||card?1050:940);this.titleCard(r.mode==='pair'?'顺路拼单小票':r.mode==='urgent'?'高价急单小票':'骑手配送小票','blue',124,486,39);
   this.icon(p,r.complete?'check':'warning',120,270,70);
@@ -1119,12 +1163,13 @@ export class RiderEntry extends Component {
   this.text(p,String(r.income),211,437,412,97,74,r.income>=0?GREEN:'#c46440',true,Label.HorizontalAlign.LEFT);
   const data=[
    ['coin','模拟配送收入',String(r.gross),'#a97731'],
-   ['warning',r.eventCompensation?'奇遇赔付 '+r.eventCompensation:r.lateSeconds?'含超时扣减 '+r.latePenalty:'模拟扣减','- '+r.penalty,'#c46d4e'],
+   ['warning','扣减明细 ›','− '+r.penalty,'#c46d4e'],
    ['star',r.xpPickup?'配送 +'+r.xpBase+' · 拾取 +'+r.xpPickup:'骑手经验','+'+r.xp+' EXP','#398965'],
    ['bowl','餐品完整',r.quality+'%','#438cb0'],
   ];
   data.forEach(([icon,caption,val,color],i)=>{const x=71+i%2*303,y=577+Math.floor(i/2)*102;
-   this.shell(p,x,y,295,92,'well',23);
+   const item=this.shell(p,x,y,295,92,'well',23);
+   if(i===1){item.name='ReceiptDeductionDetails';this.press(item,()=>this.deductionDetails(r,()=>this.receipt(r,unlocked,true)));}
    if(i===2){const star=this.nodeAt(p,'ExperienceReceipt',x+43,y+46,51,51);this.drawXP(star,24)}else this.icon(p,icon as Icon,x+43,y+46,51);
    this.text(p,caption,x+80,y+7,206,34,23,'#967456',true,Label.HorizontalAlign.LEFT);
    this.text(p,val,x+80,y+39,206,44,32,color,true,Label.HorizontalAlign.LEFT);
@@ -1146,6 +1191,33 @@ export class RiderEntry extends Component {
   }
   this.clayButton(p,'再跑一单',84,video||card?1082:972,572,101,'gold',()=>{this.recorder.finish(this.attempt);this.run=undefined;this.lobby()},'bike',42);
   this.refreshRecording(this.recorder.state());
+ }
+ private deductionDetails(r:any,back:()=>void,index=0,estimate=false){
+  this.shade();const p=this.modal,lines=C.receiptDeductions(r),pageSize=6,maxPage=Math.max(0,Math.ceil(lines.length/pageSize)-1);
+  index=Math.max(0,Math.min(maxPage,index));const rows=lines.slice(index*pageSize,(index+1)*pageSize);
+  const height=340+Math.max(1,rows.length)*93,top=Math.max(190,(H-height)/2);
+  this.refCard(p,38,top,664,height,35,'refCard');
+  this.refCard(p,75,top-54,590,101,30,'refCoral');
+  this.refText(p,estimate?'预计扣减明细':'模拟扣减明细',89,top-36,562,68,40,'#fffdf4',true,Label.HorizontalAlign.CENTER);
+  this.refCard(p,73,top+66,594,112,25,'refCream');
+  this.refText(p,estimate?'当前预计扣减':'扣减合计',92,top+77,272,40,28,'#a36647',true);
+  this.refText(p,'− '+this.money(Number(r.penalty)||0),360,top+72,286,63,46,'#bd523c',true,Label.HorizontalAlign.RIGHT);
+  this.refText(p,estimate?'配送已暂停 · 最终金额以结算小票为准':'模拟配送 '+this.money(Number(r.gross)||0)+'  −  扣减  =  净收入 '+this.money(Number(r.income)||0),92,top+134,552,36,24,'#73533a',true,Label.HorizontalAlign.CENTER);
+  if(!rows.length)this.refText(p,'本单无扣减，保持平稳配送！',93,top+195,552,76,28,'#40866c',true,Label.HorizontalAlign.CENTER);
+  rows.forEach((v:any,i:number)=>{
+   const y=top+187+i*93;
+   this.refCard(p,74,y,592,84,21,'refCream');
+   this.refText(p,v.label,92,y+4,405,35,27,'#654b38',true);
+   this.refText(p,v.detail,92,y+40,405,36,22,'#99765b');
+   this.refText(p,'− '+this.money(v.amount),500,y+9,145,64,32,'#b9543e',true,Label.HorizontalAlign.RIGHT);
+  });
+  const footer=top+height-142;
+  if(maxPage){
+   this.refBtn(p,'‹',82,footer,78,46,index>0?'refCream':'stone',index>0?()=>this.deductionDetails(r,back,index-1,estimate):undefined,29,'#784f34');
+   this.refText(p,(index+1)+' / '+(maxPage+1),174,footer,392,46,24,'#8b6c53',true,Label.HorizontalAlign.CENTER);
+   this.refBtn(p,'›',580,footer,78,46,index<maxPage?'refCream':'stone',index<maxPage?()=>this.deductionDetails(r,back,index+1,estimate):undefined,29,'#784f34');
+  }else this.refText(p,'以上金额均为游戏模拟',84,footer,572,46,22,'#9a775d',true,Label.HorizontalAlign.CENTER);
+  this.refBtn(p,estimate?'继续配送':'返回',85,footer+52,570,76,'refGold',back,32,'#6e4c25');
  }
  private refreshRecording(r:RecordResult){
   const valid=r.roundId===this.attempt,ready=valid&&r.state==='ready';
@@ -1389,7 +1461,10 @@ export class RiderEntry extends Component {
    this.refText(p,v.tag,410,y+9,235,40,23,'#946d43',true,Label.HorizontalAlign.RIGHT);
    this.text(p,v.text,90,y+58,554,77,27,'#5a422b',true,Label.HorizontalAlign.LEFT);
   });
-  this.refBtn(p,'返回记录',88,top+height-108,564,88,'refGold',()=>this.history(day,index,true),35,'#6e4c25');
+  if(r.penalty>0){
+   this.refBtn(p,'返回记录',88,top+height-108,272,88,'refCream',()=>this.history(day,index,true),32,'#6e4c25');
+   this.refBtn(p,'扣减明细 ›',380,top+height-108,272,88,'refGold',()=>this.deductionDetails(r,()=>this.eventHistory(r,day,index,detailPage)),30,'#6e4c25');
+  }else this.refBtn(p,'返回记录',88,top+height-108,564,88,'refGold',()=>this.history(day,index,true),35,'#6e4c25');
  }
  private history(day:string|null=this.currentDate(),index=0,showDetails=false){
   this.page='history';
@@ -1461,10 +1536,11 @@ export class RiderEntry extends Component {
    const y=HISTORY_FIRST_ROW+i*HISTORY_STEP;
    const row=this.refCard(p,38,y,664,77,21);
    if(r.eventResultText||r.roadEvents?.length){row.name='EventHistoryRow';this.press(row,()=>this.eventHistory(r,day,index))}
+   else if(r.kind==='settle'&&r.penalty>0){row.name='DeductionHistoryRow';this.press(row,()=>this.deductionDetails(r,()=>this.history(day,index,true)))}
    this.icon(p,r.kind==='reject'?'warning':this.foodIcon(r.food),91,y+39,61);
    this.refText(p,r.food+' · '+r.place,132,y+5,409,37,27,'#322820',true);
    const status=r.kind==='reject'?'拒接':r.mode==='pair'?'拼单 '+r.deliveredCount+'/2':r.complete?(r.lateSeconds?'超时送达':'已送达'):'未完成';
-   this.refText(p,(day?'':r.day.slice(5)+' ')+this.displayTime(r.at)+' '+status+(r.eventResultText?' · '+r.eventTitle+' ›':r.roadEvents?.length?' · 道路奇遇 ›':''),132,y+42,423,30,23,'#7d7063');
+   this.refText(p,(day?'':r.day.slice(5)+' ')+this.displayTime(r.at)+(r.penalty>0&&!r.eventResultText&&!r.roadEvents?.length?' · 扣减明细 ›':'')+' '+status+(r.eventResultText||r.roadEvents?.length?(r.penalty>0?' · 奇遇/扣减 ›':r.eventResultText?' · '+r.eventTitle+' ›':' · 道路奇遇 ›'):'').toString(),132,y+42,423,30,23,'#7d7063');
    const score=r.kind==='reject'?'拒接':(r.income>0?'+':'')+this.money(r.income);
    this.refText(p,score,545,y+9,132,59,30,r.kind==='reject'||r.income<0?'#d47758':'#332921',true,Label.HorizontalAlign.RIGHT);
   });

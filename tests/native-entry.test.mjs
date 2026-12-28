@@ -1101,3 +1101,79 @@ test('native order list previews and accepts temporary second long route with 10
   assert.equal(r.run.pilot.gates.length,24);assert.equal(r.run.pickups.length,42);assert.ok(r.world.pilotMarkers.length>0);
  }finally{r.onDestroy()}
 });
+
+test('GM can start all 30 authentic route slots at each of four gear levels without modifying player data',async()=>{
+ const {select}=await import('cc/env'),{RiderPlatform}=await import('../assets/scripts/RiderPlatform.ts'),{RiderService}=await import('../assets/scripts/RiderService.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const key='rider-native-v1',store=new Map(),storage={getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)};
+ select(false,false,true,true);
+ try{
+  const svc=new RiderService(new RiderPlatform('web',undefined,storage,{}));await svc.init();
+  const original=svc.pick(),before=store.get(key);assert.ok(before);
+  for(let stage=1;stage<=30;stage++)for(let gear=0;gear<C.GEAR.length;gear++){
+   const a=svc.startGM(stage,gear);assert.equal(a.index,stage-1);assert.equal(a.order.id,C.orders[stage-1].id);
+   assert.equal(a.event.id,C.events[(stage-1)%C.events.length].id);
+   assert.equal(C.gearFor(svc.state.xp),gear);assert.equal(svc.gmTesting,true);
+   assert.ok(C.routePlan(a.order,a.index,gear).pickups.length>0);
+   if(stage===2){assert.equal(a.order.distance,1060);assert.equal(C.routePlan(a.order,a.index,gear).timing.deadline,96)}
+   assert.equal(store.get(key),before);assert.equal(svc.canRefreshAd,false);
+  }
+  assert.throws(()=>svc.startGM(31,0),/无效/);assert.throws(()=>svc.startGM(1,4),/无效/);
+  const a=svc.startGM(30,3);assert.equal((await svc.command('accept',{assignmentId:a.assignmentId,mode:'normal'})).ok,true);
+  await svc.settle({id:a.assignmentId,assignmentId:a.assignmentId,orderId:a.order.id,quality:100,complete:true});
+  assert.equal(svc.state.ledger.length,1);assert.equal(store.get(key),before);
+  svc.clearProgress();assert.equal(svc.pick().index,29);assert.ok(svc.gmTesting);assert.equal(store.get(key),before);
+  const restored=svc.endGM();assert.equal(restored.assignmentId,original.assignmentId);assert.equal(svc.state.xp,0);assert.equal(svc.state.ledger.length,0);assert.equal(svc.gmTesting,false);
+  assert.equal(store.get(key),before);
+  // No developer controls in a release build or online account.
+  select(false,false,true,false,false);assert.throws(()=>svc.startGM(1,1),/不支持/);
+  select(false,false,true,false,true);const online=new RiderService(new RiderPlatform('web',undefined,storage,{apiBase:'https://example.com'}));
+  assert.throws(()=>online.startGM(1,1),/不支持/);
+ }finally{select(false,false,true)}
+});
+
+test('lobby has a direct settings entry and GM selection opens the real dispatch and run at the chosen stage and level',async()=>{
+ const {select}=await import('cc/env'),{sys,UITransform}=await import('cc'),{RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const key='rider-native-v1',old=sys.localStorage.getItem(key),profile=C.empty();profile.xp=65;sys.localStorage.setItem(key,JSON.stringify(profile));select(false,false,true,true);
+ let r;
+ try{
+  r=new RiderEntry();r.onLoad();await flush();const original=r.service.pick();
+  const direct=all(r.content).find(n=>n.name==='LobbyDispatchSettings'),start=all(r.content).find(n=>n.name==='OpenDispatch');
+  assert.ok(direct&&start);assert.ok(direct.position.y-direct.getComponent(UITransform).height/2>=start.position.y+start.getComponent(UITransform).height/2);
+  fire(direct);assert.equal(r.page,'settings');action(r.modal,'长途');await flush();assert.equal(C.dispatchState(r.s).settings.distance,'far');action(r.modal,'完成设置');assert.equal(r.page,'lobby');assert.equal(r.service.pick().assignmentId,original.assignmentId);
+  const before=sys.localStorage.getItem(key);
+  action(r.content,'GM');assert.equal(all(r.modal).filter(n=>n.name.startsWith('GMOrder:')).length,30);
+  assert.equal(all(r.modal).filter(n=>n.name.startsWith('GMLevel:')).length,4);
+  fire(all(r.modal).find(n=>n.name==='GMOrder:27'));fire(all(r.modal).find(n=>n.name==='GMLevel:2'));action(r.modal,'升一级');
+  action(r.modal,'进入测试');await flush();assert.equal(r.page,'dispatch');assert.equal(r.service.pick().order.id,'O27');assert.equal(C.gearFor(r.s.xp),2);
+  assert.ok(labelText(r.content).includes('GM测试 · 不计入正式记录'));
+  action(r.content,'接单出发');await flush();assert.equal(r.page,'run');assert.equal(r.run.order.id,'O27');assert.equal(r.run.pilot.stage,27);
+  r.pause(true);action(r.modal,'返回大厅');assert.equal(r.page,'lobby');assert.equal(sys.localStorage.getItem(key),before);
+  action(r.content,'GM');action(r.modal,'退出测试');await flush();assert.equal(r.page,'lobby');assert.equal(r.service.pick().assignmentId,original.assignmentId);assert.equal(C.gearFor(r.s.xp),1);assert.equal(sys.localStorage.getItem(key),before);
+ }finally{r?.onDestroy();select(false,false,true);sys.localStorage.setItem(key,old)}
+});
+
+test('live deductible amount, receipt disclosure and history drill-down expose actual itemized charges',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const {policeRoadResult}=await import('../assets/scripts/RoadIncidents.ts');const r=new RiderEntry();r.onLoad();await flush();
+ try{
+  r.service.state=C.empty();r.lobby();r.dispatch();await r.acceptOrder();
+  const run=r.run;run.quality=80;run.rideViolations.motorLane=1;run.violations=1;run.applyRoadOutcome(policeRoadResult());
+  r.refreshHUD();assert.equal(r.deductionHud.string,'预计扣减 38 ›');
+  const beforeTime=run.time,estimate=all(r.content).find(n=>n.name==='RideDeductionDetails');assert.ok(estimate);fire(estimate);
+  assert.equal(r.page,'pause');assert.ok(labelText(r.modal).includes('预计扣减明细'));assert.ok(labelText(r.modal).includes('机动车道违规占道'));
+  r.update(.1);assert.equal(run.time,beforeTime);action(r.modal,'继续配送');assert.equal(r.page,'run');assert.equal(r.deductionHud.string,'预计扣减 38 ›');
+  r.policeNotice();assert.ok(labelText(r.modal).includes('临检模拟扣款'));assert.ok(labelText(r.modal).includes('−20'));assert.ok(labelText(r.modal).some(t=>t.includes('本单预计扣减 38')));
+  r.showRun();run.distance=run.order.distance;run.rideSeconds=run.timing.deadline+4;run.time=-4;
+  r.finish(true);await flush();
+  const rec=r.lastResult;assert.equal(rec.penalty,44);
+  const row=all(r.modal).find(n=>n.name==='ReceiptDeductionDetails');assert.ok(row);fire(row);
+  const labels=labelText(r.modal);assert.ok(labels.includes('模拟扣减明细'));assert.ok(labels.includes('餐品破损'));assert.ok(labels.includes('机动车道违规占道'));assert.ok(labels.includes('交警临检 · 模拟处罚'));assert.ok(labels.includes('配送超时'));assert.ok(labels.includes('− 44'));
+  action(r.modal,'返回');assert.ok(labelText(r.modal).includes('扣减明细 ›'));
+  r.lobby();r.history(C.dayKey(r.service.now()));const eventRow=all(r.content).find(n=>n.name==='EventHistoryRow');assert.ok(eventRow);fire(eventRow);
+  action(r.modal,'扣减明细 ›');assert.ok(labelText(r.modal).includes('模拟扣减明细'));action(r.modal,'返回');assert.ok(labelText(r.modal).includes('奇遇回放'));
+  action(r.modal,'返回记录');
+  const next=r.service.pick();C.accept(r.s,next.assignmentId,r.service.now());C.settle(r.s,{id:next.assignmentId,assignmentId:next.assignmentId,orderId:next.order.id,quality:55,complete:false,violations:0,distance:100});
+  r.history(C.dayKey(r.service.now()));const simple=all(r.content).find(n=>n.name==='DeductionHistoryRow');assert.ok(simple);fire(simple);
+  assert.ok(labelText(r.modal).includes('未完成配送'));action(r.modal,'返回');assert.equal(r.page,'history');
+ }finally{r.onDestroy()}
+});

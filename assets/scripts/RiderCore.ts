@@ -377,7 +377,7 @@ function confirmHandoff(s,id,payload,now=Date.now()){
  const safeGates=Math.floor(bound(payload.safeGates,0,passedGates));
  const bestCombo=Math.floor(bound(payload.bestCombo,0,safeGates+2));
  const combo=Math.floor(bound(payload.combo,0,bestCombo));
- a.checkpoint={distance:p.firstStop,quality,violations:Math.max(outcome?.violation?1:0,Math.floor(bound(payload.violations,0,5))),good:outcome?outcome.good:!!payload.good,...(outcome?{eventResultId:outcome.id,eventResultText:outcome.text}:{}),experienceIds:ids,combo,bestCombo,safeGates,rideSeconds:used,remaining:timing.deadline-used,timingVersion:5,roadEvents:roadRecords(payload.roadEvents)};
+ a.checkpoint={distance:p.firstStop,quality,violations:Math.max(outcome?.violation?1:0,Math.floor(bound(payload.violations,0,5))),good:outcome?outcome.good:!!payload.good,...(outcome?{eventResultId:outcome.id,eventResultText:outcome.text}:{}),experienceIds:ids,combo,bestCombo,safeGates,rideSeconds:used,remaining:timing.deadline-used,timingVersion:5,roadEvents:roadRecords(payload.roadEvents),rideViolations:rideViolationCounts(payload.rideViolations)};
  return {ok:true,checkpoint:a.checkpoint};
 }
 function refuse(s,id,now=Date.now()){
@@ -611,6 +611,60 @@ function pickupXP(input,p,gearLevel){
  const valid=new Set(routePlan(p.order,p.index,gearLevel).pickups.filter(x=>x.at<=input.distance+1e-6).map(x=>x.id));
  return [...new Set(input.experienceIds.slice(0,64))].filter(id=>valid.has(id)).length;
 }
+
+// Simulated financial ledger: the same authoritative inputs determine both
+// the old total and every displayed line. Cumulative rounding keeps fractional
+// gear multipliers exact, including the interaction between categories.
+const ROAD_LABEL={gate:'门岗通行',elder:'道路礼让',football:'足球突发',tipsy:'醉汉避让',box:'纸箱奇遇',duck:'鸭子奇遇',police:'交警临检'};
+function rideViolationCounts(raw){
+ const count=k=>Math.max(0,Math.min(5,Math.floor(Number(raw?.[k])||0)));
+ return {motorLane:count('motorLane'),motorCollision:count('motorCollision')};
+}
+function mergedRideViolations(saved,raw){
+ const a=rideViolationCounts(saved),b=rideViolationCounts(raw);
+ return {motorLane:Math.max(a.motorLane,b.motorLane),motorCollision:Math.max(a.motorCollision,b.motorCollision)};
+}
+function deductionBreakdown({quality,violations,complete,lateSeconds,risk,eventTitle,outcome,roadEvents,rideViolations}){
+ const lines=[];let base=0,rounded=0;
+ const add=(id,label,detail,amount)=>{if(Number.isFinite(amount)&&amount>0)lines.push({id,label,detail,amount})};
+ const scaled=(id,label,detail,units)=>{if(!units)return;const next=Math.round((base+units)*risk);add(id,label,detail+(risk===1?'':' · Lv倍率 ×'+risk),next-rounded);base+=units;rounded=next};
+ const q=Math.max(0,Math.min(100,Math.round(quality))),damage=Math.ceil((100-q)/20)*2;
+ scaled('damage','餐品破损', '餐品完整度 '+q+'%',damage);
+ let left=Math.max(0,Math.min(5,Math.floor(violations||0)));
+ const count=(id,label,n)=>{n=Math.max(0,Math.min(left,n));if(n){scaled(id,label,n+' 次 · 模拟违规扣减',n*8);left-=n}};
+ // Canonical event and road outcomes are preferred over client-only riding
+ // classification. Any remaining count is explicit, never fabricated as an event.
+ const road=Array.isArray(roadEvents)?roadEvents:[];
+ if(outcome?.violation)count('violation:event','奇遇违规 · '+(eventTitle||'骑手奇遇'),1);
+ for(const v of road)if(v.violation)count('violation:'+v.id,(ROAD_LABEL[v.kind]||'道路事件')+' · 违规',1);
+ const riding=rideViolationCounts(rideViolations);
+ count('violation:motorLane','机动车道违规占道',riding.motorLane);
+ count('violation:motorCollision','机动车碰撞违规',riding.motorCollision);
+ count('violation:riding','其他骑行违规',left);
+ if(!complete)scaled('incomplete','未完成配送','配送未完成模拟扣减',6);
+ const late=Math.max(0,Math.ceil(Number(lateSeconds)||0));
+ add('late','配送超时','超时 '+late+' 秒',late?Math.round((2+Math.ceil(late/3)*2)*risk):0);
+ if(outcome)add('cash:event',(eventTitle||'骑手奇遇')+' · 赔付',outcome.plotTitle||'奇遇模拟赔付',Math.max(0,-(Number(outcome.cash)||0)));
+ for(const v of road)add('cash:'+v.id,(ROAD_LABEL[v.kind]||'道路事件')+(v.kind==='police'?' · 模拟处罚':' · 赔付'),v.plotTitle||'道路事件模拟扣减',Math.max(0,-(Number(v.cash)||0)));
+ return lines;
+}
+// Old saves never recorded the exact risk or item allocation. Show only
+// directly preserved amounts and an explicitly labelled residual.
+function receiptDeductions(receipt){
+ const total=Math.max(0,Math.round(Number(receipt?.penalty)||0));
+ if(!total)return [];
+ const raw=receipt?.deductions;
+ if(Array.isArray(raw)&&raw.every(v=>v&&typeof v.id==='string'&&typeof v.label==='string'&&typeof v.detail==='string'&&Number.isInteger(v.amount)&&v.amount>0)&&raw.reduce((a,v)=>a+v.amount,0)===total)return raw;
+ let left=total;const lines=[];
+ const add=(id,label,detail,amount)=>{const n=Math.min(left,Math.max(0,Math.round(Number(amount)||0)));if(n){lines.push({id,label,detail,amount:n});left-=n}return n};
+ add('late','配送超时','超时 '+(receipt.lateSeconds||0)+' 秒',receipt.latePenalty);
+ let known=add('cash:event',(receipt.eventTitle||'骑手奇遇')+' · 赔付',receipt.eventPlotTitle||'奇遇模拟赔付',Math.max(0,-(Number(receipt.eventCash)||0)));
+ for(const v of Array.isArray(receipt.roadEvents)?receipt.roadEvents:[])known+=add('cash:'+v.id,(ROAD_LABEL[v.kind]||'道路事件')+(v.kind==='police'?' · 模拟处罚':' · 赔付'),v.plotTitle||'道路事件模拟扣减',Math.max(0,-(Number(v.cash)||0)));
+ add('cash:legacy','其他奇遇赔付','历史记录未保存具体奇遇',Math.max(0,(Number(receipt.eventCompensation)||0)-known));
+ add('legacy','历史其他扣减','旧版本未保存分项，不推测扣减原因',left);
+ return lines;
+}
+
 function settle(s,input,now=Date.now()){
  if(s.ledger.some(v=>v.id===input.id))return s.ledger.find(v=>v.id===input.id)
  const d=dispatchState(s),p=pick(s,now);
@@ -639,7 +693,8 @@ function settle(s,input,now=Date.now()){
  const canonicalRoad=timed?roadRecords([...(p.checkpoint?.roadEvents||[]),...(Array.isArray(input.roadEvents)?input.roadEvents:[])]):[];
  const cash=[Number(outcome?.cash)||0,...canonicalRoad.map(v=>Number(v.cash)||0)];
  const eventCompensation=cash.reduce((a,v)=>a+Math.max(0,-v),0),eventBonus=cash.reduce((a,v)=>a+Math.max(0,v),0);
- const deduction=Math.round((Math.ceil((100-quality)/20)*2+violations*8+(completed?0:6))*g.risk)+latePenalty+eventCompensation
+ const deductions=deductionBreakdown({quality,violations,complete:completed,lateSeconds,risk:g.risk,eventTitle:p.event.title,outcome,roadEvents:canonicalRoad,rideViolations:mergedRideViolations(p.checkpoint?.rideViolations,input.rideViolations)});
+ const deduction=deductions.reduce((sum,v)=>sum+v.amount,0);
  const qualifies=completed&&lateSeconds===0&&quality>=90&&violations===0&&(!pair||firstQuality>=90);
  const baseFare=pair?(firstDelivered?p.base.fare:0)+(completed?p.secondary.fare:0):completed?o.fare:0;
  const gross=(deliveredCount?Math.round(baseFare*g.bonus+(input.good?4:0)+((pair?firstQuality:quality)>=90?3:0))+(qualifies?p.bonus:0):0)+eventBonus;
@@ -648,7 +703,7 @@ function settle(s,input,now=Date.now()){
  const xpPickup=deliveredCount?pickupXP(input,p,gearFor(s.xp)):0;
  const xp=xpBase+xpPickup;
  const r={id:input.id,assignmentId:p.assignmentId,day:dayKey(now),at:now,orderId:o.id,eventId:input.eventId||'',eventTitle:input.eventTitle||'',food:o.food,place:o.place,complete:completed,
- quality,good:!!input.good&&completed,violations,penalty:deduction,gross,income:gross-deduction,distance:Math.round(Math.max(0,Math.min(o.distance,input.distance||0))),xp,xpBase,xpPickup,tag:String(input.tag||''),...(outcome?{eventResultId:outcome.id,eventResultText:outcome.text,eventChoice:outcome.action,eventPhase:eventPhase(p.event),...(outcome.plotTitle?{eventPlotTitle:outcome.plotTitle,eventVisual:outcome.visual,eventCash:outcome.cash,eventSecondsCost:outcome.seconds,eventQuality:outcome.quality}:{})}:{})};
+ quality,good:!!input.good&&completed,violations,penalty:deduction,deductions,gross,income:gross-deduction,distance:Math.round(Math.max(0,Math.min(o.distance,input.distance||0))),xp,xpBase,xpPickup,tag:String(input.tag||''),...(outcome?{eventResultId:outcome.id,eventResultText:outcome.text,eventChoice:outcome.action,eventPhase:eventPhase(p.event),...(outcome.plotTitle?{eventPlotTitle:outcome.plotTitle,eventVisual:outcome.visual,eventCash:outcome.cash,eventSecondsCost:outcome.seconds,eventQuality:outcome.quality}:{})}:{})};
  // Optional new receipt fields are display/QA metadata, never additional XP or income.
  if(eventCompensation||eventBonus){r.eventCompensation=eventCompensation;r.eventBonus=eventBonus}
  if(timed){r.timingVersion=5;r.deadline=timing.deadline;r.rideSeconds=Math.round(elapsed*10)/10;r.lateSeconds=lateSeconds;r.latePenalty=latePenalty;r.roadEvents=canonicalRoad;}
@@ -670,5 +725,5 @@ function settle(s,input,now=Date.now()){
  s.streak=completed&&quality===100&&violations===0?s.streak+1:0;s.bestStreak=Math.max(s.bestStreak,s.streak)
  return r
 }
-const RiderCore={GEAR,orders,events,dayKey,gearFor,empty,restore,stats,pick,settle,dispatchState,refusalInfo,setPreferences,preferenceCount,accept,refuse,DEFAULT_PREFS,routePlan,modeUnlocked,modeOffer,previewOffer,confirmHandoff,refreshInfo,refresh,beginRefreshAd,cancelRefreshAd,completeRefreshAd,eventPhase,eventResults,eventOutcome,eventOutcomeById,plotResults,plotOutcome,timingFor}
+const RiderCore={GEAR,orders,events,dayKey,gearFor,empty,restore,stats,pick,settle,dispatchState,refusalInfo,setPreferences,preferenceCount,accept,refuse,DEFAULT_PREFS,routePlan,modeUnlocked,modeOffer,previewOffer,confirmHandoff,refreshInfo,refresh,beginRefreshAd,cancelRefreshAd,completeRefreshAd,eventPhase,eventResults,eventOutcome,eventOutcomeById,plotResults,plotOutcome,timingFor,rideViolationCounts,deductionBreakdown,receiptDeductions}
 export default RiderCore;
