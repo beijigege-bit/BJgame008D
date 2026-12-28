@@ -128,6 +128,11 @@ export function dynamicRoadResult(kind:'football'|'tipsy',blocked:boolean){
     const text=kind==='football'?(blocked?'撞到追球的孩子，停车确认双方平安。':'足球滚过，孩子挥手道谢。稳稳让行！'):(blocked?'醉汉突然踉跄，紧急避让导致餐品晃动':'保持距离，醉汉晃到了安全区。');
     return {id:'street-'+kind+'-0:'+(blocked?'blocked':'safe'),kind,text,seconds:blocked?7:3,loss:blocked?(kind==='football'?14:11):0,violation:blocked};
 }
+/** Police intervention is never a rewarded outcome and is canonicalized on
+ * the server, like the existing dynamically triggered road incidents. */
+export function policeRoadResult(){
+ return {id:'motor-police-0:checked',kind:'police' as const,plotTitle:'交警请你靠边',text:'违规占用机动车道，被交警现场教育。请在允许的路段向右回到非机动车道。',seconds:6,loss:0,violation:true,cash:-20,safeChoice:false};
+}
 /** Verify the chosen branch's deterministic ID; never trust client-supplied
  * narrative, penalty amounts or correctness. Movement itself remains client simulated. */
 export function validateRoadEvents(raw:unknown,level:number,key:string,plotSeed=''){
@@ -136,6 +141,7 @@ export function validateRoadEvents(raw:unknown,level:number,key:string,plotSeed=
     const results:any[]=[],seen=new Set<string>();
     for(const rec of raw){
         const id=rec?.id;if(typeof id!=='string'||seen.has(id))continue;
+        if(id==='motor-police-0:checked'){seen.add(id);results.push(policeRoadResult());continue}
         const dyn=/^street-(football|tipsy)-0:(safe|blocked)$/.exec(id);
         if(dyn){const r=dynamicRoadResult(dyn[1] as 'football'|'tipsy',dyn[2]==='blocked');if(seen.has('street'))throw Error('duplicate street outcome');seen.add('street');seen.add(id);results.push(r);continue}
         const m=/^(gate-[01]|street-elder-0|collision-(?:box|duck)-0):(P-)?([a-z]+)-(\d+)-(\d+)$/.exec(id);

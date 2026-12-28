@@ -573,7 +573,7 @@ function timingFor(order,index,gearLevel=0){
 function roadRecords(raw){
  if(!Array.isArray(raw))return [];
  const ids=new Set();return raw.slice(0,12).flatMap(x=>{
-  if(!x||typeof x.id!=='string'||!/^[-_a-zA-Z0-9:]{1,100}$/.test(x.id)||ids.has(x.id)||!['gate','elder','football','tipsy','box','duck'].includes(x.kind))return [];
+  if(!x||typeof x.id!=='string'||!/^[-_a-zA-Z0-9:]{1,100}$/.test(x.id)||ids.has(x.id)||!['gate','elder','football','tipsy','box','duck','police'].includes(x.kind))return [];
   ids.add(x.id);return [{id:x.id,kind:x.kind,text:typeof x.text==='string'?x.text.slice(0,100):'',seconds:Math.max(0,Math.min(12,Number(x.seconds)||0)),loss:Math.max(0,Math.min(30,Number(x.loss)||0)),violation:!!x.violation,...(typeof x.plotTitle==='string'?{plotTitle:x.plotTitle.slice(0,30),visual:String(x.visual||''),cash:Math.max(-1000,Math.min(500,Math.round(Number(x.cash)||0))),safeChoice:!!x.safeChoice}:{})}];
  });
 }

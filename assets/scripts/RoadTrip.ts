@@ -16,16 +16,18 @@ function seed(s:string){let h=17;for(const c of s)h=(Math.imul(h,31)+c.charCodeA
 export type Leg={area:District,entry:number,exit:number,place:string,incident?:Incident,done:boolean,opening:number,id:string,storyGate?:boolean};
 export type HazardKind='elder'|'football'|'tipsy';
 export type Hazard={id:string,kind:HazardKind,at:number,lane:number,side:number,done:boolean};
-export type RoadOutcome={id:string,kind:'gate'|HazardKind|'box'|'duck',text:string,seconds:number,loss:number,violation:boolean,plotTitle?:string,visual?:string,cash?:number,safeChoice?:boolean};
+export type RoadOutcome={id:string,kind:'gate'|HazardKind|'box'|'duck'|'police',text:string,seconds:number,loss:number,violation:boolean,plotTitle?:string,visual?:string,cash?:number,safeChoice?:boolean};
 export type Encounter={type:'gate'|'elder'|'box'|'duck',incident:Incident,at:number,place:string,id:string,leg?:Leg,hazard?:Hazard};
 export class RoadTrip {
  legs:Leg[]=[];
  hazards:Hazard[]=[];
  pending?:Encounter;
  private key:string;
+ private stopMergePoints:number[]=[];
  constructor(run:RideRun){
   const scale=run.worldScale;this.key=run.assignmentId+'|'+run.order.id+'|'+run.index;
   const stops=run.mode==='pair'?[{place:run.pairBase.place,end:run.firstStop},{place:run.order.place,end:run.order.distance}]:[{place:run.order.place,end:run.order.distance}];
+  this.stopMergePoints=[...(run.mode==='pair'?[60,run.firstStop]:[]),run.order.distance].map(at=>at*scale-6);
   let last=0;
   for(const [i,stop] of stops.entries()){
    const begin=last,end=stop.end*scale,area=destination(stop.place);last=end;if(!area)continue;
@@ -84,6 +86,13 @@ export class RoadTrip {
   const at=available[0],lane=(movement>>>11)%3,side=(movement>>>15)%2?1:-1;
   this.hazards.push({id:'street-'+kind+'-0',kind,at,lane,side,done:pos>=at});
  }
+ /** Open a marked merging tile ahead of a real road terminus. The same
+  * test drives street meshes and crossing rules; no invisible divider gap. */
+ mergeTile(at:number){
+  const center=Math.floor((at+BLOCK/2)/BLOCK)*BLOCK;
+  return [...this.stopMergePoints,...this.legs.map(l=>l.entry-8)].some(point=>Math.abs(center-point)<=BLOCK/2+5);
+ }
+ separated(at:number){return roadSeparated(at)&&!this.mergeTile(at)}
  section(at:number){return this.legs.find(l=>at>=l.entry&&at<l.exit)}
  approach(at:number){return this.legs.find(l=>!l.done&&l.area!=='country'&&l.entry>at&&l.entry-at<32)}
  approachingHazard(at:number){return this.hazards.find(h=>!h.done&&h.at>=at&&h.at-at<24)}

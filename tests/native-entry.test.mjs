@@ -838,7 +838,7 @@ test('native drag crosses into the adjacent motor lane only on open streets and 
   ui.service.state=C.empty();ui.lobby();ui.dispatch();await ui.acceptOrder();
   const run=ui.run;
   run.trip.legs=[];run.trip.hazards=[];run.obstacles=[];run.pilot.gates=[];run.pickups=[];
-  for(const at of [29.85,65.85,66.15,77]){
+  for(const at of [5,17.9,65.85,66.15,77]){
    run.distance=at/run.worldScale;run.lane=1;run.x=0;
    for(let i=0;i<12;i++)run.shift(-1);
    assert.equal(run.lane,0);assert.ok(run.boundaryHint||run.motorHint);
@@ -859,22 +859,30 @@ test('native drag crosses into the adjacent motor lane only on open streets and 
   for(let i=0;i<12;i++)ui.update(1/120);
   assert.equal(run.x,-SIM_LANE);assert.equal(travelWorldX(run.x),-LANE);
   assert.ok(run.violations>=1);
-  // Native update across the actual protected join. Align moving traffic so
-  // the rider has space to return; verify the renderer itself is inside the
-  // legal strip from the first protected frame.
-  run.motorImpactFor=0;run.distance=43.5/run.worldScale;run.lane=0;run.x=-SIM_LANE;ui.world.elapsed=8;
+  // Native update crosses the ordinary divider join without an automatic
+  // lane jump; rendered position remains on the motor road throughout.
+  run.motorImpactFor=0;run.motorExposure=0;run.distance=43.5/run.worldScale;run.lane=0;run.x=-SIM_LANE;ui.world.elapsed=8;
   assert.equal(run.shift(-1),true);
-  let entered=false,returned=false;
-  for(let i=0;i<300;i++){
+  let entered=false,protectedSeen=false,returned=false;
+  for(let i=0;i<600;i++){
    ui.update(1/60);const pos=run.distance*run.worldScale,path=route(pos),rider=ui.world.rider.position;
    const lateral=(rider.x-path.x)*path.cos-rider.z*path.sin;
    assert.ok(Math.abs(lateral-travelWorldX(run.x))<1e-6);
    if(lateral<-LANE-.02)assert.ok(Math.abs(ui.world.cameraLane-lateral)<=1.45+1e-6);
    if(lateral< -2.5)entered=true;
-   if(entered&&lateral>=-LANE-1e-6&&pos<66)returned=true;
-   if(pos>=66){assert.ok(lateral>=-LANE-1e-6);assert.ok(roadSeparated(pos));break}
+   if(pos>=66&&pos<90){assert.ok(Math.abs(lateral-MOTOR_WORLD_X)<1e-6);assert.ok(roadSeparated(pos));assert.equal(run.shift(1),false);protectedSeen=true}
+   if(pos>92&&run.motorCrossingOpen&&run.lane===-1)assert.equal(run.shift(1),true);
+   if(pos>92&&lateral>=-LANE-1e-6){returned=true;break}
   }
-  assert.ok(entered&&returned&&run.distance*run.worldScale>=66);
+  assert.ok(entered&&protectedSeen&&returned);
+  // Actual native warning modal uses an independent warning graphic, with
+  // reading time frozen and a single acknowledgment which does not steer.
+  run.motorImpactFor=0;run.distance=105/run.worldScale;run.lane=-1;run.x=-2*SIM_LANE;run.motorExposure=run.policeLimit;run.roadEvents=[];
+  ui.update(.02);assert.equal(ui.page,'gate');assert.ok(labelText(ui.modal).includes('交警临检'));
+  assert.ok(all(ui.modal).some(n=>n.name==='TrafficPoliceWarning'));assert.ok(!all(ui.modal).some(n=>n.name==='EventIllustration'));
+  const time=run.time;ui.update(.1);assert.equal(run.time,time);
+  action(ui.modal,'接受处理 · 安全回道');assert.equal(ui.page,'run');assert.equal(run.lane,-1);
+
  }finally{ui.onDestroy()}
 });
 

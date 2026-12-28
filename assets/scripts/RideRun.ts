@@ -1,9 +1,10 @@
 import C from './RiderCore';
-import {SIM_LANE,MOTOR_LANE,MOTOR_WORLD_X,limitLane,limitRideX,limitTravelX,simLaneX,travelSimX,travelWorldX,roadSeparated,motorRoadEnd} from './Street';
+import {SIM_LANE,MOTOR_LANE,MOTOR_WORLD_X,limitLane,limitRideX,limitTravelX,simLaneX,travelSimX,travelWorldX,roadSeparated} from './Street';
 import {CITY_ACTORS,actorPose} from './CityMotion';
 import {RoadTrip} from './RoadTrip';
 import {FEEL,LaneTransition,damp,isFeelPilot,feelGateHit} from './RideFeel';
 import type {RoadOutcome} from './RoadTrip';
+import {policeRoadResult} from './RoadIncidents';
 export type Obstacle={at:number;lane:number;type:string;hit:boolean;gateId?:string};
 export type ExperiencePickup={id:string;at:number;lane:number;passed:boolean;collected:boolean};
 export type PilotGate={id:string;at:number;lane:number;kind:'single'|'double'|'slow';type:string;passed:boolean};
@@ -25,40 +26,63 @@ export class RideRun {
  get experience(){return this.pickups.filter(p=>p.collected).length}
  distance=0;time:number;quality=100;speed=15;held=false;
  private _lane=1;private _x=0;
- get lane(){return this._lane}set lane(v:number){this._lane=v===MOTOR_LANE&&this.motorEntryAllowed?MOTOR_LANE:limitLane(v)}
- get x(){return this._x}set x(v:number){this._x=this.motorRemaining>0?limitTravelX(v):limitRideX(v)}
+ get lane(){return this._lane}set lane(v:number){
+  if(v===MOTOR_LANE){if(this._lane===MOTOR_LANE||this.motorEntryAllowed)this._lane=MOTOR_LANE;return}
+  if(this._lane===MOTOR_LANE&&!this.motorCrossingOpen)return;
+  this._lane=limitLane(v);
+ }
+ get x(){return this._x}set x(v:number){this._x=this.trip&&!this.trip.section(this.distance*this.worldScale)?limitTravelX(v):limitRideX(v)}
  private motorViolation=false;
- private motorRecover=false;
  private trafficClock=0;
  private motorImpactFor=0;
- /** Same open-tile coordinate as the renderer; stop/parking and district entrances
-  * also end the open segment even where the repeating street mesh has no posts. */
- get motorRemaining(){
+ private motorExposure=0;
+ private policePending=false;
+ private get motorExposed(){return this.x< -SIM_LANE-1e-6}
+ /** Actual district or parking termination, not the reusable scenery seam. */
+ get motorMergeAt(){
   const at=this.distance*this.worldScale;
-  if(!this.trip||roadSeparated(at)||this.trip.section(at))return 0;
-  const district=this.trip.legs.find(l=>l.entry>at)?.entry??Infinity;
-  const stop=(this.targetStop===this.order.distance?this.parkingAt:this.targetStop-20)*this.worldScale;
-  return Math.max(0,Math.min(motorRoadEnd(at),district,stop)-at);
+  if(!this.trip||this.trip.section(at))return Infinity;
+  const district=this.trip.legs.find(l=>l.entry>at)?.entry;
+  return Math.min(this.targetStop*this.worldScale-6,district===undefined?Infinity:district-8);
  }
- get motorEntryAllowed(){return this.motorRemaining>14&&!this.motorRecover&&this.motorImpactFor<=0}
+ get motorRemaining(){return this.motorMergeAt-this.distance*this.worldScale}
+ get motorCrossingOpen(){
+  if(!this.trip)return false;
+  const at=this.distance*this.worldScale;
+  if(this.trip.section(at))return false;
+  // Physical longitudinal clearance before and after a 180ms lane change.
+  const advance=this.motorWaiting?0:this.cruiseRate*(1+this.boostGain)*this.worldScale*.24;
+  for(let d=-2;d<=advance+2;d+=1)if(this.trip.separated(at+d)||this.trip.section(at+d))return false;
+  return !this.trip.separated(at+advance+2)&&!this.trip.section(at+advance+2);
+ }
+ get motorEntryAllowed(){return this.motorRemaining>14&&this.motorCrossingOpen&&this.motorImpactFor<=0}
+ get motorWaiting(){return (this.lane===MOTOR_LANE||this.motorExposed)&&this.motorRemaining<=1e-6&&Number.isFinite(this.motorRemaining)}
  get motorHint(){
-  if(this.motorImpactFor>0)return '车辆碰撞 · 模拟扣罚，向右回道';
-  if(this.motorRecover||this.lane===MOTOR_LANE||this.x< -SIM_LANE-1e-6){
-   return this.motorRemaining<=14||this.motorRecover?'前方道路收窄 · 向右回非机动车道':'机动车道违规 · 立即向右回道';
+  if(this.motorWaiting)return '合流处停车 · 请向右切道';
+  if(this.motorImpactFor>0)return '车辆碰撞 · 松手减速，安全回道';
+  if(this.lane===MOTOR_LANE||this.motorExposed){
+   return this.motorRemaining<=14?'前方合流 · 向右回非机动车道':this.motorCrossingOpen?'机动车道违规 · 请向右回道':'违规占道 · 隔离段内禁止横切';
   }
-  if(this.motorRemaining>0&&this.motorRemaining<=14&&this.boundaryFor>0&&this.boundarySide<0)return '前方隔离栏/门岗 · 保持非机动车道';
+  if(this.boundaryFor>0&&this.boundarySide<0&&!this.motorEntryAllowed)return '前方隔离栏/合流 · 保持非机动车道';
   return '';
  }
- private get motorExposed(){return this.x< -SIM_LANE-1e-6}
- private prepareMotor(rate:number,dt:number){
-  // A full lane return must finish before the boundary, at any supported speed.
-  // In legacy mode use the same exact 180ms transition for this manoeuvre.
-  const remaining=this.motorRemaining;
-  if(this.lane===MOTOR_LANE&&(remaining<=Math.max(10,rate*this.worldScale*(.24+dt)+2)||this.motorRecover)){
-   this._lane=0;this.held=false;this.motorRecover=true;
-  }
-  if(remaining<=0){this._lane=limitLane(this._lane);this._x=limitRideX(this._x);this.motorRecover=false}
+ private get policeLimit(){
+  // A stable assignment-specific threshold, once per order. Distance-based
+  // exposure accumulates across open/protected tiles, independent of frame rate.
+  let h=2166136261;for(const c of this.plotKey){h=Math.imul(h^c.charCodeAt(0),16777619)>>>0}
+  return 55+h%56;
  }
+ private exposePolice(previous:number,at:number,priorX:number){
+  if(this.roadEvents.some(v=>v.kind==='police')||this.policePending)return;
+  // Integrate the actual swept center below the painted edge, not intent.
+  const a=travelWorldX(priorX),b=travelWorldX(this.x),threshold=-2.5;
+  const fraction=a<threshold&&b<threshold?1:a>=threshold&&b>=threshold?0:a===b?0:a<threshold?(threshold-a)/(b-a):(threshold-b)/(a-b);
+  this.motorExposure+=Math.max(0,at-previous)*Math.max(0,Math.min(1,fraction));
+  if(this.motorExposure>=this.policeLimit){
+   this.applyRoadOutcome(policeRoadResult());this.policePending=true;this.held=false;this.speed=0;
+  }
+ }
+ acknowledgePolice(){if(!this.policePending)return false;this.policePending=false;return true}
  private updateMotor(dt:number,priorX:number,priorDistance:number,clock:number){
   const at=this.distance*this.worldScale,prev=priorDistance*this.worldScale;
   const x0=travelWorldX(priorX),x1=travelWorldX(this.x);
@@ -84,16 +108,16 @@ export class RideRun {
      }
      if(!touched)continue;
      this.violations++;this.hit({at:this.distance,lane:MOTOR_LANE,type:'motor',hit:true});
-     this.held=false;this.motorRecover=true;this._lane=0;this.motorImpactFor=2.2;break;
+     this.held=false;this.motorImpactFor=2.2;break;
     }
    }
   }
   if(this.x>=-SIM_LANE-1e-5&&this.lane!==MOTOR_LANE){
-   this.motorViolation=false;this.motorRecover=false;
+   this.motorViolation=false;
   }
  }
  private boundaryFor=0;private boundarySide=0;
- get boundaryHint(){return this.boundaryFor>0?(this.boundarySide<0?(this.motorRemaining>14?'机动车道边界 · 禁止逆行':'骑行道边界 · 禁止驶入机动车道'):'骑行道边界 · 请在车道内行驶'):''}
+ get boundaryHint(){return this.boundaryFor>0?(this.boundarySide<0?(this.motorEntryAllowed?'机动车道边界 · 禁止逆行':'骑行道边界 · 禁止驶入机动车道'):'骑行道边界 · 请在车道内行驶'):''}
 
  eventDone=false;eventStarted=false;good=false;violations=0;finished=false;obstacles:Obstacle[]=[];
  eventAt:number;eventDelay=0;eventResult?:{id:string;action:number;text:string;good:boolean;violation:boolean;quality:number;tag:string;seconds?:number;cash?:number;plotTitle?:string;visual?:string;safeChoice?:boolean};parkedAt?:'first'|'final';stopLane:number;gear:any;order:any;event:any;assignmentId:string;index:number;tag='';message='';
@@ -219,13 +243,14 @@ export class RideRun {
    this.feedback={kind:'impact',combo:0,loss:Math.max(1,Math.round(previous-this.quality)),milestone:false,seconds:2};
   }
  }
- tick(dt:number,trafficTime=this.trafficClock):'event'|'road'|'pickup'|'handoff'|'complete'|'failed'|'running' {
+ tick(dt:number,trafficTime=this.trafficClock):'police'|'event'|'road'|'pickup'|'handoff'|'complete'|'failed'|'running' {
   this.impact=undefined;this.pickedThisFrame=[];this.pickupChainThisFrame=0;this.feedback=undefined;this.roadThisFrame=undefined;
   if(this.finished)return 'failed';
   if(this.pickupWaiting)return 'pickup';
   if(this.handoffWaiting)return 'handoff';
   if(this.eventStarted&&!this.eventDone)return 'event';
   if(this.trip?.pending)return 'road';
+  if(this.policePending)return 'police';
   if(this.parkedAt){
    if(this.quality<=0||this.expired){this.finished=true;return 'failed'}
    if(this.parkedAt==='first'){this.handoffWaiting=true;return 'handoff'}
@@ -246,15 +271,20 @@ export class RideRun {
   const rate=this.cruiseRate*(1+this.boostGain*(this.speed-15)/10);
   // Spend only the fraction of a frame up to the stop. This keeps the
   // delivery clock independent of frame rate, including both pair stops.
-  this.prepareMotor(rate,dt);
-  const moving=Math.min(dt,Math.max(0,this.targetStop-this.distance)/rate);
-  this.distance=Math.min(this.targetStop,this.distance+rate*moving);
-  if(this.targetStop-this.distance<1e-7)this.distance=this.targetStop;
-  this.time-=moving;this.rideSeconds+=moving;
+  const mustMerge=this.lane===MOTOR_LANE||this.motorExposed;
+  const mergeStop=mustMerge?this.motorMergeAt/this.worldScale:Infinity;
+  const stop=Math.min(this.targetStop,mergeStop);
+  const moving=Math.min(dt,Math.max(0,stop-this.distance)/rate);
+  this.distance=Math.min(stop,this.distance+rate*moving);
+  if(stop-this.distance<1e-7)this.distance=stop;
+  // Actual waiting at the signed merge consumes live delivery time.
+  const waiting=mustMerge&&Number.isFinite(mergeStop)&&this.distance>=mergeStop-1e-7;
+  const used=waiting?dt:moving;this.time-=used;this.rideSeconds+=used;
+  if(waiting){this.held=false;this.speed=0}
   const motorTransition=this.motorExposed||this.lane===MOTOR_LANE||priorX< -SIM_LANE-1e-6;
   if(this.feelTrial||motorTransition)this.x=this.laneTransition.step(this.x,travelSimX(this.lane),dt,motorTransition);
   else this.x+=(simLaneX(this.lane)-this.x)*Math.min(1,dt*10);
-  if(motorTransition)this.updateMotor(dt,priorX,priorDistance,trafficTime);
+  if(motorTransition){this.updateMotor(dt,priorX,priorDistance,trafficTime);this.exposePolice(priorDistance*this.worldScale,this.distance*this.worldScale,priorX);}
   const cross=(at:number)=>this.distance>priorDistance?Math.max(0,Math.min(1,(at-priorDistance)/(this.distance-priorDistance))):1;
   if(this.pilot){
    for(const g of this.pilot.gates){
@@ -291,6 +321,8 @@ export class RideRun {
    }}
   }
   if(this.trip?.pending)return 'road';
+  if(this.policePending)return 'police';
+  if(waiting&&this.motorWaiting)return 'running';
   if(this.trip){
    const prev=priorDistance*this.worldScale,at=this.distance*this.worldScale;
    this.trip.advance(at,prev);
@@ -333,7 +365,7 @@ export class RideRun {
   return true;
  }
  confirmPickup(){if(this.mode!=='pair'||!this.pickupWaiting)return false;this.secondPicked=true;this.pickupWaiting=false;return true}
- confirmHandoff(checkpoint:any){if(this.mode!=='pair'||!this.handoffWaiting||!checkpoint)return false;this.firstDelivered=true;this.firstQuality=checkpoint.quality;this.time=checkpoint.remaining;this.handoffWaiting=false;this.parkedAt=undefined;this.speed=15;return true}
+ confirmHandoff(checkpoint:any){if(this.mode!=='pair'||!this.handoffWaiting||!checkpoint)return false;this.firstDelivered=true;this.firstQuality=checkpoint.quality;this.motorExposure=0;this.time=checkpoint.remaining;this.handoffWaiting=false;this.parkedAt=undefined;this.speed=15;return true}
  result(complete:boolean){return {id:this.assignmentId,assignmentId:this.assignmentId,orderId:this.order.id,eventId:this.eventDone?this.event.id:'',eventTitle:this.eventDone?this.event.title:'',eventResultId:this.eventResult?.id||'',quality:this.quality,complete,good:this.good,violations:this.violations,distance:this.distance,tag:this.tag,firstDelivered:this.firstDelivered,firstQuality:this.firstQuality,experienceIds:this.pickups.filter(p=>p.collected).map(p=>p.id),timingVersion:5,rideSeconds:this.rideSeconds,roadEvents:this.roadEvents.slice(),...(this.pilot?{pilotStage:this.pilot.stage,combo:this.combo,bestCombo:this.bestCombo,safeGates:this.safeGates,eventSeconds:this.eventSeconds}:{})}}
 }
 export class EventMini{

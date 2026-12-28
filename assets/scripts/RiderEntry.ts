@@ -2,7 +2,6 @@ import {_decorator,EffectAsset,Camera,Canvas,Color,Component,EventTouch,EventKey
 import {PREVIEW,HTML5} from 'cc/env';
 import type {RenderTexture} from 'cc';
 import {districtName} from './RoadTrip';
-import {roadSeparated} from './Street';
 import C from './RiderCore';
 import {ClayUI} from './ClayUI';
 import type {Tone,Icon,Skin} from './ClayUI';
@@ -805,7 +804,7 @@ export class RiderEntry extends Component {
    this.clearPilotFeedback();
    const n=this.nodeAt(this.content,'RoadFlash',370,426,408,86);
    this.ui.skin(n,road.violation?'coral':'mint',408,86);
-   const label=(road.violation?(road.kind==='football'?'追球碰撞':'紧急避让'):'安全礼让')+'  −'+road.seconds+'秒'+(road.loss?' · 餐损−'+road.loss+'%':'');
+   const label=road.kind==='police'?'交警临检 · 模拟扣罚':(road.violation?(road.kind==='football'?'追球碰撞':'紧急避让'):'安全礼让')+'  −'+road.seconds+'秒'+(road.loss?' · 餐损−'+road.loss+'%':'');
    this.softShadow(this.localLabel(n,label,0,0,388,68,28,'#fffdf3'));
    this.pilotBanner={node:n,age:0};if(!road.violation)this.sounds.play('clear');if(run.feelTrial&&(road.violation||road.loss))this.platform.vibrate('medium');this.recorder.mark(this.attempt);
   }else if(f&&(f.milestone||f.kind==='impact'||run.feelTrial)){
@@ -907,7 +906,7 @@ export class RiderEntry extends Component {
    this.tip.string=r.distance>=r.parkingAt?(r.lane===r.stopLane?'松手减速 · 绿区停靠':r.lane<r.stopLane?'向右切道 · 绿区停靠':'向左切道 · 绿区停靠'):ahead?(ahead.type==='bump'?'前方减速带 · 松手慢行':'前方有障碍 · 滑动切道'):r.message||(r.distance<38?'收集经验星 · 送达后入账':'左右滑动切道 · 松手稳餐');
   }
   const at=r.distance*r.worldScale,trip=r.trip,leg=trip?.section(at),gate=trip?.approach(at);
-  if(this.phaseLabel&&!r.nearingFirstStop&&r.distance<r.parkingAt)this.phaseLabel.string=leg?districtName[leg.area]:roadSeparated(at)?'隔离非机动车道':'开放非机动车道';
+  if(this.phaseLabel&&!r.nearingFirstStop&&r.distance<r.parkingAt)this.phaseLabel.string=leg?districtName[leg.area]:trip?.separated(at)?'隔离道路':'开放道路';
   const hazard=trip?.hazardHint(at);
   if(this.tip){
    // A dynamic danger warning always takes priority over time-recovery prompts.
@@ -922,6 +921,27 @@ export class RiderEntry extends Component {
     else if(r.overtime)this.tip.string='已超时 · 安全送达';
    }
   }
+ }
+ private policeNotice(){
+  const run=this.run,answer=run?.roadEvents.find(v=>v.kind==='police');
+  if(!run||!answer)return;
+  this.page='gate';run.held=false;run.speed=0;this.shade();const p=this.modal;
+  this.sounds.play('miss');this.platform.vibrate('medium');this.recorder.mark(this.attempt);
+  this.shell(p,38,264,664,880);this.titleCard('交警临检','coral',220,522,45);
+  this.infoPill(p,'违法占用机动车道',95,303,550,61,'#ffefcd','#b34d34',31);
+  // Independent warning card; no existing funny event illustration is reused.
+  this.shell(p,84,395,572,220,'well',36);
+  const n=this.nodeAt(p,'TrafficPoliceWarning',370,505,190,168),g=n.addComponent(Graphics);
+  g.fillColor=this.color('#fff2c5');g.strokeColor=this.color('#c74a37');g.lineWidth=12;
+  g.moveTo(0,71);g.lineTo(-75,-64);g.lineTo(75,-64);g.close();g.fill();g.stroke();
+  g.fillColor=this.color('#a83a2d');g.roundRect(-8,-26,16,53,6);g.fill();g.circle(0,-43,8);g.fill();
+  this.shell(p,84,640,572,128,'well',28);this.text(p,answer.text,105,651,530,106,30,INK,true);
+  this.plotDelta(p,answer,785);
+  this.clayButton(p,'接受处理 · 安全回道',85,949,570,100,'gold',()=>{
+   if(this.page!=='gate'||this.run!==run||!run.acknowledgePolice())return;
+   if(run.expired||run.quality<=0){run.finished=true;this.page='run';this.finish(false)}else this.showRun();
+  },undefined,34);
+  this.text(p,'模拟处罚，实际交通法规以当地规定为准',85,1060,570,51,23,'#916a49',true);
  }
  private gateChoice(){
   const run=this.run,trip=run?.trip,enc=trip?.pending,e=enc?.incident;
@@ -1356,7 +1376,7 @@ export class RiderEntry extends Component {
  private eventHistory(r:any,day:string|null,index:number,detailPage=0){
   this.shade();const p=this.modal;
   const entries=[...(r.eventResultText?[{title:r.eventPlotTitle||r.eventTitle||'骑手奇遇',tag:r.eventCash?'模拟 '+(r.eventCash>0?'+':'')+r.eventCash:r.eventPhase==='parked'?'停车交付':'骑行途中',text:r.eventResultText}]:[]),
-   ...(Array.isArray(r.roadEvents)?r.roadEvents.map((v:any)=>({title:v.plotTitle||{gate:'门岗通行',elder:'道路礼让',football:'足球突发',tipsy:'醉汉避让',box:'纸箱盲盒',duck:'鸭鸭来碰瓷'}[v.kind]||'道路事件',tag:v.cash?'模拟 '+(v.cash>0?'+':'')+v.cash:'耗时 '+v.seconds+' 秒'+(v.loss?' · 餐损 '+v.loss+'%':''),text:v.text})):[])];
+   ...(Array.isArray(r.roadEvents)?r.roadEvents.map((v:any)=>({title:v.plotTitle||{gate:'门岗通行',elder:'道路礼让',football:'足球突发',tipsy:'醉汉避让',box:'纸箱盲盒',duck:'鸭鸭来碰瓷',police:'交警临检'}[v.kind]||'道路事件',tag:v.cash?'模拟 '+(v.cash>0?'+':'')+v.cash:'耗时 '+v.seconds+' 秒'+(v.loss?' · 餐损 '+v.loss+'%':''),text:v.text})):[])];
   const lastPage=Math.max(0,Math.ceil(entries.length/4)-1);detailPage=Math.max(0,Math.min(lastPage,detailPage));
   const list=entries.slice(detailPage*4,detailPage*4+4),height=250+list.length*160,top=Math.max(165,(H-height)/2);
   this.refCard(p,36,top,668,height,35);this.refCard(p,75,top-48,590,94,30,'refGold');
@@ -1453,7 +1473,7 @@ export class RiderEntry extends Component {
   this.refBtn(p,'下一页',533,pagerY,169,50,index<maxPage?'refCream':'stone',index<maxPage?()=>this.history(day,index+1,true):undefined,25,'#7b6754');
  }
  update(dt:number){if(this.hidden)return;if((this.page==='lobby'||this.page==='dispatch')&&!this.busy&&this.lastDay!==C.dayKey(this.service.now())){if(this.page==='dispatch')this.dispatch();else this.lobby()}
-  if(this.page==='run'&&this.run){const k=this.run.tick(dt,this.world.trafficTime);this.sounds.update(this.run,dt);this.world.update(this.run,dt);this.updateControls(dt,this.run);this.refreshHUD();if(this.run.pickedThisFrame.some(p=>this.run!.pickupChainFor(p)===3))this.platform.vibrate('light');for(const pickup of this.run.pickedThisFrame)this.pickupFeedback(pickup);this.updateXPFeedback(dt);this.updatePilotFeedback(dt,this.run);if(k==='road')this.gateChoice();else if(k==='event')this.event();else if(k==='pickup')this.pairPickup();else if(k==='handoff')this.pairHandoff();else if(k==='complete'||k==='failed')this.finish(k==='complete')}
+  if(this.page==='run'&&this.run){const k=this.run.tick(dt,this.world.trafficTime);this.sounds.update(this.run,dt);this.world.update(this.run,dt);this.updateControls(dt,this.run);this.refreshHUD();if(this.run.pickedThisFrame.some(p=>this.run!.pickupChainFor(p)===3))this.platform.vibrate('light');for(const pickup of this.run.pickedThisFrame)this.pickupFeedback(pickup);this.updateXPFeedback(dt);this.updatePilotFeedback(dt,this.run);if(k==='police')this.policeNotice();else if(k==='road')this.gateChoice();else if(k==='event')this.event();else if(k==='pickup')this.pairPickup();else if(k==='handoff')this.pairHandoff();else if(k==='complete'||k==='failed')this.finish(k==='complete')}
   else if(this.page==='event'&&this.mini&&this.pointer){
    const v=this.mini,result=v.step(Math.min(.1,dt));
    this.pointer.setPosition(-265+530*v.value,H/2-897,0);

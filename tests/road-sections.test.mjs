@@ -6,19 +6,19 @@ const {BLOCK,BLOCKS,LANE,roadSeparated,route,block}=await import('../assets/scri
 
 // Validate the absolute-distance contract used by the recycled tiles and any
 // gameplay/HUD caller. The tile boundaries are halfway between tile centers.
-test('street alternates 36-unit separated and open sections without a phase change on wrap',()=>{
+test('street alternates 24-unit separated and 48-unit open sections without a phase change on wrap',()=>{
  assert.equal(BLOCK,12);
  assert.equal(BLOCKS,6);
  for(let cycle=-8;cycle<=8;cycle++)for(let i=0;i<BLOCKS;i++){
-  const center=(cycle*BLOCKS+i)*BLOCK, expected=i<3;
+  const center=(cycle*BLOCKS+i)*BLOCK, expected=i<2;
   for(const offset of [-BLOCK/2,-5,-1,0,1,5,BLOCK/2-1e-5])
    assert.equal(roadSeparated(center+offset),expected);
  }
  for(let a=-120;a<120;a+=.375){
   assert.equal(roadSeparated(a),roadSeparated(a+BLOCK*BLOCKS));
  }
- assert.equal(roadSeparated(30-1e-4),true);
- assert.equal(roadSeparated(30),false);
+ assert.equal(roadSeparated(18-1e-4),true);
+ assert.equal(roadSeparated(18),false);
  assert.equal(roadSeparated(66-1e-4),false);
  assert.equal(roadSeparated(66),true);
  assert.ok(LANE*2<5,'all three existing cycling lanes stay on teal pavement');
@@ -92,5 +92,13 @@ test('all four courier chassis and cargo keep clearance to the painted edge thro
    }
    assert.ok(Math.abs(x)+extent+.055<CYCLE_HALF_WIDTH-.06,JSON.stringify({gear,x,lane,extent}));
   }
+ }
+});
+
+test('terminal merge meshes really remove physical divider posts at both LODs',()=>{
+ for(const i of [0,1])for(const far of [false,true]){
+  const {m}=block(i,far,true),origin=i*BLOCK;
+  for(let z=-5;z<6;z+=2)assert.equal(hasVertex(m,...localVertex(origin,-2.766+.089,.04,z)),false);
+  assert.ok(!hasVertex(m,...localVertex(origin,-2.50,.008,-3.25)));
  }
 });

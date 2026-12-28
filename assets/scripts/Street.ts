@@ -22,7 +22,7 @@ export function travelWorldX(x:number){
 }
 export function motorRoadEnd(at:number){
     const span=BLOCK*BLOCKS,local=((at%span)+span)%span;
-    return local>=30&&local<66?at+66-local:at;
+    return local>=18&&local<66?at+66-local:at;
 }
 /** Prevent the visual bike/scooter from leaning its wheel, mirrors or rider
  * across the painted edge while turning. Lean decreases toward either edge. */
@@ -33,13 +33,13 @@ export function ridingLean(x:number,lane:number,pilot:boolean){
 }
 export const BLOCK=12;
 export const BLOCKS=6;
-// Street tiles are centered at n*BLOCK. Three adjoining protected blocks then
-// three adjoining open blocks repeat in both directions; the world scroll and
+// Street tiles are centered at n*BLOCK. Two protected blocks then
+// four open blocks repeat in both directions; the world scroll and
 // its near/far meshes reuse this exact period. at is an absolute world distance
 // (not order metres and not a recycled tile index).
 export function roadSeparated(at:number):boolean {
     const tile=Math.floor((at+BLOCK/2)/BLOCK);
-    return ((tile%BLOCKS)+BLOCKS)%BLOCKS < 3;
+    return ((tile%BLOCKS)+BLOCKS)%BLOCKS < 2;
 }
 const frequency=2*Math.PI/(BLOCK*BLOCKS);
 const amplitude=2.15;
@@ -269,11 +269,17 @@ function compact(m:ClayMesh, shade:ClayMesh,x:number,z:number,paint:number,kind:
     m.gloss=.08;
 }
 
-export function block(index:number,distant=false) {
+export function block(index:number,distant=false,merge=false) {
     const id=index%3, origin=index*BLOCK;
     const m=new ClayMesh(), shade=new ClayMesh();
     m.distant=distant;
-    avenue(m,shade,id,roadSeparated(origin));
+    avenue(m,shade,id,!merge&&roadSeparated(origin));
+    if(merge)for(const z of [-3,1]){
+        // Motor-lane merge arrow is painted onto the same pavement (not a
+        // collider). Point right across the open strip.
+        m.box(sun,-4.05,.012,z,1.8,.012,.17);
+        m.tube(sun,[[-3.82,.015,z-.47],[-3.12,.015,z],[-3.82,.015,z+.47]],.071,8);
+    }
     place(m,origin);
     place(shade,origin);
     // Only the pavement follows the curve vertex by vertex. Place scenery as rigid objects.

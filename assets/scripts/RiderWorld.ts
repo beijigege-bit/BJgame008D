@@ -206,7 +206,7 @@ export class RiderWorld {
         this.localTiles.clear();
         for(const list of [this.guests,this.gateNodes])for(const a of list){a.root.active=false;a.root.destroy()}
         this.guests=[];this.gateNodes=[];
-        for(const [key,mesh] of this.meshes)if(key.startsWith('District:')){
+        for(const [key,mesh] of this.meshes)if(key.startsWith('District:')||key.startsWith('Merge:')){
             mesh.destroy();this.meshes.delete(key);
         }
     }
@@ -303,6 +303,18 @@ export class RiderWorld {
             const near=this.part(name,this.root),{m,shade}=districtTile(area,i);
             this.model(near,name,()=>m);this.model(near,name+':Shade',()=>shade,true);
             const far=this.model(this.root,name+':Far',()=>districtTile(area,i,true).m);
+            tile={near,far};this.localTiles.set(name,tile);
+        }
+        return tile;
+    }
+
+    private mergeTile(i:number){
+        const name='Merge:'+i;
+        let tile=this.localTiles.get(name);
+        if(!tile){
+            const near=this.part(name,this.root),{m,shade}=block(i,false,true);
+            this.model(near,name,()=>m);this.model(near,name+':Shade',()=>shade,true);
+            const far=this.model(this.root,name+':Far',()=>block(i,true,true).m);
             tile={near,far};this.localTiles.set(name,tile);
         }
         return tile;
@@ -531,16 +543,17 @@ export class RiderWorld {
             const forward=span-1.5*BLOCK;
             const z=(pos+span+forward-i*BLOCK)%span-forward;
             const far=z < -26;
-            const leg=this.trip?.section(pos-z);
+            const leg=this.trip?.section(pos-z),merge=!leg&&this.trip?.mergeTile(pos-z);
+            const wanted=leg?'District:'+leg.area+i:merge?'Merge:'+i:'';
             for(const [key,tile] of this.localTiles){
-                if(key.endsWith(String(i))&&(!leg||key!=='District:'+leg.area+i||z>=14)){
+                if(key.endsWith(String(i))&&(key!==wanted||z>=14)){
                     tile.near.active=tile.far.active=false;
                 }
             }
-            if(leg){
+            if(leg||merge){
                 this.road[i].active=this.distant[i].active=false;
                 if(z<14){
-                    const tile=this.localTile(leg.area,i);
+                    const tile=leg?this.localTile(leg.area,i):this.mergeTile(i);
                     tile.near.active=!far;tile.far.active=far;
                     (far?tile.far:tile.near).setPosition(0,0,z);
                 }
