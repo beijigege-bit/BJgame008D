@@ -148,7 +148,26 @@ export const trafficIncidents:Record<TrafficKind,Incident>={
 };
 export function trafficRoadResult(kind:TrafficKind,index:number,level:number,key:string){
  const incident=trafficIncidents[kind],base=incidentResult(incident,index,level,key);if(!base)return undefined;
+ const variant=Number(base.id.split('-').at(-1));
+ if(kind==='turn'){
+  // Only specific actual abrupt-cutoff outcomes involve damage and the
+  // driver voluntarily compensating the rider. Clean avoidance never pays.
+  const compensates=index===0?[5,10,13].includes(variant):[9,13].includes(variant);
+  if(compensates){const cash=8+hash(key+'|cutoff-compensation')%9;
+   const text=index===0?'未打灯的车突然别过来，你急刹后汤袋漏了一点。司机认错，把“汤的精神损失费”也算进模拟赔付 '+cash+'。':'司机突然右转造成险情，停稳核对后对方承担餐损并模拟赔付 '+cash+'。';
+   return {...base,id:'traffic-'+kind+'-0:'+base.id,kind,plotTitle:'司机自带赔礼小票',text,seconds:index===0?3:6,loss:index===0?4:10,cash,safeChoice:index===0,violation:false};
+  }
+ }
  return {...base,id:'traffic-'+kind+'-0:'+base.id,kind,plotTitle:index===0?'安全通过':kind==='signal'?'闯灯模拟处理':kind==='zebra'?'斑马线抢行':'紧急避险',cash:index===0?0:kind==='signal'?-12:kind==='zebra'?-8:0,safeChoice:index===0};
+}
+export const driverCutoffIncident:Incident={kind:'driver',title:'后车快成了风',story:'后方快车没保持安全距离，与你发生实际接触。先停车确认双方安全，再处理餐损。',choices:[
+ choice('停稳检查，请对方妥善处理',2,'司机慌得把导航音量关成静音，先确认双方安全|司机说自己被午饭香味追着跑，承认没留够距离|司机确认餐袋没有漏，诚恳道歉并让出车道|司机拿出一张纸巾当临时旗帜，记录餐损后处理|司机承认后方太快，把汤的损失也计入模拟赔偿|司机刚说车熟路，路已经提醒他要保持距离|你们检查包装，司机把车停在安全位置|司机发现不是赶飞机，关掉催促导航后道歉|餐袋里的汤晃了一圈，司机确认后主动模拟赔付|司机把保温袋比作乘客，承认要留足安全空间|司机检查餐损后表示愿意承担模拟赔付|司机发现自己赶的不是订单，先互相确认安全|司机说下次要像送蛋糕一样开车，认真记录餐损|拿出纸巾清理餐袋，司机主动负责模拟赔付'),
+ choice('停稳，联系交管协助处理',3,'双方停在安全区，交管确认情况并记录|司机终于不催了，配合记录车辆情况|交管提示后车保持安全距离，处理后继续|司机礼貌致歉，双方确认没有受伤|交管核对餐损，司机承担模拟赔偿|配送员和司机都把车留在安全区，等待处理|司机将导航改为安全模式，交管确认后放行|双方配合完成现场信息核对|记录餐品受损后，对方接受模拟赔付|先确认人员平安，再登记餐品情况|交管提醒快车不可以催着前车冲|司机配合交管处理，确认并模拟赔偿|确认安全后，车流恢复正常秩序|双方完成记录，礼貌地从安全车道分别出发')
+]};
+export function driverCutoffResult(index:number,level:number,key:string){
+ const base=incidentResult(driverCutoffIncident,index,level,key);if(!base)return undefined;
+ const variant=Number(base.id.split('-').at(-1)),paid=index===0?[5,9,11,14].includes(variant):[5,9,12].includes(variant),cash=paid?8+hash(key+'|driver-payment')%9:0;
+ return {...base,id:'driver-cutoff-0:'+base.id,kind:'driver' as const,plotTitle:paid?'司机承担餐损':'先确认双方平安',text:base.text+(paid?' · 对方模拟赔付 '+cash:'。'),cash,violation:false,safeChoice:true};
 }
 /** Police intervention is never a rewarded outcome and is canonicalized on
  * the server, like the existing dynamically triggered road incidents. */
@@ -165,10 +184,15 @@ export function validateRoadEvents(raw:unknown,level:number,key:string,plotSeed=
         const id=rec?.id;if(typeof id!=='string'||seen.has(id))continue;
         const traffic=/^traffic-(signal|zebra|turn|door)-0:[a-z]+-(\d+)-(\d+)$/.exec(id);
         if(traffic){const kind=traffic[1] as TrafficKind,slot='traffic-'+kind+'-0';
+         const routeIndex=/\|[A-Z0-9]+\|(\d+)$/.exec(key);if(routeIndex&&(['signal','zebra','turn','door'][Number(routeIndex[1])%4]!==kind))throw Error('wrong traffic route');
          if(seen.has(slot))throw Error('duplicate traffic incident');
          const v=trafficRoadResult(kind,Number(traffic[2]),level,key+(plotSeed?'|'+plotSeed:'')+'|'+slot);
          if(!v||v.id!==id)throw Error('invalid traffic branch');
          seen.add(slot);seen.add(id);results.push(v);continue}
+        const driver=/^driver-cutoff-0:driver-(\d+)-(\d+)$/.exec(id);
+        if(driver){if(seen.has('driver-cutoff-0'))throw Error('duplicate driver incident');
+         const v=driverCutoffResult(Number(driver[1]),level,key+(plotSeed?'|'+plotSeed:'')+'|driver-cutoff-0');
+         if(!v||v.id!==id)throw Error('invalid driver branch');seen.add('driver-cutoff-0');seen.add(id);results.push(v);continue}
         if(id==='motor-police-0:checked'){seen.add(id);results.push(policeRoadResult());continue}
         const dyn=/^street-(football|tipsy)-0:(safe|blocked)$/.exec(id);
         if(dyn){const r=dynamicRoadResult(dyn[1] as 'football'|'tipsy',dyn[2]==='blocked');if(seen.has('street'))throw Error('duplicate street outcome');seen.add('street');seen.add(id);results.push(r);continue}

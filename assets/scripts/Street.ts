@@ -22,6 +22,9 @@ export function travelWorldX(x:number){
     x=limitTravelX(x);
     return x>=-SIM_LANE?worldRideX(x):x>=-2*SIM_LANE?-LANE+(MOTOR_WORLD_X+LANE)*((-x-SIM_LANE)/SIM_LANE):MOTOR_WORLD_X+(WRONG_WORLD_X-MOTOR_WORLD_X)*((-x-2*SIM_LANE)/SIM_LANE);
 }
+export function travelSimFromWorld(x:number){
+ return x>=-LANE?limitTravelX(x*SIM_LANE/LANE):x>=MOTOR_WORLD_X?-SIM_LANE-SIM_LANE*(-LANE-x)/(-LANE-MOTOR_WORLD_X):-2*SIM_LANE-SIM_LANE*(MOTOR_WORLD_X-x)/(MOTOR_WORLD_X-WRONG_WORLD_X);
+}
 export function motorRoadEnd(at:number){
     const span=BLOCK*BLOCKS,local=((at%span)+span)%span;
     return local>=18&&local<66?at+66-local:at;

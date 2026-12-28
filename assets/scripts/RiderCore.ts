@@ -631,7 +631,7 @@ function timingFor(order,index,gearLevel=0){
 function roadRecords(raw){
  if(!Array.isArray(raw))return [];
  const ids=new Set();return raw.slice(0,12).flatMap(x=>{
-  if(!x||typeof x.id!=='string'||!/^[-_a-zA-Z0-9:]{1,100}$/.test(x.id)||ids.has(x.id)||!['gate','elder','football','tipsy','box','duck','police','signal','zebra','turn','door'].includes(x.kind))return [];
+  if(!x||typeof x.id!=='string'||!/^[-_a-zA-Z0-9:]{1,100}$/.test(x.id)||ids.has(x.id)||!['gate','elder','football','tipsy','box','duck','police','signal','zebra','turn','door','driver'].includes(x.kind))return [];
   ids.add(x.id);return [{id:x.id,kind:x.kind,text:typeof x.text==='string'?x.text.slice(0,100):'',seconds:Math.max(0,Math.min(12,Number(x.seconds)||0)),loss:Math.max(0,Math.min(30,Number(x.loss)||0)),violation:!!x.violation,...(typeof x.plotTitle==='string'?{plotTitle:x.plotTitle.slice(0,30),visual:String(x.visual||''),cash:Math.max(-1000,Math.min(500,Math.round(Number(x.cash)||0))),safeChoice:!!x.safeChoice}:{})}];
  });
 }
@@ -673,7 +673,7 @@ function pickupXP(input,p,gearLevel){
 // Simulated financial ledger: the same authoritative inputs determine both
 // the old total and every displayed line. Cumulative rounding keeps fractional
 // gear multipliers exact, including the interaction between categories.
-const ROAD_LABEL={gate:'门岗通行',elder:'道路礼让',football:'足球突发',tipsy:'醉汉避让',box:'纸箱奇遇',duck:'鸭子奇遇',police:'交警临检',signal:'信号灯通行',zebra:'斑马线礼让',turn:'机动车未打转向灯右转',door:'车门突发'};
+const ROAD_LABEL={gate:'门岗通行',elder:'道路礼让',football:'足球突发',tipsy:'醉汉避让',box:'纸箱奇遇',duck:'鸭子奇遇',police:'交警临检',signal:'信号灯通行',zebra:'斑马线礼让',turn:'机动车未打转向灯右转',door:'车门突发',driver:'后车追尾险情'};
 function rideViolationCounts(raw){
  const count=k=>Math.max(0,Math.min(5,Math.floor(Number(raw?.[k])||0)));
  return {motorLane:count('motorLane'),motorCollision:count('motorCollision'),wrongWay:count('wrongWay')};
@@ -777,6 +777,7 @@ function settle(s,input,now=Date.now()){
  quality,good:!!input.good&&completed,violations,penalty:deduction,deductions,rating,ratingBonus,gross,income:gross-deduction,distance:Math.round(Math.max(0,Math.min(o.distance,input.distance||0))),xp,xpBase,xpPickup,tag:String(input.tag||''),...(outcome?{eventResultId:outcome.id,eventResultText:outcome.text,eventChoice:outcome.action,eventPhase:eventPhase(p.event),...(outcome.plotTitle?{eventPlotTitle:outcome.plotTitle,eventVisual:outcome.visual,eventCash:outcome.cash,eventSecondsCost:outcome.seconds,eventQuality:outcome.quality}:{})}:{})};
  // Optional new receipt fields are display/QA metadata, never additional XP or income.
  if(eventCompensation||eventBonus){r.eventCompensation=eventCompensation;r.eventBonus=eventBonus}
+ const driverCompensation=canonicalRoad.filter(v=>v.kind==='turn'||v.kind==='driver').reduce((n,v)=>n+Math.max(0,Number(v.cash)||0),0);if(driverCompensation)r.driverCompensation=driverCompensation;
  if(timed){r.timingVersion=5;r.deadline=timing.deadline;r.rideSeconds=Math.round(elapsed*10)/10;r.lateSeconds=lateSeconds;r.latePenalty=latePenalty;r.roadEvents=canonicalRoad;}
  if(p.mode!=='normal'){
   r.mode=p.mode;r.deliveredCount=deliveredCount;r.modeBonus=qualifies?p.bonus:0;r.offeredBonus=p.bonus;

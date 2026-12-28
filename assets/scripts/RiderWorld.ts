@@ -269,6 +269,7 @@ export class RiderWorld {
             root.active=false;this.trafficNodes.push(n);
         }
     }
+    private trafficRun?:RideRun;
     private updateGuests(){
         const t=this.elapsed,pos=this.playerAt;
         for(const n of this.trafficNodes){
@@ -311,7 +312,7 @@ export class RiderWorld {
                 const path=route(p.at);root.setPosition(path.x+p.lat*path.cos,k==='football'?0:.025,pos-p.at-p.lat*path.sin);
                 root.setRotationFromEuler(0,path.yaw*DEG+90*hazard.side,0);travel=p.phase*5;
             }else if(!leg){
-                const p=actorPose(CITY_ACTORS[offset],t,pos);
+                const p=this.trafficRun?.motorPose(CITY_ACTORS[offset],t,pos)??actorPose(CITY_ACTORS[offset],t,pos);
                 const at=p.at;
                 root.active=p.active&&!this.offStreet(at,5)&&!this.trip?.trafficBlocksTraffic(at);
                 if(!root.active)continue;
@@ -406,7 +407,7 @@ export class RiderWorld {
 
     private updateCity(){
         for(const a of this.city){
-            const p=actorPose(a.spec,this.elapsed,this.playerAt);
+            const p=(a.spec.kind==='compact'||a.spec.kind==='van'||a.spec.kind==='taxi')?this.trafficRun?.motorPose(a.spec,this.elapsed,this.playerAt)??actorPose(a.spec,this.elapsed,this.playerAt):actorPose(a.spec,this.elapsed,this.playerAt);
             const at=p.at;
             a.node.active=p.active&&!this.offStreet(at,4)&&(!(a.spec.kind==='compact'||a.spec.kind==='van'||a.spec.kind==='taxi')||!this.trip?.trafficBlocksTraffic(at))&&!(this.trip&&(a.spec===CITY_ACTORS[1]||a.spec===CITY_ACTORS[4]));
             if(!a.node.active)continue;
@@ -726,7 +727,7 @@ export class RiderWorld {
         this.hidePreview();
         this.clearObstacles();
         this.setGear(level);
-        this.clearTrip();this.riding=false;this.playerAt=0;this.worldScale=STREET_UNITS_PER_METRE;
+        this.clearTrip();this.trafficRun=undefined;this.riding=false;this.playerAt=0;this.worldScale=STREET_UNITS_PER_METRE;
         this.scroll(0);
         this.pose(0,0);
         this.rider.setPosition(0,0,0);
@@ -747,7 +748,7 @@ export class RiderWorld {
         this.riding=true;
         this.clearObstacles();
         this.worldScale=run.worldScale;this.feelVisual=run.feelTrial;
-        this.beginTrip(run);
+        this.beginTrip(run);this.trafficRun=run;
         for(const o of run.obstacles){
             const n=this.part(o.type,this.root);
             this.obstacles.set(o,n);

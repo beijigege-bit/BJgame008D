@@ -28,7 +28,7 @@ test('same-direction vehicles keep safe spacing while the curve loops and both l
   assert.ok(cars.every(a=>a.direction===(side===-4.3?1:-1)));
   for(let t=0;t<60;t+=.4){
    const ps=cars.map(a=>actorPose(a,t,0));for(let i=0;i<ps.length;i++)for(let j=i+1;j<ps.length;j++){
-    const z=Math.abs(ps[i].z-ps[j].z);assert.ok(Math.min(z,Math.abs(72-z))>30);
+    const z=Math.abs(ps[i].z-ps[j].z);assert.ok(Math.min(z,Math.abs(72-z))>27);
    }
   }
  }

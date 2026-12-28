@@ -40,7 +40,7 @@ test('continuing through ordinary divider seams never changes lane; crossing is 
 test('real district and parking merge stop until manual return, with no barrier clipping at all gears and frame rates',()=>{
  for(const index of [0,3,29])for(const hz of [30,60,120])for(const held of [false,true])for(const xp of [0,65,360]){
   const legs=[{area:'estate',entry:78,exit:Infinity,done:true,opening:1,id:'test',place:'住宅'}];
-  const {r}=make(index,43.5,legs,xp);r.held=held;r.speed=held?25:15;
+  const {r}=make(index,43.5,legs,xp);r.trafficVisible=()=>false;r.held=held;r.speed=held?25:15;
   assert.equal(r.shift(-1),true);
   for(let i=0;i<1200&&!r.motorWaiting;i++){const result=r.tick(1/hz,safeClock(r));if(result==='police')r.acknowledgePolice()}
   assert.ok(r.motorWaiting);assert.ok(Math.abs(r.distance*r.worldScale-70)<1e-6);assert.equal(r.x,-2*SIM_LANE);
@@ -57,7 +57,7 @@ test('real district and parking merge stop until manual return, with no barrier 
 });
 test('actual rendered car contact costs 2 seconds, reduces food quality and does not auto-steer; collision does not repeat',()=>{
  const {r}=make(0,36);const pos=r.distance*r.worldScale;
- const actor=CITY_ACTORS[0];const clock=(pos-actor.start)/actor.speed;
+ const actor=CITY_ACTORS[1];const clock=((pos-actor.start+72)%72)/actor.speed;
  assert.equal(actorPose(actor,clock,pos).at,pos);assert.ok(!roadSeparated(pos));
  r.lane=-1;r.x=-2*SIM_LANE;r.held=true;r.speed=25;
  const time=r.time;r.tick(1/60,clock);
@@ -112,7 +112,7 @@ test('police records survive a pair checkpoint; remaining exposure starts a new 
 });
 test('protected motor lane still has traffic collision risk and stays on the motor road',()=>{
  const {r}=make(0,72);r._lane=-1;r.x=-2*SIM_LANE;assert.ok(r.trip.separated(72));
- const a=CITY_ACTORS[0],clock=(72-a.start)/a.speed;
+ const a=CITY_ACTORS[1],clock=((72-a.start+72)%72)/a.speed;r.held=true;
  r.tick(1/60,clock);assert.equal(r.impact?.type,'motor');assert.equal(r.x,-2*SIM_LANE);assert.equal(r.lane,-1);
  assert.equal(r.shift(1),false);assert.ok(r.violations>=2);
 });

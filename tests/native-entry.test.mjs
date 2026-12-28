@@ -1283,3 +1283,86 @@ test('native actual traffic scenes display world fixtures and independent intera
   }
  }finally{r.onDestroy()}
 });
+
+test('deduction details is a single clipped scroll list, all costs remain accessible and totals and button stay fixed',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{ScrollView,UITransform,Mask}=await import('cc');
+ const r=new RiderEntry();r.onLoad();await flush();
+ try{
+  const lines=Array.from({length:13},(_,i)=>({id:'cost'+i,label:'费用明细'+i,detail:'模拟费用',amount:i+1}));
+  let returned=false;
+  r.deductionDetails({deductions:lines,penalty:91,gross:100,income:9},()=>returned=true);
+  const viewport=all(r.modal).find(n=>n.name==='DeductionViewport');
+  const list=viewport.getComponent(ScrollView);
+  assert.ok(viewport.getComponent(Mask));assert.equal(list.vertical,true);assert.equal(list.horizontal,false);assert.equal(list.inertia,true);
+  assert.ok(list.content.getComponent(UITransform).height>viewport.getComponent(UITransform).height);
+  assert.equal(all(list.content).filter(n=>n.name.startsWith('DeductionRow:')).length,13);
+  assert.ok(labelText(list.content).includes('费用明细12'));
+  assert.equal(list.getMaxScrollOffset().y,13*93-550);
+  assert.ok(labelText(r.modal).includes('上下滑动查看全部 13 项')||labelText(r.modal).some(t=>t.includes('上下滑动查看全部 13 项')));
+  assert.ok(labelText(r.modal).includes('− 91'));
+  action(r.modal,'返回');assert.ok(returned);
+ }finally{r.onDestroy()}
+});
+
+test('food integrity icon shakes side to side on actual quality loss only and resets to original position',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();r.onLoad();await flush();
+ try{
+  r.service.state=C.empty();r.lobby();r.dispatch();await r.acceptOrder();
+  const run=r.run,icon=r.foodIconHUD;assert.equal(icon.name,'FoodIntegrityIcon');const x=icon.position.x,y=icon.position.y;
+  r.refreshHUD(.1);assert.equal(icon.position.x,x);
+  run.quality-=18;r.refreshHUD();assert.ok(icon.position.x>x);assert.ok(icon.eulerAngles.z>0);
+  const fixed=r.hud.node.position.x;r.refreshHUD(.075);assert.ok(icon.position.x<x);
+  assert.equal(r.hud.node.position.x,fixed);assert.equal(r.hud.string,'82%');
+  for(let i=0;i<6;i++)r.refreshHUD(.1);assert.equal(icon.position.x,x);assert.equal(icon.position.y,y);assert.equal(icon.eulerAngles.z,0);
+  run.quality-=5;r.refreshHUD(.05);assert.notEqual(icon.position.x,x);
+  r.pause();run.quality-=8;r.showRun();assert.notEqual(r.foodIconHUD.position.x,x);
+  for(let i=0;i<6;i++)r.refreshHUD(.1);assert.equal(r.foodIconHUD.position.x,x);
+ }finally{r.onDestroy()}
+});
+
+test('receipt explicitly displays other driver compensation even when the rider also has deductions',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts');
+ const r=new RiderEntry();r.onLoad();await flush();
+ try{
+  r.receipt({income:28,gross:33,penalty:5,xp:12,quality:75,complete:true,food:'测试餐品',place:'测试地点',rating:3,driverCompensation:20,eventBonus:20,eventCompensation:5},false,true);
+  assert.ok(labelText(r.modal).includes('对方模拟赔偿 +20 · 奇遇赔付 −5'));
+  assert.ok(labelText(r.modal).includes('− 5'));
+ }finally{r.onDestroy()}
+});
+
+test('native rendered bus remains solid under actual sustained acceleration, then steering passes and rear overspeed contact alone opens driver-fault modal',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts'),{route,travelWorldX,SIM_LANE}=await import('../assets/scripts/Street.ts');
+ const r=new RiderEntry();r.onLoad();await flush();
+ try{
+  r.service.state=C.empty();r.lobby();r.dispatch();await r.acceptOrder();
+  const run=r.run;run.trip.legs=[];run.trip.hazards=[];run.trip.trafficScenes=[];run.obstacles=[];run.pickups=[];run.pilot.gates=[];run.eventAt=Infinity;
+  run.distance=35/run.worldScale;run.lane=0;run.shift(-1);run.x=-2*SIM_LANE;run.motorViolation=true;run.rideViolations.motorLane=1;run.violations=1;
+  run.tick(0,r.world.trafficTime);
+  const bus=run.trafficPhysics.bodies.find(v=>v.a.id==='delivery-van'),fast=run.trafficPhysics.bodies.find(v=>v.a.burst);
+  bus.at=run.distance*run.worldScale+bus.length+2;fast.at=run.distance*run.worldScale+42;
+  const guest=r.world.guests.find(x=>x.kind==='bus');let blocked=0;
+  for(let i=0;i<120;i++){
+   run.held=true;r.update(.05);if(r.page==='gate'){if(run.trip.pending?.type==='driver'){action(r.modal,run.trip.pending.incident.choices[0].label);action(r.modal,'继续送餐')}else if(run.policePending)action(r.modal,'接受处理 · 安全回道')}
+   const at=run.distance*run.worldScale,actual=run.trafficVehicles.find(v=>v.a.id==='delivery-van'),x=travelWorldX(run.x),path=route(actual.at);
+   if(guest.root.active){assert.ok(Math.abs(guest.root.position.x-(path.x+actual.a.lane*path.cos))<1e-5);assert.ok(Math.abs(guest.root.position.z-(at-actual.at-actual.a.lane*path.sin))<1e-5)}
+   if(Math.abs(x-actual.a.lane)<actual.width-1e-5)assert.ok(Math.abs(actual.at-at)>=actual.length-1e-5);
+   if(run.trafficPhysics.blocked)blocked++;
+  }
+  assert.ok(blocked>20);assert.ok(run.rideViolations.motorCollision<=2);
+  for(let i=0;i<240&&run.x< -SIM_LANE-1e-6;i++){
+   if(run.lane===-1&&run.motorCrossingOpen)run.shift(1);r.update(.05);
+   if(r.page==='gate'&&run.policePending)action(r.modal,'接受处理 · 安全回道');
+   if(r.page==='gate'&&run.trip.pending?.type==='driver'){action(r.modal,run.trip.pending.incident.choices[0].label);action(r.modal,'继续送餐')}
+  }
+  assert.equal(run.x,-SIM_LANE);
+  // Reseed a distinct actual rear-end configuration, with no scene conflict.
+  run.distance=42/run.worldScale;run.motorImpactFor=0;run.roadEvents=[];run.motorExposure=0;run._lane=0;run.x=-SIM_LANE;run.speed=15;run.held=false;
+  run.tick(0,0);run._lane=-1;run.x=-2*SIM_LANE;run.motorViolation=true;run.motorImpactFor=0;const f=run.trafficPhysics.bodies.find(v=>v.a.burst),b=run.trafficPhysics.bodies.find(v=>v.a.id==='delivery-van');
+  f.at=run.distance*run.worldScale-f.length-.15;b.at=run.distance*run.worldScale+36;r.world.elapsed=0;
+  const violations=run.violations;
+  for(let i=0;i<70&&r.page==='run';i++)r.update(1/120);
+  assert.equal(r.page,'gate');assert.equal(run.trip.pending?.type,'driver');assert.ok(labelText(r.modal).includes('后车快成了风'));assert.ok(all(r.modal).some(n=>n.name==='TrafficIncidentIllustration'));assert.equal(run.violations,violations);
+  const time=run.time;r.update(.1);assert.equal(time,run.time);action(r.modal,run.trip.pending.incident.choices[0].label);assert.equal(run.roadEvents.at(-1).kind,'driver');assert.equal(run.roadEvents.at(-1).violation,false);action(r.modal,'继续送餐');assert.equal(r.page,'run');
+ }finally{r.onDestroy()}
+});

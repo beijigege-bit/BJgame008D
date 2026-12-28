@@ -1,6 +1,8 @@
 import C from './RiderCore';
-import {SIM_LANE,MOTOR_LANE,MOTOR_WORLD_X,WRONG_LANE,WRONG_WORLD_X,limitLane,limitRideX,limitTravelX,simLaneX,travelSimX,travelWorldX,roadSeparated} from './Street';
-import {CITY_ACTORS,actorPose} from './CityMotion';
+import {SIM_LANE,MOTOR_LANE,MOTOR_WORLD_X,WRONG_LANE,WRONG_WORLD_X,limitLane,limitRideX,limitTravelX,simLaneX,travelSimX,travelWorldX,travelSimFromWorld,roadSeparated} from './Street';
+import {actorPose} from './CityMotion';
+import type {StreetActor} from './CityMotion';
+import {TrafficPhysics} from './TrafficPhysics';
 import {RoadTrip} from './RoadTrip';
 import {FEEL,LaneTransition,damp,isFeelPilot,feelGateHit} from './RideFeel';
 import type {RoadOutcome} from './RoadTrip';
@@ -43,6 +45,10 @@ export class RideRun {
  private wrongViolation=false;
  rideViolations={motorLane:0,motorCollision:0,wrongWay:0};
  private trafficClock=0;
+ private trafficPhysics=new TrafficPhysics();
+ private chargedFront=new Set<string>();
+ motorPose(actor:StreetActor,time:number,at:number){return this.trip?this.trafficPhysics.pose(actor,time,at):actorPose(actor,time,at)}
+ get trafficVehicles(){return this.trafficPhysics.vehicles}
  private motorImpactFor=0;
  private motorExposure=0;
  private policePending=false;
@@ -69,6 +75,8 @@ export class RideRun {
  get motorHint(){
   if(this.motorWaiting)return '合流处停车 · 请向右切道';
   if(this.motorImpactFor>0)return '车辆碰撞 · 松手减速，安全回道';
+  if(this.trafficPhysics.blocked)return '前车阻挡 · 松手跟车，安全切道';
+  if(this.trafficPhysics.rearWarning)return '后方快车 · 保持距离，安全回道';
   if(this.lane===WRONG_LANE||travelWorldX(this.x)<-5.74)return this.motorRemaining<=14?'逆行违规 · 请连续向右回道':'逆行危险 · 对向来车，请右切回道';
   if(this.lane<=MOTOR_LANE||this.motorExposed){
    return this.motorRemaining<=14?'前方合流 · 向右回非机动车道':this.motorCrossingOpen?'机动车道违规 · 请向右回道':'违规占道 · 隔离段内禁止横切';
@@ -93,40 +101,23 @@ export class RideRun {
  }
  interceptPolice(){if(this.roadEvents.some(v=>v.kind==='police')||this.policePending||travelWorldX(this.x)>=-2.5)return false;this.applyRoadOutcome(policeRoadResult());this.policePending=true;this.held=false;this.speed=0;return true}
  acknowledgePolice(){if(!this.policePending)return false;this.policePending=false;return true}
- private updateMotor(dt:number,priorX:number,priorDistance:number,clock:number){
-  const at=this.distance*this.worldScale,prev=priorDistance*this.worldScale;
+ private updateMotor(priorX:number){
   const x0=travelWorldX(priorX),x1=travelWorldX(this.x);
-  if(Math.min(x0,x1)< -2.50&&!this.motorViolation){
-   this.motorViolation=true;this.violations++;this.rideViolations.motorLane++;this.combo=0;
-  }
+  if(Math.min(x0,x1)< -2.50&&!this.motorViolation){this.motorViolation=true;this.violations++;this.rideViolations.motorLane++;this.combo=0}
   if(Math.min(x0,x1)<-5.74&&!this.wrongViolation){this.wrongViolation=true;this.violations++;this.rideViolations.wrongWay++;this.combo=0}
   if(x1>=-5.74&&this.lane!==WRONG_LANE)this.wrongViolation=false;
-  if(this.motorExposed||priorX< -SIM_LANE-1e-6){
-   this.combo=0;
-   // Compare positions of the same visible traffic actors at the actual clock
-   // before and after the frame. Sample the swept segment to prevent tunnelling.
-   if(this.motorImpactFor<=0){
-    for(const [i,a] of CITY_ACTORS.entries()){
-     if(a.enabled===false||(a.lane!==MOTOR_WORLD_X&&a.lane!==WRONG_WORLD_X))continue;
-     const margin=i===1||i===4?5:4;
-     let touched=false;
-     for(let sample=0;sample<=4;sample++){
-      const k=sample/4,pos=prev+(at-prev)*k,lateral=x0+(x1-x0)*k;
-      const p=actorPose(a,clock+dt*k,pos);
-      if(!p.active||this.trip?.trafficBlocksTraffic(p.at)||this.trip?.legs.some(l=>p.at>=l.entry-margin&&p.at<l.exit+margin))continue;
-      // The delivery van slot renders a bus in the actual trip.
-      const halfLength=i===1?3.45:i===4?2.95:2.45,halfWidth=i===1||i===4?1.50:1.40;
-      if(Math.abs(p.at-pos)<halfLength&&Math.abs(a.lane-lateral)<halfWidth){touched=true;break}
-     }
-     if(!touched)continue;
-     this.violations++;this.rideViolations.motorCollision++;this.hit({at:this.distance,lane:this.lane,type:'motor',hit:true});
-     this.held=false;this.motorImpactFor=2.2;break;
-    }
-   }
-  }
-  if(this.x>=-SIM_LANE-1e-5&&this.lane>MOTOR_LANE){
-   this.motorViolation=false;
-  }
+  if(this.motorExposed||priorX< -SIM_LANE-1e-6)this.combo=0;
+  if(this.x>=-SIM_LANE-1e-5&&this.lane>MOTOR_LANE)this.motorViolation=false;
+ }
+ private trafficVisible(a:StreetActor,at:number){
+  const margin=a.id==='delivery-van'||a.id==='van-teal'?5:4;
+  return !this.trip?.trafficBlocksTraffic(at)&&!this.trip?.legs.some(l=>at>=l.entry-margin&&at<l.exit+margin);
+ }
+ private dividerClear(x:number,at:number){
+  // At a physical barrier the rider must already be entirely on either
+  // side; a delayed lane change is held before the posts, not auto-teleported.
+  if(x>=-1.55||x<=-3.78)return true;
+  return !this.trip?.section(at+2)&&!this.trip?.separated(at+2)&&!this.trip?.separated(at-2);
  }
  private boundaryFor=0;private boundarySide=0;
  get boundaryHint(){return this.boundaryFor>0?(this.boundarySide<0?(this.motorEntryAllowed?'机动车道边缘 · 注意来车':'骑行道边界 · 禁止驶入机动车道'):'骑行道边界 · 请在车道内行驶'):''}
@@ -290,16 +281,37 @@ export class RideRun {
   const mergeStop=mustMerge?this.motorMergeAt/this.worldScale:Infinity;
   const stop=Math.min(this.targetStop,mergeStop);
   const moving=Math.min(dt,Math.max(0,stop-this.distance)/rate);
-  this.distance=Math.min(stop,this.distance+rate*moving);
-  if(stop-this.distance<1e-7)this.distance=stop;
-  // Actual waiting at the signed merge consumes live delivery time.
-  const waiting=mustMerge&&Number.isFinite(mergeStop)&&this.distance>=mergeStop-1e-7;
-  const used=waiting?dt:moving;this.time-=used;this.rideSeconds+=used;
-  if(waiting){this.held=false;this.speed=0}
+  const desiredDistance=Math.min(stop,this.distance+rate*moving);
   const motorTransition=this.motorExposed||this.lane<=MOTOR_LANE||priorX< -SIM_LANE-1e-6;
-  if(this.feelTrial||motorTransition)this.x=this.laneTransition.step(this.x,travelSimX(this.lane),dt,motorTransition);
-  else this.x+=(simLaneX(this.lane)-this.x)*Math.min(1,dt*10);
-  if(motorTransition){this.updateMotor(dt,priorX,priorDistance,trafficTime);this.exposePolice(priorDistance*this.worldScale,this.distance*this.worldScale,priorX);}
+  const targetX=this.feelTrial||motorTransition?this.laneTransition.step(this.x,travelSimX(this.lane),dt,motorTransition):this.x+(simLaneX(this.lane)-this.x)*Math.min(1,dt*10);
+  let blocked=false;
+  if(this.trip){
+   const step=this.trafficPhysics.step(priorDistance*this.worldScale,desiredDistance*this.worldScale,travelWorldX(priorX),travelWorldX(targetX),dt,trafficTime,(a,at)=>this.trafficVisible(a,at),(x,at)=>this.dividerClear(x,at));
+   this.distance=Math.abs(step.at-desiredDistance*this.worldScale)<1e-7?desiredDistance:step.at/this.worldScale;this.x=Math.abs(step.x-travelWorldX(targetX))<1e-7?targetX:travelSimFromWorld(step.x);blocked=step.blocked;
+   for(const id of this.chargedFront)if(!step.contacts.includes(id))this.chargedFront.delete(id);
+   // Coasting naturally matches the front vehicle's pace; it is not a
+   // crash or fine. Boosting into the same solid vehicle once does count.
+   const rearFault=step.impacts.find(v=>v.type==='rear'&&v.overspeed);
+   const impact=rearFault||step.impacts.find(v=>v.type!=='front'||this.held&&!this.chargedFront.has(v.actor.id))||
+    (this.held&&step.frontBlock&&!this.chargedFront.has(step.frontBlock.id)?{type:'front' as const,actor:step.frontBlock,overspeed:false}:undefined);
+   if(impact&&this.motorImpactFor<=0){
+    if(impact.type==='front')this.chargedFront.add(impact.actor.id);
+    // Rear-end contact from an actual overspeeding NPC is driver-caused;
+    // normal rear braking never adds an arbitrary rider fault. Front/side
+    // contact and wrong-way head-on remain existing rider collision rules.
+    if(impact.type!=='rear'){this.violations++;this.rideViolations.motorCollision++}
+    this.hit({at:this.distance,lane:this.lane,type:'motor',hit:true});this.held=false;this.motorImpactFor=2.2;
+   }
+   if(rearFault)this.trip.driverCollision(this);
+  }else{this.distance=desiredDistance;this.x=targetX}
+  if(stop-this.distance<1e-7)this.distance=stop;
+  const waiting=mustMerge&&Number.isFinite(mergeStop)&&this.distance>=mergeStop-1e-7;
+  // A physical traffic block or signed merge waiting still consumes real
+  // delivery time; only a genuinely reached terminal uses the partial frame.
+  const used=waiting||blocked?dt:moving;this.time-=used;this.rideSeconds+=used;
+  if(waiting){this.held=false;this.speed=0}
+  else if(blocked&&dt>0)this.speed=Math.min(this.speed,Math.max(0,15*(this.distance-priorDistance)/(dt*this.cruiseRate)));
+  if(motorTransition||this.motorExposed){this.updateMotor(priorX);this.exposePolice(priorDistance*this.worldScale,this.distance*this.worldScale,priorX);}
   const cross=(at:number)=>this.distance>priorDistance?Math.max(0,Math.min(1,(at-priorDistance)/(this.distance-priorDistance))):1;
   if(this.pilot){
    for(const g of this.pilot.gates){

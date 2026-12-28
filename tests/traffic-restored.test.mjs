@@ -32,7 +32,7 @@ test('traffic safe and risky choices have canonical deterministic results, no sa
   for(let gear=0;gear<4;gear++){
    const key='traffic-test',seed='stable',slot='traffic-'+kind+'-0',full=key+'|'+seed+'|'+slot;
    const a=trafficRoadResult(kind,0,gear,full),b=trafficRoadResult(kind,1,gear,full);
-   assert.ok(a.safeChoice);assert.equal(a.cash,0);assert.equal(a.loss,0);assert.equal(a.violation,false);
+   assert.ok(a.safeChoice);assert.equal(a.violation,false);if(kind==='turn'&&a.cash>0){assert.ok(a.loss>0&&a.text.includes('赔付'))}else{assert.equal(a.cash,0);assert.equal(a.loss,0);}
    assert.ok(b.seconds>a.seconds&&b.loss>0&&b.cash<=0&&!b.safeChoice);assert.equal(b.violation,['signal','zebra'].includes(kind));
    assert.deepEqual(validateRoadEvents([{id:b.id,cash:999,seconds:0,loss:0}],gear,key,seed),[b]);
    assert.throws(()=>validateRoadEvents([{id:b.id.replace(/-\d+$/,'-999')}],gear,key,seed),/invalid traffic branch/);

@@ -1,6 +1,6 @@
 import type {RideRun,Obstacle} from './RideRun';
 import {BLOCK,roadSeparated,simLaneX,worldLaneX} from './Street';
-import {gateIncidents,elderIncident,boxIncident,duckIncident,plotIncidentResult,dynamicRoadResult,trafficIncidents,trafficRoadResult} from './RoadIncidents';
+import {gateIncidents,elderIncident,boxIncident,duckIncident,plotIncidentResult,dynamicRoadResult,trafficIncidents,trafficRoadResult,driverCutoffIncident,driverCutoffResult} from './RoadIncidents';
 import type {Incident,TrafficKind} from './RoadIncidents';
 
 export type District='estate'|'campus'|'country';
@@ -16,8 +16,8 @@ function seed(s:string){let h=17;for(const c of s)h=(Math.imul(h,31)+c.charCodeA
 export type Leg={area:District,entry:number,exit:number,place:string,incident?:Incident,done:boolean,opening:number,id:string,storyGate?:boolean};
 export type HazardKind='elder'|'football'|'tipsy';
 export type Hazard={id:string,kind:HazardKind,at:number,lane:number,side:number,done:boolean};
-export type RoadOutcome={id:string,kind:'gate'|HazardKind|'box'|'duck'|'police'|TrafficKind,text:string,seconds:number,loss:number,violation:boolean,plotTitle?:string,visual?:string,cash?:number,safeChoice?:boolean};
-export type Encounter={type:'gate'|'elder'|'box'|'duck'|TrafficKind,incident:Incident,at:number,place:string,id:string,leg?:Leg,hazard?:Hazard,traffic?:TrafficScene};
+export type RoadOutcome={id:string,kind:'gate'|HazardKind|'box'|'duck'|'police'|TrafficKind|'driver',text:string,seconds:number,loss:number,violation:boolean,plotTitle?:string,visual?:string,cash?:number,safeChoice?:boolean};
+export type Encounter={type:'gate'|'elder'|'box'|'duck'|TrafficKind|'driver',incident:Incident,at:number,place:string,id:string,leg?:Leg,hazard?:Hazard,traffic?:TrafficScene};
 export type TrafficScene={kind:TrafficKind|'checkpoint';at:number;done:boolean;id:string};
 export class RoadTrip {
  legs:Leg[]=[];
@@ -172,15 +172,20 @@ export class RoadTrip {
   this.pending={type,incident:type==='box'?boxIncident:duckIncident,at:o.at*run.worldScale,place:'碰撞奇遇',id};
   return true;
  }
+ driverCollision(run:RideRun){
+  if(this.pending||run.roadEvents.some(v=>v.id.startsWith('driver-cutoff-0:')))return false;
+  this.pending={type:'driver',incident:driverCutoffIncident,at:run.distance*run.worldScale,place:'后车险情',id:'driver-cutoff-0'};
+  run.held=false;run.speed=0;return true;
+ }
  confirmStoryGate(){const l=this.legs.find(l=>l.storyGate&&!l.done);if(l)l.done=true}
  choose(run:RideRun,index:number){
   const p=this.pending;if(!p||p.leg?.done||p.hazard?.done||p.traffic?.done)return;
-  const v=p.traffic?trafficRoadResult(p.type as TrafficKind,index,run.gearLevel,run.plotKey+'|'+p.id):plotIncidentResult(p.incident,index,run.gearLevel,run.plotKey+'|'+p.id);if(!v)return;
+  const v=p.type==='driver'?driverCutoffResult(index,run.gearLevel,run.plotKey+'|'+p.id):p.traffic?trafficRoadResult(p.type as TrafficKind,index,run.gearLevel,run.plotKey+'|'+p.id):plotIncidentResult(p.incident,index,run.gearLevel,run.plotKey+'|'+p.id);if(!v)return;
   if(p.leg)p.leg.done=true;
   if(p.hazard)p.hazard.done=true;
   if(p.traffic)p.traffic.done=true;
   this.pending=undefined;
-  const outcome:RoadOutcome={...v,id:p.traffic?v.id:p.id+':'+v.id,kind:p.type,text:v.text};
+  const outcome:RoadOutcome={...v,id:p.traffic||p.type==='driver'?v.id:p.id+':'+v.id,kind:p.type,text:v.text};
   run.applyRoadOutcome(outcome);run.held=false;run.speed=0;
   return outcome;
  }
