@@ -58,7 +58,7 @@ export class RiderEntry extends Component {
  private plotTextures=new Map<string,Texture2D>();private plotFrames=new Map<string,SpriteFrame>();
  private xpHud?:Label;private xpIcon?:Node;
  private comboLabel?:Label;private phaseLabel?:Label;private pilotBanner?:{node:Node,age:number,duration?:number};private comboPulse=0;
- private xpFlights:{node:Node,star:Node,label:Label,streak:Graphics,x:number,y:number,elapsed:number,chain:number}[]=[];
+ private xpFlights:{pickup:ExperiencePickup,node:Node,star:Node,label:Label,streak:Graphics,x:number,y:number,frontX:number,frontY:number,elapsed:number,chain:number}[]=[];
  private xpBursts:{node:Node,graphics:Graphics,x:number,y:number,elapsed:number,chain:number}[]=[];
  private xpChainBanner?:{node:Node,age:number,chain:number};
  private xpHalo?:Graphics;private xpPulse=0;private xpStrength=1;
@@ -703,8 +703,9 @@ export class RiderEntry extends Component {
  }
  private pickupFeedback(pickup:ExperiencePickup){
   if(!this.xpHud||!this.top||!this.run)return;
-  const pos=this.world.experienceUI(pickup,this.content),chain=this.run.pickupChainFor(pickup);
+  const pos=this.world.experienceUI(pickup,this.content),front=this.world.experienceUI(pickup,this.content,true),chain=this.run.pickupChainFor(pickup);
   const x=Math.max(-W/2+72,Math.min(W/2-72,pos.x)),y=Math.max(-H/2+128,Math.min(H/2-340,pos.y));
+  const frontX=Math.max(-W/2+105,Math.min(W/2-105,front.x)),frontY=Math.max(-H/2+150,Math.min(H/2-370,front.y));
   // Keep particles local; neither an all-screen flash nor a moving interactive panel.
   if(this.xpBursts.length>=4)this.xpBursts.shift()!.node.destroy();
   const burst=this.nodeAt(this.content,'ExperienceImpactFlash',x+W/2,H/2-y,240,240);
@@ -713,7 +714,8 @@ export class RiderEntry extends Component {
   const n=this.nodeAt(this.content,'ExperienceFly',x+W/2,H/2-y,156,112),streak=n.addComponent(Graphics);
   const star=new Node('ExperienceFlyStar');star.layer=UI;n.addChild(star);star.addComponent(UITransform).setContentSize(90,90);this.drawXP(star,33);
   const label=this.softShadow(this.localLabel(n,'+1 EXP',0,54,150,40,32,'#fff9dd'),'#185c54',3,2);
-  this.xpFlights.push({node:n,star,label,streak,x,y,elapsed:0,chain});this.xpPulseNow(chain);
+  star.active=false;label.node.active=false;
+  this.xpFlights.push({pickup,node:n,star,label,streak,x,y,frontX,frontY,elapsed:0,chain});this.xpPulseNow(chain);
   if(chain>=2){
    if(this.xpChainBanner?.node.isValid)this.xpChainBanner.node.destroy();
    const n=this.nodeAt(this.content,'ExperienceChainFlash',370,492,chain===3?242:208,64);
@@ -740,18 +742,25 @@ export class RiderEntry extends Component {
    }
   }
   for(let i=this.xpFlights.length-1;i>=0;i--){
-   const f=this.xpFlights[i];f.elapsed+=step;
-   if(f.elapsed>=.53){f.node.destroy();this.xpFlights.splice(i,1);this.xpPulseNow(f.chain);continue}
+   const f=this.xpFlights[i],prior=f.elapsed;f.elapsed+=step;
+   if(prior<.16&&f.elapsed>=.16){
+    const front=this.world.experienceUI(f.pickup,this.content,true);
+    f.frontX=Math.max(-W/2+105,Math.min(W/2-105,front.x));
+    f.frontY=Math.max(-H/2+150,Math.min(H/2-370,front.y));
+   }
+   if(f.elapsed>=.54){f.node.destroy();this.xpFlights.splice(i,1);this.xpPulseNow(f.chain);continue}
    const position=(time:number)=>{
-    const k=Math.max(0,Math.min(1,(time-.115)/.415)),e=k*k*(3-2*k);
-    return {x:f.x+(targetX-f.x)*e,y:f.y+(targetY-f.y)*e+Math.sin(Math.PI*k)*63,k,e};
+    const k=Math.max(0,Math.min(1,(time-.16)/.38)),e=1-(1-k)**2.3;
+    return {x:f.frontX+(targetX-f.frontX)*e,y:f.frontY+(targetY-f.frontY)*e+Math.sin(Math.PI*k)*56,k,e};
    };
    const p=position(f.elapsed);f.node.setPosition(p.x,p.y,0);
-   const pop=p.k===0?1+.48*Math.sin(Math.PI*Math.min(1,f.elapsed/.115)):1-.76*p.e;
-   f.star.setScale(pop,pop,1);
-   f.label.node.setScale(Math.max(.01,1-p.k*2.8),Math.max(.01,1-p.k*2.8),1);f.label.node.active=p.k<.36;
+   // The 3D approach owns the first beat; its front-face screen-space
+   // projection hands off to a large sprite, then shrinks into the HUD.
+   const visible=f.elapsed>=.16,pop=1.65-1.40*p.e;
+   f.star.active=visible;f.star.setScale(pop,pop,1);
+   f.label.node.setScale(Math.max(.01,1-p.k*2.8),Math.max(.01,1-p.k*2.8),1);f.label.node.active=visible&&p.k<.36;
    const g=f.streak;g.clear();
-   if(p.k>0){
+   if(visible&&p.k>0){
     const q=position(f.elapsed-.068),r=position(f.elapsed-.035);
     g.strokeColor=this.color('#5af6c699');g.lineWidth=12*(1-p.k)+2;g.moveTo(q.x-p.x,q.y-p.y);g.lineTo(r.x-p.x,r.y-p.y);g.lineTo(0,0);g.stroke();
     g.strokeColor=this.color('#fff9c4');g.lineWidth=4*(1-p.k)+1;g.moveTo(r.x-p.x,r.y-p.y);g.lineTo(0,0);g.stroke();

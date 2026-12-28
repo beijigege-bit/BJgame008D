@@ -5,16 +5,16 @@ const {RideRun}=await import('../assets/scripts/RideRun.ts');
 const {experienceStar}=await import('../assets/scripts/Street.ts');
 const {Ledger}=await import('../server/ledger.mjs');
 
-test('all 27 redesigned routes have four safe trails with 12 experience stars',()=>{
+test('all 27 redesigned routes have more safe collectible ribbons with persistent IDs',()=>{
  for(const order of C.orders)for(let idx=3;idx<30;idx++)for(let level=0;level<4;level++){
   const p=C.routePlan(order,idx,level);
-  assert.equal(p.pickups.length,12);assert.equal(new Set(p.pickups.map(x=>x.id)).size,12);
+  assert.ok(p.pickups.length>=18&&p.pickups.length<=24);assert.equal(new Set(p.pickups.map(x=>x.id)).size,p.pickups.length);
   for(const x of p.pickups){
    assert.ok(x.lane>=0&&x.lane<3&&x.at>0&&x.at<p.pilot.parkingAt);
    assert.ok(Math.abs(x.at-p.pilot.eventAt)*p.pilot.worldScale>=20);
    assert.ok(p.obstacles.every(o=>o.lane!==x.lane||Math.abs(x.at-o.at)*p.pilot.worldScale>=4));
   }
-  for(let g=0;g<4;g++){const row=p.pickups.slice(g*3,g*3+3);assert.ok(row.every(v=>v.lane===row[0].lane));assert.ok((row[2].at-row[0].at)*p.pilot.worldScale>=12);assert.ok(row[0].at<row[1].at&&row[1].at<row[2].at)}
+  for(let g=0;g<p.pickups.length/3;g++){const row=p.pickups.slice(g*3,g*3+3);assert.ok(row.every(v=>v.lane===row[0].lane));assert.ok((row[2].at-row[0].at)*p.pilot.worldScale >=(g<4?12:8.99));assert.ok(row[0].at<row[1].at&&row[1].at<row[2].at)}
  }
  assert.ok(C.routePlan(C.orders[0],0,0).pickups.slice(0,3).every(p=>p.lane===1));
 });
@@ -50,7 +50,7 @@ test('SQLite settlement checks the same route, caps XP, deduplicates receipts an
  const ledger=new Ledger(':memory:'),a=ledger.create(),p=C.pick(a.state);ledger.dispatch(a.token,{opId:'accept-xp',action:'accept',assignmentId:p.assignmentId});
  const keys=C.routePlan(p.order,p.index,0).pickups.map(x=>x.id);
  const payload={id:p.assignmentId,assignmentId:p.assignmentId,orderId:p.order.id,eventId:p.event.id,quality:100,complete:true,good:true,violations:0,distance:p.order.distance,experienceIds:[...keys,...keys,...Array(25).fill('fake')]};
- const r=ledger.settle(a.token,payload);assert.equal(r.result.xpPickup,12);assert.equal(r.result.xp,r.result.xpBase+12);const duplicate=ledger.settle(a.token,payload);assert.ok(duplicate.duplicate);assert.equal(duplicate.snapshot.state.xp,r.result.xp);
+ const r=ledger.settle(a.token,payload);assert.equal(r.result.xpPickup,keys.length);assert.equal(r.result.xp,r.result.xpBase+keys.length);const duplicate=ledger.settle(a.token,payload);assert.ok(duplicate.duplicate);assert.equal(duplicate.snapshot.state.xp,r.result.xp);
  const next=C.pick(ledger.snapshot(a.token).state);ledger.dispatch(a.token,{opId:'accept-legacy-xp',action:'accept',assignmentId:next.assignmentId});const legacy=ledger.settle(a.token,{...payload,id:next.assignmentId,assignmentId:next.assignmentId,orderId:next.order.id,eventId:next.event.id,distance:next.order.distance,experienceIds:undefined});assert.equal(legacy.result.xpPickup,0);
  ledger.close();
 });

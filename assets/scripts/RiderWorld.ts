@@ -74,7 +74,7 @@ export class RiderWorld {
     private lastLean=0;
     private obstacleVisual=new Map<Obstacle,Node>();
     private experienceNodes=new Map<ExperiencePickup,{node:Node,star:Node,ring:Node,glints:Node[]}>();
-    private experienceBursts:{pickup:ExperiencePickup,node:Node,stars:Node[],ring:Node,flash:Node,age:number,chain:number}[]=[];
+    private experienceBursts:{pickup:ExperiencePickup,node:Node,stars:Node[],ring:Node,flash:Node,front:Node,age:number,chain:number}[]=[];
 
     constructor(parent:Node,clay:EffectAsset|null) {
         this.root=this.part('ClayCity3D',parent,Layers.Enum.DEFAULT);
@@ -442,6 +442,17 @@ export class RiderWorld {
             // Pickup burst follows the rider just long enough to remain legible during forward motion.
             const follow=.82*Math.min(1,b.age/.15),p=b.node.position,q=this.rider.position;
             b.node.setPosition(p.x+(q.x-p.x)*follow,0,p.z+(q.z-p.z)*follow);
+            // The collected 3D star actually travels toward the camera, facing
+            // the viewer the whole way. The UI sprite takes over at 160ms;
+            // the model never crosses the near plane or fills the viewport.
+            const frontTime=Math.min(1,b.age/.16),near=.43*(1-(1-frontTime)**2);
+            const origin=b.node.position,cam=this.camera.node.position,yaw=route(b.pickup.at*this.worldScale).yaw;
+            const dx=cam.x-origin.x,dz=cam.z-origin.z,dy=cam.y-1.14;
+            const localX=Math.cos(yaw)*dx-Math.sin(yaw)*dz,localZ=Math.sin(yaw)*dx+Math.cos(yaw)*dz;
+            b.front.setPosition(localX*near,1.14+dy*near+.18*frontTime,localZ*near);
+            b.front.setRotationFromEuler(-Math.atan2(dy,Math.hypot(dx,dz))*DEG,Math.atan2(dx,dz)*DEG-yaw*DEG,-8+16*frontTime);
+            const approachSize=1.18+.13*frontTime;b.front.setScale(approachSize,approachSize,approachSize);
+            b.front.active=frontTime<1;
             const e=1-(1-k)**2,boost=b.chain===3?1.22:1;
             const ripple=(.7+e*1.7)*boost;
             b.ring.setPosition(0,.065,0);b.ring.setScale(ripple,Math.max(.02,1-k),ripple);
@@ -787,7 +798,9 @@ export class RiderWorld {
             }
             const ring=this.model(node,'ExperienceBurstRing',()=>xpRing(0xffd95b));ring.setPosition(0,.065,0);
             const flash=this.model(node,'ExperienceSparkGold');flash.setPosition(0,1.18,0);flash.setScale(1.52,1.52,1.52);
-            this.experienceBursts.push({pickup,node,stars,ring,flash,age:0,chain});
+            const front=this.model(node,'ExperienceStar',experienceStar);front.name='ExperienceFrontFlight';
+            front.setPosition(0,1.14,0);front.setScale(1.18,1.18,1.18);
+            this.experienceBursts.push({pickup,node,stars,ring,flash,front,age:0,chain});
         }
         for(const mark of this.pilotMarkers){
             mark.node.active=!mark.gate.passed&&mark.at>=pos&&mark.at-pos<VISIBLE_AHEAD;
@@ -801,9 +814,15 @@ export class RiderWorld {
     }
 
     /** The exact 3D pickup position projected to the same UI layer as the flying feedback. */
-    experienceUI(pickup:ExperiencePickup,ui:Node){
+    experienceUI(pickup:ExperiencePickup,ui:Node,front=false){
         const at=pickup.at*this.worldScale,path=route(at),x=laneX(pickup.lane);
-        const p=new Vec3(path.x+x*path.cos,1.05,this.playerAt-at-x*path.sin);
+        const p=new Vec3(path.x+x*path.cos,1.14,this.playerAt-at-x*path.sin);
+        if(front){
+            const cam=this.camera.node.position,near=.43,q=this.rider.position;
+            // Same follow factor and endpoint as the real 3D approach.
+            p.set(p.x+(q.x-p.x)*.82,p.y,p.z+(q.z-p.z)*.82);
+            p.set(p.x+(cam.x-p.x)*near,p.y+(cam.y-p.y)*near+.18,p.z+(cam.z-p.z)*near);
+        }
         return this.camera.convertToUINode(p,ui);
     }
 

@@ -466,6 +466,48 @@ function streetDesign(order,index){
  const stars=[[[.75,1],[1.48,1],[2.21,1]],row(pre[0],pre[1]),row(post[0],post[1]),row(post[post.length-2],post[post.length-1])];
  return {name,fast,coast,event,park,gates:[...pre,...post],stars,stage:stage+1};
 }
+/** Additional straight three-star ribbons between deliberate route beats.
+ * Original 12 IDs and coordinates are never moved (old saves / pair checkpoint
+ * compatibility). New IDs start at group 4. Gaps are measured in world units;
+ * 6m steering margin accommodates the faster electric vehicles too. */
+function denseExperience(order,index,design,gates,base){
+ const scale=14.7*design.fast/order.distance,park=design.park*14.7,event=design.event*14.7;
+ const mode=order.mode||'normal',baseOrder=orders.find(o=>o.id===order.id);
+ const firstStop=mode==='pair'&&baseOrder?(baseOrder.distance+60)*scale:Infinity;
+ const anchors=[{at:0,lane:1},{at:park/scale,lane:1},...gates,...base].sort((a,b)=>a.at-b.at);
+ const candidates=[];
+ for(let i=1;i<anchors.length;i++){
+  const a=anchors[i-1],b=anchors[i],left=a.at*scale,right=b.at*scale;
+  const lower=left+6,upper=right-6;if(upper-lower<9)continue;
+  // Leave story, parking, and paired pick-up/handoff approaches clear;
+  // do not occupy the large mid-route respite used by road encounters.
+  if(left<event&&right>event)continue;
+  const centre=(lower+upper)/2,pts=[centre-4.5,centre,centre+4.5];
+  if(pts.some(x=>x<12||x>park-8||Math.abs(x-event)<25||
+      (mode==='pair'&&(Math.abs(x-60*scale)<15||Math.abs(x-firstStop)<42*scale))))continue;
+  candidates.push({centre,lane:b.lane,pts,left,right});
+ }
+ const target=mode==='normal'?(index===0?2:index<15?3:4):4;
+ // Retain a clear pre-story roadside encounter window. In particular the
+ // first football/tipsy tutorial must not be displaced beyond the story.
+ if(index%4!==0){
+  const quiet=candidates.filter(c=>c.right<event-23&&c.right-c.left>=26&&
+   Array.from({length:Math.max(0,Math.floor((c.right-c.left-24)/2)+1)},(_,i)=>c.left+12+2*i)
+    .some(x=>{const phase=((x%72)+72)%72;return phase>=30&&phase<66}))
+   .sort((a,b)=>Math.abs(a.centre-event*.78)-Math.abs(b.centre-event*.78))[0];
+  if(quiet&&candidates.length>target)candidates.splice(candidates.indexOf(quiet),1);
+ }
+ // Even distribution, not an unbroken wall of collectibles. Start nearest
+ // each equally spaced target until the available safe gaps are exhausted.
+ const selected=[];
+ for(let n=0;n<target&&candidates.length;n++){
+  const desired=park*(n+1)/(target+1);
+  candidates.sort((a,b)=>Math.abs(a.centre-desired)-Math.abs(b.centre-desired));
+  selected.push(candidates.shift());
+ }
+ selected.sort((a,b)=>a.centre-b.centre);
+ return base.concat(selected.flatMap((r,g)=>r.pts.map((x,i)=>({id:'xp-'+(4+g)+'-'+i,at:x/scale,lane:r.lane}))));
+}
 function pilotRoute(order,index){
  const mode=order.mode||'normal';
  if(mode==='normal'&&(!Number.isInteger(index)||index<0))return null;
@@ -492,7 +534,8 @@ function pilotRoute(order,index){
    obstacles.push({at:gate.at,lane:lanes[i],type,hit:false,gateId:gate.id});
   }
  }
- const pickups=design.stars.flatMap((row,g)=>row.map(([t,lane],i)=>({id:'xp-'+g+'-'+i,at:at(t),lane})));
+ const basePickups=design.stars.flatMap((row,g)=>row.map(([t,lane],i)=>({id:'xp-'+g+'-'+i,at:at(t),lane})));
+ const pickups=denseExperience(order,index,design,gates,basePickups);
  return {obstacles,pickups,pilot:{stage:mode==='normal'?(design.stage||index+1):3,name:design.name,fast:design.fast,coast:design.coast,
   deadline:mode==='urgent'?Math.ceil(design.coast*1.18):mode==='pair'?Math.ceil(design.coast*1.17):Math.ceil(design.coast*1.25),eventAt:at(design.event),parkingAt:at(design.park),
   // Preserve the established visual peak speed (~14.4 world units/s) while keeping

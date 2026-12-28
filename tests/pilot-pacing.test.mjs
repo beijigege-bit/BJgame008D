@@ -41,7 +41,7 @@ test('three onboarding designs remain intact and later slots have unique determi
  for(const o of C.orders)for(let i=0;i<3;i++)for(let g=0;g<4;g++){
   const plan=C.routePlan(o,i,g),p=plan.pilot;
   assert.equal(p.stage,i+1);assert.equal(p.gates.length,[7,10,12][i]);
-  assert.equal(plan.pickups.length,12);assert.equal(new Set(plan.pickups.map(v=>v.id)).size,12);
+  assert.ok(plan.pickups.length>12&&plan.pickups.length<=24);assert.equal(new Set(plan.pickups.map(v=>v.id)).size,plan.pickups.length);
   assert.ok(p.eventAt>o.distance*.45&&p.eventAt<o.distance*.56);
   assert.equal(p.fast,[25,31,35][i]);assert.equal(p.deadline,[32,39,44][i]);
   assert.ok(p.gates.some(g=>g.kind==='slow')&&p.gates.some(g=>g.kind==='double'));
@@ -61,7 +61,7 @@ test('three onboarding designs remain intact and later slots have unique determi
  const signatures=new Set();
  for(let i=3;i<30;i++){
   const route=C.routePlan(C.orders[i],i,0),p=route.pilot;
-  assert.equal(p.stage,i+1);assert.equal(route.pickups.length,12);assert.ok(p.gates.length>=8&&p.gates.length<=12);
+  assert.equal(p.stage,i+1);assert.ok(route.pickups.length>=18&&route.pickups.length<=24);assert.ok(p.gates.length>=8&&p.gates.length<=12);
   assert.ok(p.gates.filter(g=>g.kind==='slow').length>=2);assert.ok(p.gates.some(g=>g.kind==='double'));
   signatures.add(p.gates.map(g=>[g.kind,g.type,g.lane]).join('|'));
   for(let j=0;j<p.gates.length;j++){
@@ -98,7 +98,7 @@ test('safe mixed routes complete every onboarding order; event cost is separate 
  for(const order of C.orders)for(let index=0;index<3;index++)for(const xp of [0,65,175,360])for(const mode of ['mixed','coast','boost']){
   const {run,result}=safeRun(order,index,xp,mode);
   const msg=order.id+' '+index+' '+xp+' '+mode+' '+run.rideSeconds.toFixed(2)+' '+run.quality+' XP '+run.experience;
-  assert.equal(result,'complete',msg);assert.ok(run.quality>=100+Math.min(0,run.eventResult.quality),msg);assert.equal(run.experience,12,msg);
+  assert.equal(result,'complete',msg);assert.ok(run.quality>=100+Math.min(0,run.eventResult.quality),msg);assert.equal(run.experience,run.pickups.length,msg);
   assert.equal(run.safeGates,run.pilot.gates.length,msg);if(run.eventResult.quality>=0)assert.equal(run.bestCombo,run.pilot.gates.length+2,msg);else assert.ok(run.bestCombo>=1,msg);
   const cruise=run.timing.coast;
   assert.ok(run.rideSeconds-run.eventDelay>=run.timing.fast-.02&&run.rideSeconds-run.eventDelay<=cruise+.02,msg);
@@ -129,7 +129,7 @@ test('pilot settlement persists bounded route stats and unchanged IDs/XP/income,
  const input=run.result(true),original=C.restore(JSON.stringify(l.snapshot(a.token).state)),baseline=C.settle(original,{...input,pilotStage:undefined});
  const r=l.settle(a.token,input).result;
  assert.equal(r.pilotStage,1);assert.equal(r.safeGates,7);assert.equal(r.bestCombo,run.bestCombo);assert.equal(r.eventSeconds,6.7);
- assert.equal(r.rideSeconds,Math.round(run.rideSeconds*10)/10);assert.equal(r.xpPickup,12);assert.equal(r.xp,baseline.xp);assert.equal(r.income,baseline.income);
+ assert.equal(r.rideSeconds,Math.round(run.rideSeconds*10)/10);assert.equal(r.xpPickup,run.pickups.length);assert.equal(r.xp,baseline.xp);assert.equal(r.income,baseline.income);
  assert.ok(l.settle(a.token,input).duplicate);
  const p2=C.pick(l.snapshot(a.token).state);l.dispatch(a.token,{opId:'accept-p2',action:'accept',assignmentId:p2.assignmentId});
  const malicious=l.settle(a.token,{...input,id:p2.assignmentId,assignmentId:p2.assignmentId,orderId:p2.order.id,eventId:p2.event.id,eventResultId:undefined,pilotStage:2,bestCombo:999,safeGates:999,rideSeconds:999,eventSeconds:999,distance:p2.order.distance}).result;

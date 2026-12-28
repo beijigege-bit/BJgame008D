@@ -77,9 +77,11 @@ export class RoadTrip {
    candidates.push(a);
   }
   if(!candidates.length)return;
-  candidates.sort((a,b)=>Math.abs(a-ideal)-Math.abs(b-ideal));
+  const beforeStory=run.index<4?candidates.filter(a=>a<run.eventAt*run.worldScale-23):[];
+  const available=beforeStory.length?beforeStory:candidates;
+  available.sort((a,b)=>Math.abs(a-ideal)-Math.abs(b-ideal));
   const movement=run.plotSeed?seed(run.plotKey+'|movement'):h;
-  const at=candidates[0],lane=(movement>>>11)%3,side=(movement>>>15)%2?1:-1;
+  const at=available[0],lane=(movement>>>11)%3,side=(movement>>>15)%2?1:-1;
   this.hazards.push({id:'street-'+kind+'-0',kind,at,lane,side,done:pos>=at});
  }
  section(at:number){return this.legs.find(l=>at>=l.entry&&at<l.exit)}

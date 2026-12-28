@@ -1062,3 +1062,21 @@ test('returning from a run to lobby and opening dispatch clears destroyed xpHalo
   assert.equal(r.page,'dispatch');
  }finally{r.onDestroy()}
 });
+
+test('pickup flies physically toward the rear chase camera facing the viewer before handing over to the 2D HUD trail',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const ui=new RiderEntry();ui.onLoad();await flush();
+ try{
+  ui.service.state=C.empty();ui.lobby();ui.dispatch();await ui.acceptOrder();
+  const r=ui.run,p=r.pickups[0];r.distance=p.at-.01;r.lane=p.lane;r.x=(p.lane-1)*2.25;
+  ui.update(.02);assert.equal(r.experience,1);
+  const b=ui.world.experienceBursts[0],f=ui.xpFlights[0],initial=b.front.position.z;
+  assert.ok(b.front.active);assert.equal(f.star.active,false);
+  ui.update(.07);assert.ok(b.front.position.z>initial+.25);assert.ok(b.front.active);assert.equal(f.star.active,false);
+  ui.update(.08);assert.equal(b.front.active,false);assert.equal(f.star.active,true);assert.ok(f.star.scale.x>1);
+  ui.update(.09);assert.ok(f.star.scale.x<1.65);
+  for(let i=0;i<5;i++)ui.update(.09);
+  assert.ok(!ui.xpFlights.some(v=>v.pickup===p));assert.ok(!ui.world.experienceBursts.some(v=>v.pickup===p));
+  assert.equal(ui.s.xp,0);
+ }finally{ui.onDestroy()}
+});
