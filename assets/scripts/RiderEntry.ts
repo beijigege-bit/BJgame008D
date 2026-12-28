@@ -435,6 +435,7 @@ export class RiderEntry extends Component {
  }
  private currentDate(){return C.dayKey(this.service.now())}
  private lobby(p=this.service.pick()){
+  if(this.page==='settle')this.sounds.orderArrived(p.assignmentId,p.accepted);
   this.clear();this.page='lobby';
   const level=C.gearFor(this.s.xp),today=C.dayKey(this.service.now());
   this.lastDay=today;this.world.showLobby(level);
@@ -482,7 +483,7 @@ export class RiderEntry extends Component {
   const modes=['normal','urgent','pair'] as const;
   this.dispatchTab=tab??(this.page==='dispatch'?this.dispatchTab:Math.max(0,modes.indexOf(active.mode)));
   const selected=this.dispatchTab,mode=modes[selected],offer=C.modeOffer(this.s,mode,this.service.now()),next=C.previewOffer(this.s,mode,this.service.now());
-  this.page='dispatch';this.lastDay=today;
+  this.page='dispatch';this.lastDay=today;this.sounds.orderArrived(active.assignmentId,active.accepted);
   const b=this.businessPage(0),foot=this.businessFooter!,headerY=this.businessTop;
   this.refBtn(b,'‹',34,headerY,62,62,'refCream',()=>this.lobby(),43,'#8c7257');
   const hearing=this.refCard(b,107,headerY,144,62,29,'refCream');hearing.name='DispatchSettings';this.press(hearing,()=>this.settings());
@@ -622,9 +623,9 @@ export class RiderEntry extends Component {
   this.refBtn(b,btnText,58,btnY,canRefuse?445:620,66,live?skin:'stone',live?()=>void this.acceptOrder():undefined,live?33:26,live?(pair||urgent?'#fffdf4':'#583916'):'#8a7965');
   if(canRefuse)this.refBtn(b,'拒接 '+refusal.remaining,516,btnY,162,66,refusal.remaining?'refCream':'stone',refusal.remaining?()=>void this.action(async()=>{const result=await this.service.command('reject',{assignmentId:o.assignmentId});if(this.page==='dispatch')this.dispatch(this.dispatchTab);if(!result.ok)this.notice(result.message)}):undefined,27,'#7e654e');
  }
- private async acceptOrder(){await this.action(async()=>{if(this.page!=='dispatch')return;let p=this.service.pick();const mode=(['normal','urgent','pair'] as const)[this.dispatchTab];if(p.accepted&&p.mode!==mode)return;if(!p.accepted){const r=await this.service.command('accept',{assignmentId:p.assignmentId,mode});if(!r.ok){this.notice(r.message);return}}
+ private async acceptOrder(){await this.action(async()=>{if(this.page!=='dispatch')return;let p=this.service.pick();const mode=(['normal','urgent','pair'] as const)[this.dispatchTab];if(p.accepted&&p.mode!==mode)return;const wasAccepted=p.accepted;if(!p.accepted){const r=await this.service.command('accept',{assignmentId:p.assignmentId,mode});if(!r.ok){this.notice(r.message);return}}
   if(this.page!=='dispatch'){if(this.page==='lobby')this.lobby();return}
-  p=this.service.pick();if(!p.accepted)return;this.run=new RideRun(p,this.s.xp);if(this.pilotPreview&&PREVIEW&&HTML5&&/(?:[?&])feel=old(?:&|$)/.test((globalThis as any).location?.search||''))this.run.legacyFeel=true;this.attempt=p.assignmentId+'-'+Date.now();this.world.start(this.run);this.showRun();this.sounds.play('bell');if(this.videoEnabled)this.recorder.begin(this.attempt,this.s.recording)})}
+  p=this.service.pick();if(!p.accepted)return;this.run=new RideRun(p,this.s.xp);if(this.pilotPreview&&PREVIEW&&HTML5&&/(?:[?&])feel=old(?:&|$)/.test((globalThis as any).location?.search||''))this.run.legacyFeel=true;this.attempt=p.assignmentId+'-'+Date.now();this.world.start(this.run);this.showRun();this.sounds.play(wasAccepted?'bell':'order_accept');if(this.videoEnabled)this.recorder.begin(this.attempt,this.s.recording)})}
  private badge(x:number,y:number,w:number,h:number){
   return this.surface(this.top!,'cream',x,y,w,h);
  }
@@ -848,7 +849,7 @@ export class RiderEntry extends Component {
  private gateChoice(){
   const run=this.run,trip=run?.trip,enc=trip?.pending,e=enc?.incident;
   if(!run||!trip||!enc||!e)return;
-  this.page='gate';run.held=false;run.speed=0;this.shade();const p=this.modal;this.sounds.play('event');
+  this.page='gate';run.held=false;run.speed=0;this.shade();const p=this.modal;this.sounds.play('event');if(enc.type==='duck')this.sounds.animal('duck_quack');
   const isGate=enc.type==='gate',isCollision=enc.type==='box'||enc.type==='duck',id=enc.type==='box'?'COLLISION_BOX':enc.type==='duck'?'COLLISION_DUCK':enc.type==='elder'?'ELDER':'E05',remain=()=>run.overtime?'已超时 '+run.overtime+' 秒':'剩余 '+Math.ceil(run.time)+' 秒';
   this.shell(p,38,173,664,1048);this.titleCard(e.title,'gold',124,500,39);
   this.infoPill(p,(isGate?enc.place+' · 门岗临停':isCollision?(run.feelTrial?'碰撞 −2秒 · 餐损−'+(run.feedback?.loss||0)+'%':'碰撞奇遇 · 靠边停稳'):'道路突发 · 停车礼让')+' · '+remain(),90,230,560,54,'#ffefcd',INK,25);
@@ -865,7 +866,7 @@ export class RiderEntry extends Component {
    this.plotDelta(p,answer,855);
    this.clayButton(p,run.expired||run.quality<=0?'查看结果':'继续送餐',85,1002,570,104,'gold',()=>{
     if(this.page!=='gate'||this.run!==run)return;
-    if(enc.leg)enc.leg.opening=1;
+    if(enc.leg){enc.leg.opening=1;this.sounds.gateOpened(enc.leg)}
     if(run.expired||run.quality<=0){run.finished=true;this.page='run';this.finish(false)}else this.showRun();
    },'bike',36);
    this.text(p,remain()+' · 金额为游戏模拟',85,1121,570,44,22,'#9e7c56',true);
@@ -917,7 +918,7 @@ export class RiderEntry extends Component {
  }
  private event(){
   if(!this.run)return;this.page='event';this.run.held=false;this.shade();const e=this.run.event,p=this.modal;
-  this.sounds.play('event');
+  this.sounds.play('event');if(e.id==='E06')this.sounds.animal('goose_honk');
   this.shell(p,38,173,664,1048);this.titleCard(e.title,'gold',124,480,41);
   this.icon(p,'spark',115,173,48);this.icon(p,'spark',625,173,39);
   const mode=e.kind==='choice'?'选择应对':e.kind==='timing'?'时机挑战':'平稳挑战';

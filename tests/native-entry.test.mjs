@@ -289,7 +289,7 @@ test('ride sounds follow controls, impacts and page transitions, with persistent
  assert.ok(r.run.speed<=17.5);cross('bump',2);
  assert.equal(source('bump').starts,0);
  cross('water',2);cross('box',2);
- assert.equal(source('water').starts,1);assert.equal(source('bump').starts,1);
+ assert.equal(source('water').starts,1);assert.equal(source('box_hit').starts,1);assert.equal(source('bump').starts,0);
  assert.equal(r.page,'gate');action(r.modal,'靠边停好，帮忙收拾');action(r.modal,'继续送餐');const priorEvents=source('event').starts;
  r.onHide();assert.ok(stopped());r.onShow();assert.ok(wind.playing&&rolling.playing);
  r.pause();assert.ok(!wind.playing&&!rolling.playing);
@@ -959,4 +959,46 @@ test('real native feel pilot decorates each experience chain and impact with str
   assert.ok(labelText(r.content).some(t=>t.includes('撞击！')&&t.includes('−2秒')));
   assert.ok(r.world.impactVisual?.obstacle===o);assert.ok(signals.includes('medium'));
  }finally{r.onDestroy()}
+});
+
+test('new order arrival and acceptance have distinct one-shot cues, including actual refresh and resume',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();r.onLoad();await flush();
+ try{
+  r.service.state=C.empty();r.service.state.nextOrder=3;r.lobby();
+  const cue=k=>r.sounds.sources.get(k);
+  assert.equal(cue('order_in').starts,0);
+  r.dispatch();const first=r.service.pick().assignmentId;assert.equal(cue('order_in').starts,1);
+  r.dispatch(1);r.dispatch(0);r.lobby();r.dispatch();r.onHide();r.onShow();
+  assert.equal(cue('order_in').starts,1);
+  await r.refreshDispatch(first,false);
+  assert.notEqual(r.service.pick().assignmentId,first);assert.equal(cue('order_in').starts,2);
+  await r.acceptOrder();assert.equal(r.page,'run');assert.equal(cue('order_accept').starts,1);assert.equal(cue('bell').starts,0);
+  r.pause();r.showRun();assert.equal(cue('order_accept').starts,1);
+  r.lobby();r.dispatch();await r.acceptOrder();assert.equal(cue('order_accept').starts,1);assert.equal(cue('bell').starts,1);assert.equal(cue('order_in').starts,2);
+ }finally{r.onDestroy()}
+});
+
+test('recorded calls play at nearby ducks and goose story without frame spam; gate and impact have separate cues',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();r.onLoad();await flush();
+ try{
+  r.service.state=C.empty();r.lobby();r.dispatch();await r.acceptOrder();
+  const run=r.run,a=r.sounds,cue=k=>a.sources.get(k);
+  run.obstacles=[];run.trip.legs=[];run.trip.hazards=[];run.pickups=[];run.pilot=undefined;
+  const duck={type:'goose',lane:run.lane,at:run.distance+10/run.worldScale,hit:false};
+  run.obstacles=[duck];a.update(run,.016);assert.equal(cue('duck_quack').starts,1);
+  for(let i=0;i<30;i++)a.update(run,.016);
+  assert.equal(cue('duck_quack').starts,1);
+  run.impact={type:'goose'};a.update(run,.016);run.impact=undefined;
+  assert.equal(cue('duck_quack').starts,1);assert.equal(cue('bump').starts,1);
+  r.pause();r.showRun();a.update(run,.016);
+  assert.equal(cue('duck_quack').starts,1);
+  const leg={area:'estate',entry:60,exit:130,opening:.4,done:false};
+  run.trip.legs=[leg];a.update(run,.016);a.update(run,.016);assert.equal(cue('gate_up').starts,1);
+  run.impact={type:'motor'};a.update(run,.016);run.impact=undefined;assert.equal(cue('motor_horn').starts,1);
+  run.event=C.events.find(x=>x.id==='E06');r.event();assert.equal(cue('goose_honk').starts,1);
+  a.toggle();a.animal('duck_quack');a.gateOpened({});assert.equal(cue('duck_quack').starts,1);assert.equal(cue('gate_up').starts,1);
+  a.toggle();r.onHide();a.play('order_in');assert.equal(cue('order_in').starts,1);r.onShow();
+ }finally{if(!r.sounds.enabled)r.sounds.toggle();r.onDestroy()}
 });

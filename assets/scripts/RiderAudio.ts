@@ -6,6 +6,7 @@ const MUTE_KEY='rider-sfx-muted',MUSIC_KEY='rider-music-muted';
 const volumes={
     tap:.28, xp:.40, xp_chain2:.43, xp_chain3:.47, bell:.45, turn:.55, boost:.45, bump:.62, water:.72,
     event:.45, clear:.36, miss:.45, delivery:.38, upgrade:.46,
+    order_in:.48, order_accept:.46, duck_quack:.55, goose_honk:.52, box_hit:.58, gate_up:.38, motor_horn:.47,
     rolling:.105, wind:.045,
 };
 type Clip=keyof typeof volumes;
@@ -27,6 +28,11 @@ export class RiderAudio {
     private clock=0;
     private nextBoost=0;
     private nextTurn=0;
+    private activeRun?:RideRun;
+    private heardAnimals=new WeakSet<object>();
+    private heardGates=new WeakSet<object>();
+    private nextAnimal={duck_quack:0,goose_honk:0};
+    private lastOffer?:string;
 
     private platform:RiderPlatform;
     constructor(parent:Node,platform:RiderPlatform=createPlatform()) {
@@ -78,7 +84,26 @@ export class RiderAudio {
     private get audible(){return !this.muted && !this.hidden && !this.disposed}
 
     play(key:Cue){
-        if(this.audible) this.sources.get(key)?.play();
+        const source=this.sources.get(key);
+        if(!this.audible||!source)return false;
+        source.play();return true;
+    }
+
+    /** The assignment id, not the selected tab or UI redraw, owns arrival. */
+    orderArrived(assignmentId:string,accepted:boolean){
+        if(accepted||this.lastOffer===assignmentId)return;
+        // The muted player must not hear a stale notification on unmute.
+        if(!this.audible||this.play('order_in'))this.lastOffer=assignmentId;
+    }
+
+    animal(kind:'duck_quack'|'goose_honk'){
+        if(this.clock<this.nextAnimal[kind])return;
+        if(this.play(kind))this.nextAnimal[kind]=this.clock+1.5;
+    }
+
+    gateOpened(leg:object){
+        if(this.heardGates.has(leg))return;
+        this.heardGates.add(leg);this.play('gate_up');
     }
 
     toggle(){
@@ -103,6 +128,11 @@ export class RiderAudio {
     }
 
     startRide(run:RideRun){
+        if(this.activeRun!==run){
+            this.activeRun=run;this.heardAnimals=new WeakSet();this.heardGates=new WeakSet();
+            this.nextAnimal={duck_quack:this.clock,goose_honk:this.clock};
+            for(const leg of run.trip.legs)if(leg.done||leg.opening>.05)this.heardGates.add(leg);
+        }
         this.lane=run.lane;
         this.accelerating=run.held;
         this.riding=true;
@@ -140,7 +170,20 @@ export class RiderAudio {
             this.play('boost');
             this.nextBoost=this.clock+.55;
         }
-        if(run.impact) this.play(run.impact.type==='water'?'water':'bump');
+        // One nearby call per actual duck obstacle. Use world distance, not
+        // frame count. A collision immediately after a call cannot stack it.
+        for(const o of run.obstacles){
+            const ahead=(o.at-run.distance)*run.worldScale;
+            if(o.type==='goose'&&!o.hit&&ahead>=0&&ahead<=14&&!this.heardAnimals.has(o)){
+                this.heardAnimals.add(o);this.animal('duck_quack');
+            }
+        }
+        for(const leg of run.trip.legs)if(leg.area!=='country'&&leg.opening>.05)this.gateOpened(leg);
+        if(run.impact){
+            const kind=run.impact.type;
+            if(kind==='goose'){this.animal('duck_quack');this.play('bump')}
+            else this.play(kind==='box'?'box_hit':kind==='motor'?'motor_horn':kind==='water'?'water':'bump');
+        }
         if(run.pickedThisFrame.length){
             const chain=run.feelTrial?run.pickupChainThisFrame:0;
             this.play(chain>=3?'xp_chain3':chain===2?'xp_chain2':'xp');
