@@ -1,0 +1,30 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {dailyIncomeRank} from '../assets/scripts/RiderRank.ts';
+test('daily reference is deterministic, clock based, different each business day, and independent of player score',()=>{
+ const base=Date.parse('2026-12-28T05:00:00+08:00'),at=h=>base+h*3600000;
+ const start=dailyIncomeRank(at(0),0,'我的骑手',0);
+ assert.equal(start.day,'2026-12-28');assert.equal(start.slot,0);
+ assert.ok(start.top.every(r=>r.income===0));assert.equal(start.count,61);assert.equal(start.top.length,10);
+ const noon=dailyIncomeRank(at(7),0,'我的骑手',0),again=dailyIncomeRank(at(7)+599000,0,'我的骑手',0),evening=dailyIncomeRank(at(14),0,'我的骑手',0);
+ assert.deepEqual(noon,again);assert.ok(noon.top[0].income>40);assert.ok(evening.top[0].income>noon.top[0].income);
+ assert.ok(evening.top[0].income<1500);assert.ok(evening.top.every((r,i)=>i===0||evening.top[i-1].income>=r.income));
+ const big=dailyIncomeRank(at(14),99999,'我',10);assert.equal(big.self.rank,1);assert.equal(big.top[0].name,'我');
+ assert.deepEqual(big.top.slice(1).map(r=>r.id),evening.top.slice(0,9).map(r=>r.id));
+ const bad=dailyIncomeRank(at(14),-500,'我');assert.equal(bad.self.rank,61);assert.equal(bad.self.income,-500);
+ assert.equal(dailyIncomeRank(at(24),-500,'我').day,'2026-12-29');assert.ok(dailyIncomeRank(at(24),0,'我').top.every(r=>r.income===0));
+ assert.notDeepEqual(dailyIncomeRank(at(31),0,'我').top.map(r=>r.name),noon.top.map(r=>r.name));
+ assert.equal(new Set(evening.top.map(r=>r.name)).size,10);
+});
+import {readFileSync} from 'node:fs';import vm from 'node:vm';
+test('WeChat open context uses real relationship data, ranks signed scores and ignores stale callbacks',()=>{
+ const text=[],callbacks=[];let on,clears=0;
+ const ctx={fillText:v=>text.push(String(v)),measureText:v=>({width:String(v).length*14}),beginPath(){},moveTo(){},lineTo(){},quadraticCurveTo(){},fill(){},clearRect(){clears++}};
+ const canvas={width:600,height:722,getContext:()=>ctx};const wx={getSharedCanvas:()=>canvas,onMessage:f=>on=f,getUserInfo:o=>o.success({data:[{nickName:'玩家本人',openId:'me'}]}),getFriendCloudStorage:o=>callbacks.push(o)};
+ vm.runInNewContext(readFileSync(new URL('../build-templates/wechatgame/openDataContext/index.js',import.meta.url),'utf8'),{wx});
+ on({type:'riderShowIncomeRank',myIncome:-9});
+ const record=(openid,nickname,value)=>({openid,nickname,KVDataList:[{key:'rider_sim_income_total_v1',value:String(value)}]});
+ callbacks[0].success({data:[record('we1','好友甲',30),record('we2','好友乙',-15),record('me','旧自己',20)]});
+ assert.ok(text.includes('好友甲'));assert.ok(text.includes('好友乙'));assert.ok(text.includes('玩家本人'));assert.ok(text.includes('-9'));assert.ok(!text.includes('旧自己'));
+ on({type:'riderShowIncomeRank',myIncome:1});const before=text.length;on({type:'riderHideIncomeRank'});callbacks[1].success({data:[record('old','旧回调',1000)]});assert.equal(text.length,before);
+ assert.ok(clears>=3);
+});

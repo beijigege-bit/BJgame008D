@@ -4,7 +4,7 @@ const {CITY_ACTORS,actorPose}=await import('../assets/scripts/CityMotion.ts');
 const street=await import('../assets/scripts/Street.ts'),life=await import('../assets/scripts/CityActors.ts'),courier=await import('../assets/scripts/Courier.ts');
 const motor=a=>['compact','taxi','van'].includes(a.kind);
 test('moving street has balanced traffic, exclusive vehicle lanes and no in-view teleport at wrap',()=>{
- assert.equal(CITY_ACTORS.filter(motor).length,6);
+ assert.equal(CITY_ACTORS.filter(a=>motor(a)&&a.enabled!==false).length,4);
  assert.equal(CITY_ACTORS.filter(a=>a.kind==='pedestrian').length,6);
  assert.equal(CITY_ACTORS.filter(a=>a.kind==='dog').length,2);
  assert.equal(CITY_ACTORS.filter(a=>a.kind==='pinwheel').length,3);
@@ -22,13 +22,13 @@ test('moving street has balanced traffic, exclusive vehicle lanes and no in-view
 });
 test('same-direction vehicles keep safe spacing while the curve loops and both lanes move in intended directions',()=>{
  for(const side of [-4.3,-7.1]){
-  const cars=CITY_ACTORS.filter(a=>a.lane===side);
-  assert.equal(cars.length,3);assert.equal(new Set(cars.map(a=>a.speed)).size,1);
+  const cars=CITY_ACTORS.filter(a=>a.lane===side&&a.enabled!==false);
+  assert.equal(cars.length,2);assert.ok(cars.every(a=>a.speed>=7));assert.equal(new Set(cars.map(a=>a.speed)).size,1);
   assert.equal(new Set(cars.map(a=>a.direction)).size,1);
   assert.ok(cars.every(a=>a.direction===(side===-4.3?1:-1)));
   for(let t=0;t<60;t+=.4){
    const ps=cars.map(a=>actorPose(a,t,0));for(let i=0;i<ps.length;i++)for(let j=i+1;j<ps.length;j++){
-    const z=Math.abs(ps[i].z-ps[j].z);assert.ok(Math.min(z,Math.abs(72-z))>19);
+    const z=Math.abs(ps[i].z-ps[j].z);assert.ok(Math.min(z,Math.abs(72-z))>30);
    }
   }
  }

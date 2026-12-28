@@ -28,7 +28,7 @@ test('every road choice has distinct plot beats and money/time/food variation; g
   const seen=new Set();for(let i=0;i<3000;i++)seen.add(plotIncidentResult(e,a,3,'road-'+i).id);assert.equal(seen.size,14,e.kind+' '+a);
  }
  const safe=plotIncidentResults(elderIncident,0,0,'test'),risk=plotIncidentResults(elderIncident,2,0,'test');
- assert.ok(safe.some(v=>v.cash<=-120&&v.visual==='elderClaim'&&!v.violation));assert.ok(safe.some(v=>v.seconds===0&&v.loss===0));
+ assert.ok(safe.some(v=>v.cash<=-15&&v.visual==='elderClaim'&&!v.violation));assert.ok(safe.some(v=>v.seconds===0&&v.loss===0));
  assert.ok(risk.some(v=>v.visual==='elderRun'&&v.cash===0&&v.violation));assert.ok(risk.every(v=>v.violation&&v.cash<=0&&v.seconds>=5));assert.ok(sum(risk,'cash')<sum(safe,'cash'));assert.ok(sum(risk,'loss')>sum(safe,'loss'));
 });
 test('same granny option can truly pay different amounts or cost zero; receipt canonicalizes amounts and deducts simulated cash exactly once',()=>{
@@ -41,11 +41,11 @@ test('same granny option can truly pay different amounts or cost zero; receipt c
    db.dispatch(a.token,{opId:'accept-first-'+i,action:'accept',assignmentId:first.assignmentId});db.settle(a.token,{id:first.assignmentId,assignmentId:first.assignmentId,orderId:first.order.id,quality:100,distance:first.order.distance,violations:0,complete:true});
    const p=C.pick(db.snapshot(a.token).state);const gateSeed=p.assignmentId+'|'+p.order.id+'|'+p.index+'|'+p.plotSeed+'|street-elder-0';
    const v=plotIncidentResult(elderIncident,0,0,gateSeed);
-   if(v.cash>=-100)continue;
+   if(v.cash>=-19)continue;
    db.dispatch(a.token,{opId:'accept-plot-'+i,action:'accept',assignmentId:p.assignmentId});
    const id='street-elder-0:'+v.id;
    const result=db.settle(a.token,{id:p.assignmentId,assignmentId:p.assignmentId,orderId:p.order.id,quality:95,distance:p.order.distance,violations:0,complete:true,timingVersion:5,rideSeconds:30,roadEvents:[{id,kind:'elder',cash:999,seconds:0,text:'伪造'}]}).result;
-   assert.equal(result.eventCompensation,-v.cash);assert.equal(result.roadEvents[0].cash,v.cash);assert.ok(result.income<0);assert.equal(result.income,result.gross-result.penalty);assert.ok(result.penalty>=-v.cash);
+   assert.equal(result.eventCompensation,-v.cash);assert.equal(result.roadEvents[0].cash,v.cash);assert.ok(result.penalty>0);assert.equal(result.income,result.gross-result.penalty);assert.ok(result.penalty>=-v.cash);
    assert.ok(db.settle(a.token,{id:p.assignmentId}).duplicate);found=true;
   }
   assert.ok(found,'unlucky outcomes must be reachable');
@@ -55,5 +55,5 @@ test('same granny option can truly pay different amounts or cost zero; receipt c
   amounts.add(v.cash);seen.add(v.seconds);
   assert.equal(validateRoadEvents([{id,cash:10000}],0,key)[0].cash,v.cash);
  }
- assert.ok(amounts.size>=7&&seen.size>=5);assert.ok(amounts.has(0));assert.ok([...amounts].some(v=>v<=-120));
+ assert.ok(amounts.size>=7&&seen.size>=5);assert.ok(amounts.has(0));assert.ok([...amounts].some(v=>v<=-15));
 });

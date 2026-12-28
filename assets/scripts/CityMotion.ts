@@ -1,14 +1,14 @@
 /** Deterministic street traffic. The event/receipt pages never advance player distance. */
 import {BLOCK,BLOCKS,route} from './Street';
 export type StreetActorKind='compact'|'van'|'taxi'|'pedestrian'|'dog'|'pinwheel';
-export type StreetActor={id:string;kind:StreetActorKind;lane:number;start:number;speed:number;variant:number;direction:1|-1;phase:number};
+export type StreetActor={id:string;kind:StreetActorKind;lane:number;start:number;speed:number;variant:number;direction:1|-1;phase:number;enabled?:boolean};
 const SPAN=BLOCK*BLOCKS;
 const mk=(id:string,kind:StreetActorKind,lane:number,start:number,speed:number,variant:number,direction:1|-1,phase=0):StreetActor=>({id,kind,lane,start,speed,variant,direction,phase});
 export const CITY_ACTORS:StreetActor[]=[
  // Keep both directions on their dedicated motor lanes. Equal speeds within a lane
  // preserve safe separation through the loop. The player's bicycle lanes stay clear.
- mk('compact-mint','compact',-4.30,4,4.5,0,1),mk('delivery-van','van',-4.30,28,4.5,0,1),mk('taxi-cream','taxi',-4.30,52,4.5,0,1),
- mk('compact-peach','compact',-7.10,14,3.75,1,-1),mk('van-teal','van',-7.10,38,3.75,1,-1),mk('taxi-yellow','taxi',-7.10,62,3.75,1,-1),
+ mk('compact-mint','compact',-4.30,4,7.5,0,1),mk('delivery-van','van',-4.30,40,7.5,0,1),{...mk('taxi-cream','taxi',-4.30,52,7.5,0,1),enabled:false},
+ mk('compact-peach','compact',-7.10,14,7,1,-1),mk('van-teal','van',-7.10,50,7,1,-1),{...mk('taxi-yellow','taxi',-7.10,62,7,1,-1),enabled:false},
  mk('walker-apricot','pedestrian',4.40,3,1.03,0,1,.3),mk('walker-mint','pedestrian',4.45,26,1.03,1,1,1.9),mk('walker-blue','pedestrian',4.37,50,1.03,2,1,4.1),
  mk('walker-plum','pedestrian',-10.45,10,.91,3,1,2.4),mk('walker-cream','pedestrian',-10.45,34,.91,4,1,4.6),mk('walker-sage','pedestrian',-10.45,58,.91,5,1,.7),
  mk('corgi','dog',4.04,16,1.03,0,1,1.2),mk('cream-dog','dog',4.05,52,1.03,1,1,3.5),
@@ -23,6 +23,6 @@ export function actorPose(a:StreetActor,elapsed:number,playerAt:number){
  const heading=path.yaw*180/Math.PI;
  // Compact/van models face +z; walkers/dogs face local -z.
  const traffic=a.kind==='compact'||a.kind==='van'||a.kind==='taxi';
- return {at,x:path.x+lane*path.cos,z:z-lane*path.sin,y:0,yaw:heading+(traffic?(a.direction===1?180:0):(a.direction===1?0:180)),active:z>-47&&z<15,
+ return {at,x:path.x+lane*path.cos,z:z-lane*path.sin,y:0,yaw:heading+(traffic?(a.direction===1?180:0):(a.direction===1?0:180)),active:a.enabled!==false&&z>-47&&z<15,
   wheel:distance/.31*180/Math.PI, travel:distance, gait:elapsed*(a.kind==='dog'?6.1:4.6)+a.phase};
 }

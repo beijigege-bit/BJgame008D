@@ -41,7 +41,7 @@ test('three onboarding designs remain intact and later slots have unique determi
  for(const o of C.orders)for(let i=0;i<3;i++)for(let g=0;g<4;g++){
   const plan=C.routePlan(o,i,g),p=plan.pilot;
   assert.equal(p.stage,i+1);assert.equal(p.gates.length,[7,10,12][i]);
-  assert.ok(plan.pickups.length>12&&plan.pickups.length<=24);assert.equal(new Set(plan.pickups.map(v=>v.id)).size,plan.pickups.length);
+  assert.ok(plan.pickups.length>=30&&plan.pickups.length<=40);assert.equal(new Set(plan.pickups.map(v=>v.id)).size,plan.pickups.length);
   assert.ok(p.eventAt>o.distance*.45&&p.eventAt<o.distance*.56);
   assert.equal(p.fast,[25,31,35][i]);assert.equal(p.deadline,[32,39,44][i]);
   assert.ok(p.gates.some(g=>g.kind==='slow')&&p.gates.some(g=>g.kind==='double'));
@@ -61,7 +61,7 @@ test('three onboarding designs remain intact and later slots have unique determi
  const signatures=new Set();
  for(let i=3;i<30;i++){
   const route=C.routePlan(C.orders[i],i,0),p=route.pilot;
-  assert.equal(p.stage,i+1);assert.ok(route.pickups.length>=18&&route.pickups.length<=24);assert.ok(p.gates.length>=8&&p.gates.length<=12);
+  assert.equal(p.stage,i+1);assert.ok(route.pickups.length>=30&&route.pickups.length<=40);assert.ok(p.gates.length>=8&&p.gates.length<=12);
   assert.ok(p.gates.filter(g=>g.kind==='slow').length>=2);assert.ok(p.gates.some(g=>g.kind==='double'));
   signatures.add(p.gates.map(g=>[g.kind,g.type,g.lane]).join('|'));
   for(let j=0;j<p.gates.length;j++){

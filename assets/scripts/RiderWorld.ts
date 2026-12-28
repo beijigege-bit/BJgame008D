@@ -3,7 +3,7 @@ import type {RideRun,Obstacle,ExperiencePickup,PilotGate} from './RideRun';
 import {FEEL,damp} from './RideFeel';
 import {ClayMesh} from './ClayMesh';
 import * as courier from './Courier';
-import {block,obstacle,parking,worldLaneX,travelWorldX,ridingLean,LANE,BLOCK,BLOCKS,route,trafficBody,trafficWheel,experienceStar,experienceShadow,pilotMarker} from './Street';
+import {block,obstacle,parking,worldLaneX,travelWorldX,ridingLean,trafficFixture,trafficSignalLamp,trafficDoorLeaf,LANE,BLOCK,BLOCKS,route,trafficBody,trafficWheel,experienceStar,experienceShadow,pilotMarker} from './Street';
 import {CITY_ACTORS,actorPose} from './CityMotion';
 import type {StreetActor} from './CityMotion';
 import * as life from './CityActors';
@@ -186,6 +186,7 @@ export class RiderWorld {
     trip?:RoadTrip;
     private localTiles=new Map<string,{near:Node,far:Node}>();
     private guests:{kind:ModelId,root:Node,parts:{name:string,node:Node,y:number}[],leg?:RoadLeg,offset:number,side:number,prop?:boolean,hazard?:Hazard}[]=[];
+    private trafficNodes:{scene:import('./RoadTrip').TrafficScene;root:Node;red?:Node;green?:Node;actor?:Node;door?:Node}[]=[];
     private gateNodes:{leg:RoadLeg,root:Node,arms:Node[],extra?:Node}[]=[];
 
     private addGuest(kind:ModelId,leg?:RoadLeg,offset=0,side=1,prop=false,hazard?:Hazard){
@@ -204,9 +205,9 @@ export class RiderWorld {
             pair.near.active=pair.far.active=false;pair.near.destroy();pair.far.destroy();
         }
         this.localTiles.clear();
-        for(const list of [this.guests,this.gateNodes])for(const a of list){a.root.active=false;a.root.destroy()}
-        this.guests=[];this.gateNodes=[];
-        for(const [key,mesh] of this.meshes)if(key.startsWith('District:')||key.startsWith('Merge:')){
+        for(const list of [this.guests,this.gateNodes,this.trafficNodes])for(const a of list){a.root.active=false;a.root.destroy()}
+        this.guests=[];this.gateNodes=[];this.trafficNodes=[];
+        for(const [key,mesh] of this.meshes)if(key.startsWith('District:')||key.startsWith('Merge:')||key.startsWith('TrafficFixture:')){
             mesh.destroy();this.meshes.delete(key);
         }
     }
@@ -246,9 +247,51 @@ export class RiderWorld {
             if(h.kind==='football'){this.addGuest('football',undefined,0,h.side,false,h);this.addGuest('child',undefined,0,h.side,false,h)}
             else this.addGuest(h.kind==='elder'?'grandma':'tipsy',undefined,0,h.side,false,h);
         }
+        for(const scene of this.trip.trafficScenes){
+            const root=this.part('TrafficScene:'+scene.kind,this.root),prefix='TrafficFixture:'+scene.kind;
+            this.model(root,prefix,()=>trafficFixture(scene.kind));
+            const n:{scene:typeof scene;root:Node;red?:Node;green?:Node;actor?:Node;door?:Node}={scene,root};
+            if(scene.kind==='signal'){
+                n.red=this.model(root,prefix+':red',()=>trafficSignalLamp(true));n.green=this.model(root,prefix+':green',()=>trafficSignalLamp(false));
+            }
+            if(scene.kind==='zebra'||scene.kind==='checkpoint'||scene.kind==='signal'){
+                n.actor=this.part('TrafficPedestrian:'+scene.kind,root);
+                for(const p of makeModel(scene.kind==='checkpoint'?'officer':'grandma')){
+                    this.model(n.actor,prefix+':person:'+p.name,()=>p.m,p.shade).setPosition(...p.p);
+                }
+            }
+            if(scene.kind==='turn'||scene.kind==='door'){
+                n.actor=this.part('ConflictVehicle',root);
+                this.model(n.actor,prefix+':car',()=>trafficBody('compact',scene.kind==='turn'?1:0).m);
+                for(const x of [-.75,.75])for(const z of [-1.04,1.04])this.model(n.actor,prefix+':wheel',trafficWheel).setPosition(x,.27,z);
+                if(scene.kind==='door'){n.door=this.model(n.actor,prefix+':door',trafficDoorLeaf);n.door.setPosition(-.86,0,-.64)}
+            }
+            root.active=false;this.trafficNodes.push(n);
+        }
     }
     private updateGuests(){
         const t=this.elapsed,pos=this.playerAt;
+        for(const n of this.trafficNodes){
+            const h=n.scene,remain=h.at-pos;
+            n.root.active=remain<50&&remain>-13;if(!n.root.active)continue;
+            this.onLane(n.root,1,h.at,pos);
+            const u=Math.max(0,Math.min(1,(17-remain)/10));
+            if(n.red)n.red.active=!h.done;if(n.green)n.green.active=h.done;
+            if(n.actor){
+                if(h.kind==='checkpoint'){n.actor.setPosition(3.1,0,.5);n.actor.setRotationFromEuler(0,-70,0)}
+                else if(h.kind==='signal'||h.kind==='zebra'){
+                    n.actor.setPosition(h.done?-9.1:3.3-u*4.5,0,0);n.actor.setRotationFromEuler(0,90,0);
+                }else if(h.kind==='turn'){
+                    n.actor.setPosition(h.done?4.8:-4.3+u*2.8,0,h.done?-4:0);
+                    n.actor.setRotationFromEuler(0,180-u*84,0);
+                }else {
+                    n.actor.setPosition(-3.65,0,0);n.actor.setRotationFromEuler(0,180,0);
+                    // Right-hand door opens toward the cycle strip. Its hinge is
+                    // attached to the visible body, and closes after handling.
+                    n.door?.setRotationFromEuler(0,h.done?90:90+u*80,0);
+                }
+            }
+        }
         for(const {leg,root,arms,extra} of this.gateNodes){
             const dz=leg.entry-pos;
             root.active=dz<49&&dz>-12;
@@ -270,7 +313,7 @@ export class RiderWorld {
             }else if(!leg){
                 const p=actorPose(CITY_ACTORS[offset],t,pos);
                 const at=p.at;
-                root.active=p.active&&!this.offStreet(at,5);
+                root.active=p.active&&!this.offStreet(at,5)&&!this.trip?.trafficBlocksTraffic(at);
                 if(!root.active)continue;
                 root.setPosition(p.x,0,p.z);root.setRotationFromEuler(0,p.yaw,0);travel=p.travel;
             }else{
@@ -365,7 +408,7 @@ export class RiderWorld {
         for(const a of this.city){
             const p=actorPose(a.spec,this.elapsed,this.playerAt);
             const at=p.at;
-            a.node.active=p.active&&!this.offStreet(at,4)&&!(this.trip&&(a.spec===CITY_ACTORS[1]||a.spec===CITY_ACTORS[4]));
+            a.node.active=p.active&&!this.offStreet(at,4)&&(!(a.spec.kind==='compact'||a.spec.kind==='van'||a.spec.kind==='taxi')||!this.trip?.trafficBlocksTraffic(at))&&!(this.trip&&(a.spec===CITY_ACTORS[1]||a.spec===CITY_ACTORS[4]));
             if(!a.node.active)continue;
             const k=a.spec.kind;
             a.node.setPosition(p.x,k==='pinwheel'?3.05:((k==='pedestrian'||k==='dog') ? .153 : 0),p.z);
@@ -465,7 +508,7 @@ export class RiderWorld {
             b.front.setRotationFromEuler(-Math.atan2(dy,Math.hypot(dx,dz))*DEG,Math.atan2(dx,dz)*DEG-yaw*DEG,-8+16*frontTime);
             const approachSize=1.18+.13*frontTime;b.front.setScale(approachSize,approachSize,approachSize);
             b.front.active=frontTime<1;
-            const e=1-(1-k)**2,boost=b.chain===3?1.22:1;
+            const e=1-(1-k)**2,boost=b.chain===5?1.32:b.chain>=3?1.10:1;
             const ripple=(.7+e*1.7)*boost;
             b.ring.setPosition(0,.065,0);b.ring.setScale(ripple,Math.max(.02,1-k),ripple);
             b.ring.active=k<.58;
@@ -805,7 +848,7 @@ export class RiderWorld {
             const chain=run.pickupChainFor(pickup),node=this.part('ExperienceBurst',this.root);
             this.onLane(node,pickup.lane,pickup.at*this.worldScale,pos);
             const stars:Node[]=[];
-            for(let i=0;i<(chain===3?10:8);i++){
+            for(let i=0;i<(chain===5?12:chain>=3?10:8);i++){
                 const n=this.model(node,i%2?'ExperienceSparkGold':'ExperienceSparkMint',()=>xpSpark(i%2?0xffe27d:0xa8ffdc));
                 n.setPosition(0,1.18,0);n.setScale(.75,.75,.75);stars.push(n)
             }

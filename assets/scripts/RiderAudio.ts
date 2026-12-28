@@ -4,7 +4,7 @@ import type {RideRun} from './RideRun';
 
 const MUTE_KEY='rider-sfx-muted',MUSIC_KEY='rider-music-muted';
 const volumes={
-    tap:.28, xp:.58, xp_chain2:.62, xp_chain3:.66, bell:.45, turn:.55, boost:.45, bump:.62, water:.72,
+    tap:.28, xp:.58, xp_chain2:.60, xp_chain3:.62, xp_chain4:.65, xp_chain5:.68, bell:.45, turn:.55, boost:.45, bump:.62, water:.72,
     event:.45, clear:.36, miss:.45, delivery:.38, upgrade:.46,
     order_in:.48, order_accept:.46, duck_quack:.55, goose_honk:.52, box_hit:.58, gate_up:.38, motor_horn:.47,
     rolling:.105, wind:.045,
@@ -186,10 +186,10 @@ export class RiderAudio {
         }
         if(run.pickedThisFrame.length){
             const chain=Math.max(...run.pickedThisFrame.map(p=>run.pickupChainFor(p)));
-            const next:Cue=chain>=3?'xp_chain3':chain===2?'xp_chain2':'xp';
+            const next:Cue=chain>=5?'xp_chain5':chain===4?'xp_chain4':chain===3?'xp_chain3':chain===2?'xp_chain2':'xp';
             // The sounds are short, distinct and restartable. Never stack a long
             // chime when a fast vehicle crosses two pickups in the same frame.
-            for(const key of ['xp','xp_chain2','xp_chain3'] as const)this.sources.get(key)?.stop();
+            for(const key of ['xp','xp_chain2','xp_chain3','xp_chain4','xp_chain5'] as const)this.sources.get(key)?.stop();
             this.play(next);
         }
         this.lane=run.lane;

@@ -43,12 +43,13 @@ test('render-position collision tolerance never permits squeezing between two bl
  const before=r.rideSeconds;r.tick(.02);assert.ok(r.impact);assert.equal(r.feedback.seconds,2);
  assert.ok(Math.abs(r.rideSeconds-before-2-.02)<1e-6);assert.equal(r.stumble,FEEL.impactRecover);
 });
-test('three collected stars form a real consecutive chain but do not change XP awards; a missed star breaks it',()=>{
+test('five collected stars form a real consecutive chain but do not change XP awards; a missed star breaks it',()=>{
  const r=build();r.obstacles=[];r.pilot.gates=[];r.eventStarted=r.eventDone=true;
- const group=r.pickups.slice(0,3);
- for(let i=0;i<3;i++){const p=group[i];r.distance=p.at-.01;r.lane=p.lane;r.x=(p.lane-1)*SIM_LANE;r.tick(.02);assert.equal(r.pickupChainThisFrame,i+1);assert.equal(r.experience,i+1)}
+ const group=r.pickups.slice(0,5);
+ for(let i=0;i<5;i++){const p=group[i];r.distance=p.at-.01;r.lane=p.lane;r.x=(p.lane-1)*SIM_LANE;r.tick(.02);assert.equal(r.pickupChainThisFrame,i+1);assert.equal(r.experience,i+1)}
  const other=build();other.obstacles=[];other.pilot.gates=[];other.eventStarted=other.eventDone=true;
- const [a,b,c]=other.pickups;
+ const [a,b,c,d,e,f]=other.pickups;
  for(const [p,lane] of [[a,a.lane],[b,(b.lane+1)%3],[c,c.lane]]){other.distance=p.at-.01;other.lane=lane;other.x=(lane-1)*SIM_LANE;other.tick(.02)}
  assert.equal(other.pickupChainThisFrame,1);assert.equal(other.experience,2);
+ for(const [p,chain] of [[d,2],[e,3],[f,1]]){other.distance=p.at-.01;other.lane=p.lane;other.x=(p.lane-1)*SIM_LANE;other.tick(.02);assert.equal(other.pickupChainThisFrame,chain)}
 });

@@ -106,13 +106,14 @@ export function plotIncidentResults(incident:Incident,index:number,level:number,
   let [title,text]=beat.split('~');const [visual,seconds0,loss0,amount0]=ROAD_PROFILE[i];
   let seconds=safeChoice?seconds0+(index===1?1:0):5+seconds0,loss=safeChoice?loss0:4+loss0+i%2,amount=amount0;
   if(incident.kind==='elder'){
-   if(visual==='claim'){amount=-(safeChoice?120:180);title=safeChoice?(i===7?'避让也翻车！':'菜篮飞啦！'):(i===7?'模拟碰擦事故':'急刹没躲过');text=safeChoice?(i===7?'你减速避让时奶奶忽然向后踉跄，菜篮碰到车筐，她滑坐在路边。协助检查、联系处理，产生游戏模拟赔付。':'她忽然转身，购物袋滚到骑行道，停车后发现菜品摔坏，协助处理并模拟赔付。'):(i===7?'危险抢行导致模拟轻微碰擦，车辆紧急停住。协助检查与处理，出现游戏模拟赔付。':'急停时购物袋被碰翻，骑手确认奶奶安全并处理游戏模拟损失。')}
+   if(visual==='claim'){amount=-(safeChoice?(i===7?15:24):(i===7?36:48));title=safeChoice?(i===7?'避让也翻车！':'菜篮飞啦！'):(i===7?'模拟碰擦事故':'急刹没躲过');text=safeChoice?(i===7?'你减速避让时奶奶忽然向后踉跄，菜篮碰到车筐，她滑坐在路边。协助检查、联系处理，产生游戏模拟赔付。':'她忽然转身，购物袋滚到骑行道，停车后发现菜品摔坏，协助处理并模拟赔付。'):(i===7?'危险抢行导致模拟轻微碰擦，车辆紧急停住。协助检查与处理，出现游戏模拟赔付。':'急停时购物袋被碰翻，骑手确认奶奶安全并处理游戏模拟损失。')}
    if(!safeChoice&&['quick','tip','twist'].includes(visual)){if(i===0){title='拐杖都飞了！';text='奶奶吓得把拐杖丢到路边，飞快跑回安全区。原来她是广场舞领队！'}else if(i===10){title='广场舞隐藏高手！';text='奶奶一个夸张的转身动作，退回人行道。安全站稳后才拍拍菜篮。'}else{text='危险抢行被拦停，奶奶安全回到路边。'+text}text+=' 危险行为仍记一次。';amount=0;loss=4+i%2}
    if(!safeChoice&&!['quick','tip','twist','claim'].includes(visual))text='危险抢行被及时拦停。'+text;
   }
   if(!safeChoice&&amount>0)amount=0;
   const spread=hash(seed+'|amount|'+incident.kind+'|'+index+'|'+i)%7;
-  const cash=amount===0?0:Math.sign(amount)*Math.round((Math.abs(amount)+spread*(amount<0?(incident.kind==='elder'?30:5):1))*[1,1.35,1.8,2.3][tier]);
+  const claim=amount<0?(incident.kind==='elder'?Math.abs(amount):safeChoice?(i===7?8:14):(i===7?15:26))+spread*(safeChoice?1:2):0;
+  const cash=amount<0?-Math.round(claim*[1,1.1,1.22,1.35][tier]):amount>0?Math.round((amount+spread)*[1,1.35,1.8,2.3][tier]):0;
   return {id:'P-'+incident.kind+'-'+index+'-'+(i+1),plotTitle:title,text,visual:incident.kind==='elder'?(visual==='claim'?'elderClaim':!safeChoice&&['quick','tip','twist'].includes(visual)?'elderRun':visual):visual,cash,seconds,loss,violation:!safeChoice,safeChoice,weight:safeChoice?(index===1&&['spill','claim'].includes(visual)?Math.max(1,Math.floor(ROAD_SAFE[i]/2)):ROAD_SAFE[i]):ROAD_RISK[i]};
  });
 }
@@ -128,10 +129,31 @@ export function dynamicRoadResult(kind:'football'|'tipsy',blocked:boolean){
     const text=kind==='football'?(blocked?'撞到追球的孩子，停车确认双方平安。':'足球滚过，孩子挥手道谢。稳稳让行！'):(blocked?'醉汉突然踉跄，紧急避让导致餐品晃动':'保持距离，醉汉晃到了安全区。');
     return {id:'street-'+kind+'-0:'+(blocked?'blocked':'safe'),kind,text,seconds:blocked?7:3,loss:blocked?(kind==='football'?14:11):0,violation:blocked};
 }
+export type TrafficKind='signal'|'zebra'|'turn'|'door';
+/** Native road encounters. Conservative safe choices never incur a fine;
+ * unsafe actions are intercepted or require a simulated incident response. */
+export const trafficIncidents:Record<TrafficKind,Incident>={
+ signal:{kind:'signal',title:'红灯亮了',story:'红灯已亮，前方是斑马线。要赶时间，也必须先保证行人和来车安全。',choices:[
+  choice('停在线前，等绿灯再走',1,'红灯转绿，整齐排队的车一起出发|路口的灯变绿，刚好听到顾客说不急|你停稳后路口清空，餐袋一点没晃|红灯倒数结束，行人全部走到对面|旁边骑手竖起大拇指，绿灯一亮才出发|停车时保温袋还稳稳坐着|路口确认安全，信号灯亮绿|行人经过，回头笑着点头|等待片刻让出完整通道|前车顺利通过，跟着绿灯安全出发|刚才急着赶路的心情也跟着红灯停下来|灯变绿时导航发来提示安全第一|停车检查发现餐袋拉链没拉好，顺手整理|红灯转绿，终于能继续准时送餐'),
+  choice('抢红灯冲过去（危险）',6,'抢行被拦，等待剩余红灯并接受模拟处罚|行人正过街，紧急刹停后重新排队|红灯警示亮起，闯灯记录写进小票|前方车辆开始通行，危险动作被制止|抢行没节省时间，检查餐品后继续|路口安全指引要求停车等候|餐袋急刹晃了，重新固定并接受处理|交管提示红灯必须停，回到安全区|准备穿越时交叉车流出现，赶紧停住|倒计时还没结束，你被引导回到等待线|冲动起步导致餐袋晃动，重新确认通路|路口警示系统提醒不得抢行|斑马线仍有行人，停下并等待|红灯还亮着，抢行意图被及时拦停',8,true)]},
+ zebra:{kind:'zebra',title:'斑马线有人过街',story:'前方几位行人正走上斑马线。请在停止线前减速，确保安全通行。',choices:[
+  choice('停车等行人全部通过',1,'行人安全走完，挥手向你道谢|小朋友牵着大人的手过街，你稳稳停住|行人提着快递走完，转身点头|大家依次通过，餐袋没有晃|路口变得清爽，安全继续配送|一位爷爷顺手夸奖你的礼让|牵狗的人过完街，狗也回头看了你一眼|路人安全离开斑马线，通路恢复|行人走到安全区后你才出发|购物袋里的橘子没有掉，饭也稳稳的|你让出整个通道，路口再没拥堵|一群人依次通过，没有互相抢行|斑马线上最后一位行人走完|安全通过，顾客也发来不用着急的消息'),
+  choice('挤过去抢先通行（危险）',5,'挤行被制止，停车礼让后重新确认通路|行人尚未通过，急刹导致餐品晃动|抢先通行触发警示，等待并接受处理|有人刚走到车前，车辆及时停下|试图穿行导致路线堵住，重新礼让|警示音响起，停车确认行人安全|抢行没能省时，餐品需要复查|行人过街仍有优先通行空间，停止抢行|危险动作被拦下，重新回到等待线|前方行人停了一下，骑手紧急停车|抢行打断过街节奏，停稳并让行|系统提示斑马线不可抢行，计入违规|急于绕行导致餐袋晃，重新整理|所有行人安全通过后才恢复配送',7,true)]},
+ turn:{kind:'turn',title:'汽车突然右转',story:'左侧机动车未打转向灯，正在向右侧非机动车道转弯。不要和它争抢通行。',choices:[
+  choice('松手刹停，保持距离',1,'汽车先完成右转，通道恢复安全|司机反应过来，挥手致歉|车辆驶过后，你从原车道继续|你提前减速，免去一次紧急刹车|车转完才确认前方畅通|司机终于想起转向灯，骑手已经停稳|车头转向时你留出空间|保温袋稳稳的，等待没有白费|确认车辆驶离后安全继续|转弯车通过，路旁行人也松一口气|你停在冲突点外，等车转完|汽车离开后，非机动车道完整恢复|司机尴尬地致歉，骑手保持距离|礼让转弯车后，正常路线清晰可见'),
+  choice('从车头前抢过去（危险）',5,'车辆突然转入，急刹后检查餐袋|车头切入通道，危险穿行被拦停|餐品受震，先停车检查再处理|转弯路径和骑行路线冲突，必须等待|抢行失败，留在安全距离内等候|车辆右转速度超出预期，骑手紧急停住|饭盒晃动，需重新固定|车轮压向冲突点，骑手提前停住|你试图抢行，通路还未完全打开|突然右转造成险情，停车确认双方安全|司机驶过后才有安全间隙，重新等待|抢行导致保温袋抖动，检查包装|两条路线冲突，你必须停下来|右转车切入前方，急刹后处理餐品',10,false)]},
+ door:{kind:'door',title:'停靠车辆突然开门',story:'停靠的汽车右侧车门突然打开，侵入非机动车道。这就是常说的“开门杀”风险。',choices:[
+  choice('提前减速停稳，等待车门关闭',1,'乘客先关好门，挥手示意抱歉|车门收回，安全距离重新出现|你提前减速，没有擦到车门|司机提醒乘客先观察再开门|乘客确认安全后收好背包，关门离开|停稳后你发现车门后还有购物袋|车门关闭，原来的路线恢复|你留出距离，避免了突然碰撞|司机致歉，确认车门完全关闭|旁边路人提醒乘客观察来车|车门缓慢合上，骑手安全通过|保持距离后，餐盒也稳稳当当|你待在车门范围之外，确认安全|乘客收起打开的车门，通道恢复'),
+  choice('贴着车门冲过去（危险）',6,'急刹造成餐袋晃动，停车复查|车门突然伸入，危险穿行被制止|你紧急避让，先停稳确认双方安全|车门尚未关好，抢行反而耽搁|餐盒外袋擦到车筐，重新整理|车门打开得比预想更远，及时停住|避让时保温袋晃动，需要检查|通路还被车门阻挡，重新停车等待|贴近车门险些发生碰撞，停止穿行|车门范围超出估计，骑手紧急停下|停车确认安全后才可继续|乘客关门前，骑手重新保持距离|危险动作被及时制止，餐袋受震|车门侵入车道，急刹并检查餐品',12,false)]}
+};
+export function trafficRoadResult(kind:TrafficKind,index:number,level:number,key:string){
+ const incident=trafficIncidents[kind],base=incidentResult(incident,index,level,key);if(!base)return undefined;
+ return {...base,id:'traffic-'+kind+'-0:'+base.id,kind,plotTitle:index===0?'安全通过':kind==='signal'?'闯灯模拟处理':kind==='zebra'?'斑马线抢行':'紧急避险',cash:index===0?0:kind==='signal'?-12:kind==='zebra'?-8:0,safeChoice:index===0};
+}
 /** Police intervention is never a rewarded outcome and is canonicalized on
  * the server, like the existing dynamically triggered road incidents. */
 export function policeRoadResult(){
- return {id:'motor-police-0:checked',kind:'police' as const,plotTitle:'交警请你靠边',text:'违规占用机动车道，被交警现场教育。请在允许的路段向右回到非机动车道。',seconds:6,loss:0,violation:true,cash:-20,safeChoice:false};
+ return {id:'motor-police-0:checked',kind:'police' as const,plotTitle:'交警请你靠边',text:'违规占用机动车道或逆行，被交警现场教育。请在允许的路段向右回到非机动车道。',seconds:6,loss:0,violation:true,cash:-12,safeChoice:false};
 }
 /** Verify the chosen branch's deterministic ID; never trust client-supplied
  * narrative, penalty amounts or correctness. Movement itself remains client simulated. */
@@ -141,6 +163,12 @@ export function validateRoadEvents(raw:unknown,level:number,key:string,plotSeed=
     const results:any[]=[],seen=new Set<string>();
     for(const rec of raw){
         const id=rec?.id;if(typeof id!=='string'||seen.has(id))continue;
+        const traffic=/^traffic-(signal|zebra|turn|door)-0:[a-z]+-(\d+)-(\d+)$/.exec(id);
+        if(traffic){const kind=traffic[1] as TrafficKind,slot='traffic-'+kind+'-0';
+         if(seen.has(slot))throw Error('duplicate traffic incident');
+         const v=trafficRoadResult(kind,Number(traffic[2]),level,key+(plotSeed?'|'+plotSeed:'')+'|'+slot);
+         if(!v||v.id!==id)throw Error('invalid traffic branch');
+         seen.add(slot);seen.add(id);results.push(v);continue}
         if(id==='motor-police-0:checked'){seen.add(id);results.push(policeRoadResult());continue}
         const dyn=/^street-(football|tipsy)-0:(safe|blocked)$/.exec(id);
         if(dyn){const r=dynamicRoadResult(dyn[1] as 'football'|'tipsy',dyn[2]==='blocked');if(seen.has('street'))throw Error('duplicate street outcome');seen.add('street');seen.add(id);results.push(r);continue}

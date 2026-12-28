@@ -8,12 +8,12 @@ const {CITY_ACTORS,actorPose}=await import('../assets/scripts/CityMotion.ts');
 const {SIM_LANE,LANE,MOTOR_WORLD_X,travelWorldX,roadSeparated}=await import('../assets/scripts/Street.ts');
 function make(index=0,at=30.2,legs=[],xp=0){
  const s=C.empty();s.xp=xp;s.nextOrder=index;s.dispatch.cursor=index;let p=C.pick(s);assert.ok(C.accept(s,p.assignmentId).ok);p=C.pick(s);
- const r=new RideRun(p,xp);r.enableRoadTrip();r.trip.legs=legs;r.trip.hazards=[];r.obstacles=[];r.pickups=[];if(r.pilot)r.pilot.gates=[];
+ const r=new RideRun(p,xp);r.enableRoadTrip();r.trip.legs=legs;r.trip.hazards=[];r.trip.trafficScenes=[];r.obstacles=[];r.pickups=[];if(r.pilot)r.pilot.gates=[];
  r.eventAt=Infinity;r.distance=at/r.worldScale;r.lane=0;r.x=-SIM_LANE;return {r,s,p};
 }
 test('motor lane crossing uses curved-world adjacent lane; manual return works and violation is charged once per entry',()=>{
  for(const index of [0,3]){
-  const {r}=make(index);assert.equal(r.shift(-1),true);assert.equal(r.lane,-1);assert.equal(r.shift(-1),false);assert.equal(r.lane,-1);
+  const {r}=make(index);assert.equal(r.shift(-1),true);assert.equal(r.lane,-1);
   for(let i=0;i<12;i++)r.tick(1/60,2+i/60);
   assert.equal(r.x,-2*SIM_LANE);assert.equal(travelWorldX(r.x),MOTOR_WORLD_X);assert.equal(r.violations,1);
   const pos=r.distance*r.worldScale;assert.ok(r.motorHint.includes('违规'));
@@ -64,14 +64,14 @@ test('actual rendered car contact costs 2 seconds, reduces food quality and does
  assert.equal(r.impact?.type,'motor');assert.equal(r.lane,-1);assert.equal(r.held,false);assert.ok(r.quality<100);assert.equal(r.violations,2);assert.ok(time-r.time>2);
  const q=r.quality,v=r.violations;for(let i=0;i<20;i++)r.tick(1/60,clock+(i+1)/60);
  assert.equal(r.quality,q);assert.equal(r.violations,v);assert.equal(r.x,-2*SIM_LANE);
- assert.equal(r.shift(1),true);for(let i=0;i<12;i++)r.tick(1/60,safeClock(r));assert.equal(r.x,-SIM_LANE);
+ assert.equal(r.shift(1),true);for(let i=0;i<24;i++)r.tick(1/60,safeClock(r));assert.equal(r.x,-SIM_LANE);
 });
 test('police check is stable by assignment and actual accumulated exposure, never by frame or legal driving',async()=>{
  const {validateRoadEvents,policeRoadResult}=await import('../assets/scripts/RoadIncidents.ts');
  const {r:base,p}=make(0,30.2);
  const outcomes=[];
  for(const hz of [30,60,120]){
-  const r=new RideRun(p,0);r.enableRoadTrip();r.trip.legs=[];r.trip.hazards=[];r.obstacles=[];r.pickups=[];r.pilot.gates=[];r.eventAt=Infinity;
+  const r=new RideRun(p,0);r.enableRoadTrip();r.trip.legs=[];r.trip.hazards=[];r.trip.trafficScenes=[];r.obstacles=[];r.pickups=[];r.pilot.gates=[];r.eventAt=Infinity;
   r.distance=30.2/r.worldScale;r.lane=0;r.x=-SIM_LANE;r.shift(-1);
   let caught=false,exposed=0;
   for(let i=0;i<1800;i++){
@@ -96,7 +96,7 @@ test('motor lane incurs existing settlement penalty and cannot collect bicycle l
  const at=r.distance+.05;r.pickups=[{id:'test',at,lane:0,passed:false,collected:false}];r.pilot.gates=[{id:'test-gate',at,lane:0,kind:'single',type:'cone',passed:false}];r.obstacles=[{at,lane:0,type:'cone',hit:false,gateId:'test-gate'}];
  r.tick(.02,2);assert.equal(r.experience,0);assert.equal(r.safeGates,0);assert.equal(r.combo,0);assert.ok(r.violations>0);
  r.distance=r.order.distance;r.quality=100;r.rideSeconds=r.timing.deadline-1;
- const rec=C.settle(s,r.result(true));assert.ok(rec.penalty>=8);assert.ok(rec.violations>=1);assert.equal(s.streak,0);
+ const rec=C.settle(s,r.result(true));assert.ok(rec.penalty>=5);assert.ok(rec.violations>=1);assert.equal(s.streak,0);
 });
 
 test('police records survive a pair checkpoint; remaining exposure starts a new stage consistently after handoff',async()=>{

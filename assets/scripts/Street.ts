@@ -2,7 +2,7 @@ import {ClayMesh} from './ClayMesh';
 import type {Point} from './ClayMesh';
 
 // Three designated bicycle lanes; only open sections permit crossing into
-// the adjacent same-direction motor lane as a traffic violation.
+// motor lanes as traffic violations; the farther lane is opposing traffic.
 // Tighten the outer centers slightly to leave room for scooter mirrors and lean.
 export const CYCLE_HALF_WIDTH=2.5;
 export const LANE=1.40;
@@ -14,11 +14,13 @@ export function worldLaneX(lane:number){return (limitLane(lane)-1)*LANE}
 export function worldRideX(x:number){return limitRideX(x)*LANE/SIM_LANE}
 export const MOTOR_LANE=-1;
 export const MOTOR_WORLD_X=-4.3;
-export function limitTravelX(x:number){return Number.isFinite(x)?Math.max(-2*SIM_LANE,Math.min(SIM_LANE,x)):0}
-export function travelSimX(lane:number){return lane===MOTOR_LANE?-2*SIM_LANE:simLaneX(lane)}
+export const WRONG_LANE=-2;
+export const WRONG_WORLD_X=-7.1;
+export function limitTravelX(x:number){return Number.isFinite(x)?Math.max(-3*SIM_LANE,Math.min(SIM_LANE,x)):0}
+export function travelSimX(lane:number){return lane===WRONG_LANE?-3*SIM_LANE:lane===MOTOR_LANE?-2*SIM_LANE:simLaneX(lane)}
 export function travelWorldX(x:number){
     x=limitTravelX(x);
-    return x>=-SIM_LANE?worldRideX(x):-LANE+(MOTOR_WORLD_X+LANE)*((-x-SIM_LANE)/SIM_LANE);
+    return x>=-SIM_LANE?worldRideX(x):x>=-2*SIM_LANE?-LANE+(MOTOR_WORLD_X+LANE)*((-x-SIM_LANE)/SIM_LANE):MOTOR_WORLD_X+(WRONG_WORLD_X-MOTOR_WORLD_X)*((-x-2*SIM_LANE)/SIM_LANE);
 }
 export function motorRoadEnd(at:number){
     const span=BLOCK*BLOCKS,local=((at%span)+span)%span;
@@ -29,7 +31,7 @@ export function motorRoadEnd(at:number){
 export function ridingLean(x:number,lane:number,pilot:boolean){
     const edgeLimit=x< -LANE?7:Math.max(0,LANE-Math.abs(x))*10;
     const max=Math.min(pilot?18:11,edgeLimit);
-    return Math.max(-max,Math.min(max,(x-(lane===MOTOR_LANE?MOTOR_WORLD_X:worldLaneX(lane)))*(pilot?15:10)));
+    return Math.max(-max,Math.min(max,(x-(lane===WRONG_LANE?WRONG_WORLD_X:lane===MOTOR_LANE?MOTOR_WORLD_X:worldLaneX(lane)))*(pilot?15:10)));
 }
 export const BLOCK=12;
 export const BLOCKS=6;
@@ -465,3 +467,41 @@ export function experienceStar(){
     return m;
 }
 export function experienceShadow(){const m=new ClayMesh();m.shadow(0,.019,0,.72,.54,.28);return m}
+
+/** Roadside fixtures use native scene geometry; shared absolute incident anchor. */
+export function trafficFixture(kind:string){
+ const m=new ClayMesh();
+ if(kind==='signal'||kind==='zebra'){
+  // Marked crossing from sidewalk through the motor and cycle road; only
+  // planned on an open road, never through flexible separator posts.
+  for(let x=-8.55;x<2.45;x+=.85)m.box(0xfff7dd,x,.014,0,.50,.014,2.35,.025);
+  m.box(0xfff7dd,-3.15,.016,2.9,10.7,.018,.16,.025);
+  if(kind==='signal'){
+   m.tube(0x414d53,[[3.15,.08,1.8],[3.15,2.92,1.8]],.115,12);
+   m.box(0x26343d,3.15,2.8,1.8,.64,1.38,.39,.13,4);
+   for(const y of [2.4,2.8,3.2])m.ball(0x4b5252,3.15,y,2.014,.34,.34,.12,12);
+   m.box(0x343d42,3.15,3.48,1.99,.72,.12,.65,.06);
+  }else{
+   m.tube(0x67727a,[[2.92,.08,1.8],[2.92,2.16,1.8]],.073,10);
+   m.box(0x3473a9,2.92,2.05,1.8,.74,.74,.09,.04);
+   m.box(0xfff6e2,2.92,1.99,1.854,.49,.24,.014,.02);
+   for(let x=-.18;x<=.18;x+=.12)m.box(0x3473a9,2.92+x,1.99,1.865,.04,.24,.014);
+  }
+ }else if(kind==='checkpoint'){
+  for(const x of [2.95,3.75]){
+   m.tube(0xeaa144,[[x,.01,0],[x,.07,0]],.21,12);
+   m.tube(0xf3bb3a,[[x,.07,0],[x,.60,0]],.13,12);
+   m.tube(0xffffff,[[x,.30,0],[x,.40,0]],.121,12);
+  }
+  m.tube(0x67727a,[[3.20,0,1],[3.20,2.05,1]],.082,10);
+  m.box(0x3270a7,3.20,2.18,1,.91,.65,.08,.07);
+  m.box(0xffffff,3.20,2.18,1.05,.68,.12,.022,.025);
+  m.box(0xffffff,3.20,2.18,1.05,.12,.43,.022,.025);
+ }else{
+  // Caution paint at the approaching vehicle conflict point, not a wall.
+  for(let x=-2.25;x<2.3;x+=.8){m.box(0xffcf56,x,.015,2.8,.45,.017,.16,.02)}
+ }
+ return m;
+}
+export function trafficSignalLamp(red:boolean){const m=new ClayMesh();m.ball(red?0xf04442:0x53d477,3.15,red?3.2:2.4,2.08,.34,.34,.16,16);return m}
+export function trafficDoorLeaf(){const m=new ClayMesh();m.box(0xe8a35d,.62,.89,0,1.24,.72,.12,.09,3);m.box(0x638493,.62,1.39,0,1.12,.47,.105,.07,3);m.box(0xffe9be,.62,1.08,.07,.17,.055,.045,.025);return m}

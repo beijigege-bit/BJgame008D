@@ -8,15 +8,15 @@ const {Ledger}=await import('../server/ledger.mjs');
 test('all 27 redesigned routes have more safe collectible ribbons with persistent IDs',()=>{
  for(const order of C.orders)for(let idx=3;idx<30;idx++)for(let level=0;level<4;level++){
   const p=C.routePlan(order,idx,level);
-  assert.ok(p.pickups.length>=18&&p.pickups.length<=24);assert.equal(new Set(p.pickups.map(x=>x.id)).size,p.pickups.length);
+  assert.ok(p.pickups.length>=30&&p.pickups.length<=40);assert.equal(new Set(p.pickups.map(x=>x.id)).size,p.pickups.length);
   for(const x of p.pickups){
    assert.ok(x.lane>=0&&x.lane<3&&x.at>0&&x.at<p.pilot.parkingAt);
    assert.ok(Math.abs(x.at-p.pilot.eventAt)*p.pilot.worldScale>=20);
    assert.ok(p.obstacles.every(o=>o.lane!==x.lane||Math.abs(x.at-o.at)*p.pilot.worldScale>=4));
   }
-  for(let g=0;g<p.pickups.length/3;g++){const row=p.pickups.slice(g*3,g*3+3);assert.ok(row.every(v=>v.lane===row[0].lane));assert.ok((row[2].at-row[0].at)*p.pilot.worldScale >=(g<4?12:8.99));assert.ok(row[0].at<row[1].at&&row[1].at<row[2].at)}
+  for(let g=0;g<p.pickups.length/5;g++){const row=p.pickups.slice(g*5,g*5+5);assert.ok(row.every(v=>v.lane===row[0].lane));assert.ok((row[4].at-row[0].at)*p.pilot.worldScale >=(g<4?12:8.99));assert.deepEqual(row.map(v=>v.id.split('-').at(-1)),['0','3','1','4','2']);assert.ok(row.every((v,i)=>!i||(v.at-row[i-1].at)*p.pilot.worldScale>=2.15-1e-8));}
  }
- assert.ok(C.routePlan(C.orders[0],0,0).pickups.slice(0,3).every(p=>p.lane===1));
+ assert.ok(C.routePlan(C.orders[0],0,0).pickups.slice(0,5).every(p=>p.lane===1));
 });
 test('experience star is a valid non-circular 3D mesh with embossed arrow and mint colors',()=>{
  const m=experienceStar(),n=m.positions.length/3;

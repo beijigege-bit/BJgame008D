@@ -13,14 +13,14 @@ test('lower long order is optional at every progression/gear; restore pending no
   const first=C.pick(s,NOW),quota=C.refusalInfo(s,NOW),refresh=C.refreshInfo(s,NOW),preview=C.previewOffer(s,'normal',NOW);
   assert.equal(first.order.distance,C.orders[index].distance);assert.equal(first.index,index);
   assert.equal(preview.order.id,'O02');assert.equal(preview.order.distance,1060);assert.equal(preview.index,1);assert.ok(preview.available);
-  const plan=C.routePlan(preview.order,preview.index,gear);assert.equal(plan.timing.deadline,96);assert.equal(plan.pilot.gates.length,24);assert.equal(plan.pickups.length,42);
+  const plan=C.routePlan(preview.order,preview.index,gear);assert.equal(plan.timing.deadline,96);assert.equal(plan.pilot.gates.length,24);assert.equal(plan.pickups.length,70);
   assert.equal(C.acceptLong(s,'wrong',NOW).ok,false);assert.ok(C.acceptLong(s,first.assignmentId,NOW).ok);
   const actual=C.pick(s,NOW);assert.notEqual(actual.assignmentId,first.assignmentId);assert.equal(actual.order.distance,1060);assert.ok(actual.accepted);assert.ok(actual.order.longTrial);
   assert.equal(s.nextOrder,index);assert.equal(C.acceptLong(s,actual.assignmentId,NOW).ok,false);assert.equal(C.accept(s,first.assignmentId,NOW).ok,false);assert.equal(C.refuse(s,actual.assignmentId,NOW).ok,false);
   assert.equal(C.refresh(s,actual.assignmentId,NOW).ok,false);assert.equal(C.longOffer(s,NOW).available,false);const suspended=C.previewOffer(s,'normal',NOW);assert.ok(suspended.suspended);assert.equal(suspended.assignmentId,first.assignmentId);assert.equal(suspended.order.distance,first.order.distance);assert.equal(suspended.available,false);
   const restored=C.restore(JSON.stringify(s)),active=C.pick(restored,NOW);assert.equal(active.assignmentId,actual.assignmentId);assert.equal(active.order.distance,1060);assert.equal(active.index,1);
   const r=C.settle(restored,{id:active.assignmentId,assignmentId:active.assignmentId,orderId:active.order.id,distance:1060,complete:true,quality:100,good:true,violations:0,timingVersion:5,rideSeconds:88,experienceIds:plan.pickups.map(v=>v.id)},NOW);
-  assert.equal(r.deadline,96);assert.equal(r.distance,1060);assert.equal(r.xpPickup,42);assert.ok(r.longTrial);assert.equal(restored.nextOrder,index);assert.equal(restored.dispatch.cursor,index);
+  assert.equal(r.deadline,96);assert.equal(r.distance,1060);assert.equal(r.xpPickup,70);assert.ok(r.longTrial);assert.equal(restored.nextOrder,index);assert.equal(restored.dispatch.cursor,index);
   const pending=C.pick(restored,NOW);assert.equal(pending.assignmentId,first.assignmentId);assert.equal(pending.plotSeed,first.plotSeed);assert.equal(pending.order.id,first.order.id);assert.equal(pending.event.id,first.event.id);assert.equal(pending.accepted,false);
   assert.equal(C.refusalInfo(restored,NOW).used,quota.used);assert.equal(C.refreshInfo(restored,NOW).used,refresh.used);
  }
@@ -47,7 +47,7 @@ test('authenticated server long action uses durable unique assignment and idempo
  assert.throws(()=>db.settle(a.token,{id:primary.assignmentId,assignmentId:primary.assignmentId,orderId:primary.order.id,distance:primary.order.distance,quality:100,complete:true,violations:0}),/wrong order/);
  const ids=C.routePlan(active.order,active.index,0).pickups.map(v=>v.id),request={id:active.assignmentId,assignmentId:active.assignmentId,orderId:active.order.id,quality:100,distance:active.order.distance,violations:0,complete:true,experienceIds:ids,timingVersion:5,rideSeconds:88};
  assert.throws(()=>db.settle(a.token,{...request,id:primary.assignmentId}),/wrong long assignment/);
- const receipt=db.settle(a.token,request);assert.equal(receipt.result.deadline,96);assert.equal(receipt.result.distance,1060);assert.equal(receipt.result.xpPickup,42);assert.ok(receipt.result.longTrial);assert.ok(db.settle(a.token,request).duplicate);
+ const receipt=db.settle(a.token,request);assert.equal(receipt.result.deadline,96);assert.equal(receipt.result.distance,1060);assert.equal(receipt.result.xpPickup,70);assert.ok(receipt.result.longTrial);assert.ok(db.settle(a.token,request).duplicate);
  const snap=db.snapshot(a.token),pending=C.pick(snap.state,NOW);assert.equal(pending.assignmentId,primary.assignmentId);assert.equal(pending.plotSeed,primary.plotSeed);assert.equal(pending.accepted,false);assert.equal(snap.state.nextOrder,0);assert.equal(snap.today.orders,1);assert.equal(snap.today.refused,0);db.close();
 });
 
@@ -73,7 +73,7 @@ test('long playable route retains bicycle/electric velocity relation, real road 
   const {run,result,max}=ride(gear,hz,policy),msg=[gear,hz,policy,result,run.rideSeconds.toFixed(2),run.quality,run.experience,run.safeGates].join(' ');
   assert.equal(result,'complete',msg);assert.ok(run.quality>=75,msg);assert.equal(run.violations,0,msg);
   assert.ok(run.time>0,msg);assert.ok(max<=25.0001,msg);assert.equal(run.timing.deadline,96);assert.equal(run.pilot.gates.length,24);
-  assert.equal(run.pickups.length,42);assert.ok(run.experience>=39,msg);assert.equal(run.safeGates,24,msg);
+  assert.equal(run.pickups.length,70);assert.ok(run.experience>=65,msg);assert.equal(run.safeGates,24,msg);
   assert.ok(run.roadEvents.some(v=>v.kind==='elder'),msg);
   if(gear===0&&policy==='mixed')assert.ok(run.rideSeconds>=80&&run.rideSeconds<=100,msg);
  }

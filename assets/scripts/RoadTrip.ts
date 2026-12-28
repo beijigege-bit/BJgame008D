@@ -1,7 +1,7 @@
 import type {RideRun,Obstacle} from './RideRun';
 import {BLOCK,roadSeparated,simLaneX,worldLaneX} from './Street';
-import {gateIncidents,elderIncident,boxIncident,duckIncident,plotIncidentResult,dynamicRoadResult} from './RoadIncidents';
-import type {Incident} from './RoadIncidents';
+import {gateIncidents,elderIncident,boxIncident,duckIncident,plotIncidentResult,dynamicRoadResult,trafficIncidents,trafficRoadResult} from './RoadIncidents';
+import type {Incident,TrafficKind} from './RoadIncidents';
 
 export type District='estate'|'campus'|'country';
 export const districtName={estate:'小区内路',campus:'园区内路',country:'郊区窄道'};
@@ -16,11 +16,13 @@ function seed(s:string){let h=17;for(const c of s)h=(Math.imul(h,31)+c.charCodeA
 export type Leg={area:District,entry:number,exit:number,place:string,incident?:Incident,done:boolean,opening:number,id:string,storyGate?:boolean};
 export type HazardKind='elder'|'football'|'tipsy';
 export type Hazard={id:string,kind:HazardKind,at:number,lane:number,side:number,done:boolean};
-export type RoadOutcome={id:string,kind:'gate'|HazardKind|'box'|'duck'|'police',text:string,seconds:number,loss:number,violation:boolean,plotTitle?:string,visual?:string,cash?:number,safeChoice?:boolean};
-export type Encounter={type:'gate'|'elder'|'box'|'duck',incident:Incident,at:number,place:string,id:string,leg?:Leg,hazard?:Hazard};
+export type RoadOutcome={id:string,kind:'gate'|HazardKind|'box'|'duck'|'police'|TrafficKind,text:string,seconds:number,loss:number,violation:boolean,plotTitle?:string,visual?:string,cash?:number,safeChoice?:boolean};
+export type Encounter={type:'gate'|'elder'|'box'|'duck'|TrafficKind,incident:Incident,at:number,place:string,id:string,leg?:Leg,hazard?:Hazard,traffic?:TrafficScene};
+export type TrafficScene={kind:TrafficKind|'checkpoint';at:number;done:boolean;id:string};
 export class RoadTrip {
  legs:Leg[]=[];
  hazards:Hazard[]=[];
+ trafficScenes:TrafficScene[]=[];
  pending?:Encounter;
  private key:string;
  private stopMergePoints:number[]=[];
@@ -57,6 +59,7 @@ export class RoadTrip {
    this.legs.push({area,entry,exit,place:stop.place,incident,done,opening:done?1:0,id:'gate-'+i,storyGate:run.event.id==='E05'&&i===0&&area!=='country'});
   }
   this.planHazards(run);
+  this.planTraffic(run);
  }
  private planHazards(run:RideRun){
   const pos=run.distance*run.worldScale,end=run.order.distance*run.worldScale;
@@ -86,6 +89,42 @@ export class RoadTrip {
   const at=available[0],lane=(movement>>>11)%3,side=(movement>>>15)%2?1:-1;
   this.hazards.push({id:'street-'+kind+'-0',kind,at,lane,side,done:pos>=at});
  }
+ private planTraffic(run:RideRun){
+  const scale=run.worldScale,at0=run.distance*scale,end=run.parkingAt*scale;
+  const kinds:TrafficKind[]=['signal','zebra','turn','door'],kind=kinds[run.index%4];
+  const points=[...run.obstacles.map(o=>o.at*scale),...run.pickups.map(o=>o.at*scale)];
+  const events=[run.eventAt*scale,...this.legs.map(l=>l.entry),...this.hazards.map(h=>h.at),...(run.mode==='pair'?[60*scale,run.firstStop*scale]:[])];
+  const candidates:number[]=[];
+  for(let a=32;a<end-12;a+=1.5){
+   if(this.section(a)||this.separated(a)||this.separated(a-3)||this.separated(a+3)||events.some(v=>Math.abs(a-v)<22))continue;
+   if(points.some(v=>Math.abs(a-v)<7))continue;
+   candidates.push(a);
+  }
+  // Urgent routes have shorter uninterrupted windows. Keep true junction
+  // clearance and a minimum 4-unit gap, without rearranging their authored gates.
+  if(!candidates.length)for(let a=24;a<end-10;a+=1){
+   if(this.section(a)||this.separated(a)||this.separated(a-3)||this.separated(a+3)||events.some(v=>Math.abs(a-v)<16))continue;
+   if(points.some(v=>Math.abs(a-v)<4))continue;
+   candidates.push(a);
+  }
+  if(!candidates.length)return;
+  const ideal=end*.40;
+  candidates.sort((a,b)=>Math.abs(a-ideal)-Math.abs(b-ideal));
+  const at=candidates[0],id='traffic-'+kind+'-0';
+  this.trafficScenes.push({kind,at,id,done:at0>=at||run.roadEvents.some(v=>v.id.startsWith(id+':'))});
+  // A real roadside officer is visible on another clear street segment. A
+  // legal rider passes without interruption; only actual motor exposure stops.
+  const other=candidates.filter(v=>Math.abs(v-at)>30);
+  if(!other.length)for(let x=30;x<end-12;x+=3){
+   // Officer stands off the road, so this can use the protected section too.
+   if(!this.section(x)&&Math.abs(x-at)>22&&events.every(v=>Math.abs(x-v)>13))other.push(x);
+  }
+  const checkpoint=other.sort((a,b)=>Math.abs(a-end*.67)-Math.abs(b-end*.67))[0];
+  if(checkpoint!==undefined)this.trafficScenes.push({kind:'checkpoint',at:checkpoint,id:'traffic-checkpoint-0',done:at0>=checkpoint});
+ }
+ approachingTraffic(at:number){return this.trafficScenes.filter(h=>!h.done&&h.at>=at&&h.at-at<25).sort((a,b)=>a.at-b.at)[0]}
+ trafficHint(at:number){const h=this.approachingTraffic(at);if(!h)return '';return {signal:'前方红灯 · 停车等候',zebra:'斑马线 · 减速礼让',turn:'汽车突然右转 · 保持距离',door:'前方车辆开门 · 保持距离',checkpoint:'前方交警 · 依法通行'}[h.kind]}
+ trafficBlocksTraffic(at:number){return this.trafficScenes.some(h=>!h.done&&h.kind!=='checkpoint'&&Math.abs(h.at-at)<8)}
  /** Open a marked merging tile ahead of a real road terminus. The same
   * test drives street meshes and crossing rules; no invisible divider gap. */
  mergeTile(at:number){
@@ -104,7 +143,7 @@ export class RoadTrip {
  }
  /** Only choices stop the clock while reading. Road actors are checked by RideRun,
   * not by the renderer, and cannot charge the same point twice. */
- advance(at:number,previous=at){
+ advance(at:number,previous=at,run?:RideRun){
   if(this.pending)return;
   for(const leg of this.legs){
    if(leg.done||leg.area==='country')continue;
@@ -113,6 +152,11 @@ export class RoadTrip {
     this.pending={type:'gate',incident:leg.incident,at:leg.entry,place:leg.place,id:leg.id,leg};return;
    }
    if(at>=leg.entry){leg.done=true;leg.opening=1}
+  }
+  for(const t of this.trafficScenes){
+   if(t.done||at<t.at-5||at>t.at+.5||previous>t.at-5+.1)continue;
+   if(t.kind==='checkpoint'){t.done=true;run?.interceptPolice();if(run?.roadEvents.some(v=>v.kind==='police'))return;continue}
+   this.pending={type:t.kind,incident:trafficIncidents[t.kind],at:t.at,place:'交通安全',id:t.id,traffic:t};return;
   }
   const h=this.hazards.find(h=>h.kind==='elder'&&!h.done&&at>=h.at-4&&at<h.at+.5&&previous<=h.at-4+.1);
   if(h)this.pending={type:'elder',incident:elderIncident,at:h.at,place:'道路礼让',id:h.id,hazard:h};
@@ -130,12 +174,13 @@ export class RoadTrip {
  }
  confirmStoryGate(){const l=this.legs.find(l=>l.storyGate&&!l.done);if(l)l.done=true}
  choose(run:RideRun,index:number){
-  const p=this.pending;if(!p||p.leg?.done||p.hazard?.done)return;
-  const v=plotIncidentResult(p.incident,index,run.gearLevel,run.plotKey+'|'+p.id);if(!v)return;
+  const p=this.pending;if(!p||p.leg?.done||p.hazard?.done||p.traffic?.done)return;
+  const v=p.traffic?trafficRoadResult(p.type as TrafficKind,index,run.gearLevel,run.plotKey+'|'+p.id):plotIncidentResult(p.incident,index,run.gearLevel,run.plotKey+'|'+p.id);if(!v)return;
   if(p.leg)p.leg.done=true;
   if(p.hazard)p.hazard.done=true;
+  if(p.traffic)p.traffic.done=true;
   this.pending=undefined;
-  const outcome:RoadOutcome={...v,id:p.id+':'+v.id,kind:p.type,text:v.text};
+  const outcome:RoadOutcome={...v,id:p.traffic?v.id:p.id+':'+v.id,kind:p.type,text:v.text};
   run.applyRoadOutcome(outcome);run.held=false;run.speed=0;
   return outcome;
  }

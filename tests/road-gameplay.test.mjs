@@ -73,7 +73,7 @@ test('football and tipsy hazards use actual player speed and lateral position, n
 test('clean unboosted delivery has only one second spare; real delay causes late fee, legal boost recovers it',()=>{
  const a=offer(0),clean=safeController(a.s,a.p,false,false);assert.equal(clean.result,'complete');assert.ok(clean.run.time+clean.run.eventDelay>.9&&clean.run.time+clean.run.eventDelay<1.1);
  const b=offer(0),late=safeController(b.s,b.p,false,true);assert.equal(late.result,'complete');assert.ok(late.run.roadEvents.some(v=>v.kind==='gate'));const expected=Math.max(0,Math.ceil(late.run.eventDelay+late.run.roadEvents.reduce((a,v)=>a+v.seconds,0)-1-1e-6));assert.ok(late.run.overtime>=expected&&late.run.overtime<=expected+2);
- const lr=C.settle(b.s,late.run.result(true));assert.ok(lr.complete);assert.equal(lr.lateSeconds,late.run.overtime);assert.equal(lr.roadEvents.length,1);assert.equal(C.stats(b.s).late,lr.lateSeconds>0?1:0);
+ const lr=C.settle(b.s,late.run.result(true));assert.ok(lr.complete);assert.equal(lr.lateSeconds,late.run.overtime);assert.ok(lr.roadEvents.some(v=>v.kind==='gate')&&lr.roadEvents.some(v=>v.kind==='signal'));assert.equal(C.stats(b.s).late,lr.lateSeconds>0?1:0);
  const c=offer(0),on=safeController(c.s,c.p,true,true);assert.equal(on.result,'complete');assert.ok(on.run.time>0);assert.ok(on.run.roadEvents.length);assert.equal(C.settle(c.s,on.run.result(true)).latePenalty,0);
 });
 test('every actual route offers safe acceleration recovery, across 30 normal templates, urgent and pair modes, four gear tiers',()=>{

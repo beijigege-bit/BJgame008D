@@ -7,6 +7,7 @@ import {GAME_TITLE} from './RiderBrand';
 export {GAME_TITLE} from './RiderBrand';
 import {canvasCrop,drawReport,POSTER_WIDTH,reportHeight} from './RiderShareArt';
 import type {Crop,ReportArt} from './RiderShareArt';
+import {FRIEND_INCOME_KEY,FRIEND_RANK_SCOPE,FRIEND_RANK_WIDTH,FRIEND_RANK_HEIGHT} from './RiderRank';
 export type {RecordResult} from './DouyinRecorder';
 
 export type Channel='wechat'|'douyin'|'web'|'other';
@@ -38,6 +39,7 @@ type Ad={
  onClose(cb:(r?:{isEnded?:boolean})=>void):void;offClose?(cb:(r?:{isEnded?:boolean})=>void):void;
  onError(cb:(e:unknown)=>void):void;offError?(cb:(e:unknown)=>void):void;destroy?():void;
 };
+type OpenRankContext={canvas?:{width:number;height:number};postMessage(message:Record<string,unknown>):void};
 type Host={
  shareAppMessage?(o:ShareInfo):void;
  onShareAppMessage?(cb:()=>ShareInfo):void;offShareAppMessage?(cb:()=>ShareInfo):void;
@@ -55,6 +57,13 @@ type Host={
  createPageManager?():PageManager;
  createGridGamePanel?(o:{gridCount:'nine'}):GridPanel;
  createCanvas?():CanvasHost;
+ getOpenDataContext?():OpenRankContext;
+ setUserCloudStorage?(o:NativeCallback&{KVDataList:{key:string;value:string}[]}):void;
+ getSetting?(o:NativeCallback):void;
+ authorize?(o:NativeCallback&{scope:string}):void;
+ openSetting?(o:NativeCallback):void;
+ getPrivacySetting?(o:NativeCallback):void;
+ requirePrivacyAuthorize?(o:NativeCallback):void;
  showShareImageMenu?(o:NativeCallback&{path:string}):void;
  previewImage?(o:NativeCallback&{urls:string[];current?:string}):void;
  saveImageToPhotosAlbum?(o:NativeCallback&{filePath:string}):void;
@@ -79,7 +88,7 @@ export class RiderPlatform{
  private host:Host|undefined;readonly channel:Channel;private storage:Store;
  private shareHandler?:()=>ShareInfo;
  private cancelAd?:()=>void;
- private disposed=false;
+ private disposed=false;private rankLastScore:number|undefined;private rankSync:Promise<boolean>|null=null;private rankWanted:number|undefined;private rankVisible=false;
  private cancelRating?:()=>void;private gridPanel?:GridPanel;
  constructor(channel:Channel,host:Host|undefined,storage:Store,config=CHANNEL_CONFIG[channel]){
   this.channel=channel;this.storage=storage;
@@ -147,6 +156,66 @@ export class RiderPlatform{
    timer=setTimeout(()=>done(false),timeout);
    try{invoke({success:()=>done(true),fail:()=>done(false)})}catch{done(false)}
   });
+ }
+ /** Native WeChat friend leaderboard: only the game score leaves main context.
+  * All relationship/nickname data remains inside the platform open data context. */
+ get canFriendRank(){return !this.disposed&&this.channel==='wechat'&&typeof this.host?.getOpenDataContext==='function'&&typeof this.host?.setUserCloudStorage==='function'&&typeof this.host?.getSetting==='function'&&typeof this.host?.authorize==='function'}
+ get friendRankOptedIn(){return this.get('rider-friend-rank-opt-in')==='1'}
+ private rankRead(invoke:(cb:NativeCallback)=>void,timeout=10000):Promise<any>{
+  return new Promise(resolve=>{let done=false;const finish=(v:any)=>{if(done)return;done=true;clearTimeout(timer);resolve(v)};const timer=setTimeout(()=>finish(null),timeout);
+   try{invoke({success:finish,fail:()=>finish(null)})}catch{finish(null)}
+  });
+ }
+ async friendRankAuthorization(settings=false):Promise<boolean>{
+  if(!this.canFriendRank)return false;
+  const h=this.host!;
+  if(h.getPrivacySetting){
+   const privacy=await this.rankRead(cb=>h.getPrivacySetting!(cb));
+   if(!privacy)return false;
+   if(privacy.needAuthorization&&(!h.requirePrivacyAuthorize||!await this.nativeBool(cb=>h.requirePrivacyAuthorize!(cb),90000)))return false;
+  }
+  let value=await this.rankRead(cb=>h.getSetting!(cb));if(!value||this.disposed)return false;
+  const scope=value.authSetting?.[FRIEND_RANK_SCOPE];
+  if(scope===false&&settings&&h.openSetting)value=await this.rankRead(cb=>h.openSetting!(cb),90000);
+  else if(scope!==true&&scope!==false){
+   if(await this.nativeBool(cb=>h.authorize!({...cb,scope:FRIEND_RANK_SCOPE}),90000))value={authSetting:{[FRIEND_RANK_SCOPE]:true}};
+   else return false;
+  }
+  if(this.disposed||value?.authSetting?.[FRIEND_RANK_SCOPE]!==true)return false;
+  try{this.set('rider-friend-rank-opt-in','1')}catch{return false}
+  return true;
+ }
+ /** No permission prompt in the background; upload only after an explicit
+  * player opt-in and while friend scope is still authorized. Coalesce scores. */
+ async syncFriendIncome(value:number):Promise<boolean>{
+  if(!this.canFriendRank||!this.friendRankOptedIn||!Number.isFinite(value))return false;
+  this.rankWanted=Math.round(Math.max(-1e9,Math.min(1e9,value)));
+  if(this.rankSync)return this.rankSync;
+  this.rankSync=(async()=>{
+   const h=this.host!;
+   const setting=await this.rankRead(cb=>h.getSetting!(cb));
+   if(this.disposed||setting?.authSetting?.[FRIEND_RANK_SCOPE]!==true)return false;
+   while(this.rankWanted!==this.rankLastScore){
+    if(this.disposed||!this.friendRankOptedIn||this.rankWanted===undefined)return false;
+    const score=this.rankWanted,ok=await this.nativeBool(cb=>h.setUserCloudStorage!({...cb,KVDataList:[{key:FRIEND_INCOME_KEY,value:String(score)}]}));
+    if(!ok)return false;
+    this.rankLastScore=score;
+   }
+   return true;
+  })();
+  try{return await this.rankSync}finally{this.rankSync=null}
+ }
+ showFriendIncome(score:number){
+  if(!this.canFriendRank||!this.friendRankOptedIn)return null;
+  try{const ctx=this.host!.getOpenDataContext!();if(!ctx?.canvas)return null;
+   ctx.canvas.width=FRIEND_RANK_WIDTH;ctx.canvas.height=FRIEND_RANK_HEIGHT;
+   ctx.postMessage({type:'riderShowIncomeRank',myIncome:Math.round(Number.isFinite(score)?score:0),width:FRIEND_RANK_WIDTH,height:FRIEND_RANK_HEIGHT});
+   this.rankVisible=true;return ctx.canvas;
+  }catch{return null}
+ }
+ hideFriendIncome(){
+  if(!this.rankVisible)return;this.rankVisible=false;
+  try{this.host?.getOpenDataContext?.().postMessage({type:'riderHideIncomeRank'})}catch{}
  }
  favorite():Promise<boolean>{return this.canFavorite?this.nativeBool(cb=>this.host!.showFavoriteGuide!({...cb,type:'customize'}),90000):Promise.resolve(false)}
  shortcut():Promise<boolean>{return this.canShortcut?this.nativeBool(cb=>this.host!.addShortcut!(cb),90000):Promise.resolve(false)}
@@ -315,7 +384,7 @@ export class RiderPlatform{
   });
  }
  dispose(){
-  this.disposed=true;this.cancelAd?.();this.removeGrid();
+  this.hideFriendIncome();this.disposed=true;this.cancelAd?.();this.removeGrid();
   this.cancelRating?.();
   if(this.shareHandler)try{this.host?.offShareAppMessage?.(this.shareHandler)}catch{}
   this.shareHandler=undefined;
