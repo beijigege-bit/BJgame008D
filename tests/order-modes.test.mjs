@@ -33,13 +33,13 @@ test('mode selection unlocks only after three onboarding slots; accepted modes a
  assert.equal(q.mode,'pair');assert.equal(q.secondary.id,p.secondary.id);assert.notEqual(q.base.place,q.secondary.place);assert.notEqual(q.base.shop,q.secondary.shop);
  assert.equal(q.saved,q.base.distance+q.secondary.distance-q.order.distance);assert.ok(q.saved>0);assert.ok(C.previewOffer(copy,'pair'));assert.equal(C.pick(copy).assignmentId,p.assignmentId);
 });
-test('all system templates support legal urgent and two-stop paired routes; safe coasting completes within real timer',()=>{
+test('all system templates support legal urgent and two-stop paired routes; safe delivery remains feasible after stochastic event costs',()=>{
  for(let i=0;i<30;i++)for(const [mode,xps] of [['urgent',[65,175,360]],['pair',[175,360]]])for(const xp of xps)for(const boost of [false,true]){
   const s=state(3,xp,i),p=choose(s,mode),{run,result,pickups,handoffs}=simulate(s,p,boost);
   const msg=i+' '+mode+' '+xp+' '+boost+' q='+run.quality+' t='+run.rideSeconds.toFixed(2)+' left='+run.time;
-  assert.equal(result,'complete',msg);assert.ok(run.quality>=90,msg);assert.ok(run.time>0,msg);
+  assert.equal(result,'complete',msg);assert.ok(run.quality>=90,msg);assert.ok(run.time>-run.timing.grace,msg);if(boost)assert.ok(run.time>0,msg);
   assert.equal(pickups,mode==='pair'?1:0,msg);assert.equal(handoffs,mode==='pair'?1:0,msg);
-  const r=C.settle(s,run.result(true));assert.equal(r.deliveredCount,mode==='pair'?2:1,msg);assert.equal(r.modeBonus,p.bonus,msg);
+  const r=C.settle(s,run.result(true));assert.equal(r.deliveredCount,mode==='pair'?2:1,msg);assert.equal(r.modeBonus,r.lateSeconds===0&&r.quality>=90&&(!r.firstDelivered||r.firstQuality>=90)?p.bonus:0,msg);
   assert.equal(C.stats(s).orders,mode==='pair'?2:1);assert.equal(s.nextOrder,4);assert.equal(s.xp,xp+r.xp);
  }
 });

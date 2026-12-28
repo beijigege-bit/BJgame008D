@@ -39,9 +39,9 @@ export const gateIncidents:Incident[]=[
 
 /** Independent road event: elderly pedestrian has priority, unsafe crossing is blocked. */
 export const elderIncident:Incident={kind:'elder',title:'奶奶要过马路',story:'奶奶提着买菜袋，正要穿过前方非机动车道。请先停稳、确认她安全通过。',choices:[
-    choice('停车礼让，等她通过',4,'奶奶安全过了马路，回头给你竖了个大拇指|她拎着一袋葱走过，葱摇成了今天第一面胜利旗|奶奶走完说汤要是洒了算不算提前给路边树浇水？两位都笑了，安全通过|奶奶到对面才拍了拍手腕：今天的步数目标是买完菜，不是竞速破纪录|奶奶挥挥手，身后的买菜袋随着脚步晃得像小钟摆|奶奶到安全区域才掏出购物清单，盯着“买葱”两字又看了看手里三捆葱|奶奶安全通过后说真不错，今天的菜和你的饭都不洒|她过完路抚平菜袋，露出里面一棵比整个袋子都想出头的大白菜|奶奶礼貌道谢，看看计步器：买了一次菜，完成了一项支线任务|她走到路边才整理帽子，原来风把帽檐吹歪了|奶奶到了对面回头竖起拇指，又低头看菜篮：土豆今天也给你五星好评|她到对面后拿出老花镜，发现买菜清单上还写着买葱|奶奶让你别着急，刚买的鸡蛋也是怕晃的|她过街成功后像过了自己的一小关，也给你送来一声谢谢'),
+    choice('减速避让，确认安全再走',4,'奶奶安全过了马路，回头给你竖了个大拇指|她拎着一袋葱走过，葱摇成了今天第一面胜利旗|奶奶走完说汤要是洒了算不算提前给路边树浇水？两位都笑了，安全通过|奶奶到对面才拍了拍手腕：今天的步数目标是买完菜，不是竞速破纪录|奶奶挥挥手，身后的买菜袋随着脚步晃得像小钟摆|奶奶到安全区域才掏出购物清单，盯着“买葱”两字又看了看手里三捆葱|奶奶安全通过后说真不错，今天的菜和你的饭都不洒|她过完路抚平菜袋，露出里面一棵比整个袋子都想出头的大白菜|奶奶礼貌道谢，看看计步器：买了一次菜，完成了一项支线任务|她走到路边才整理帽子，原来风把帽檐吹歪了|奶奶到了对面回头竖起拇指，又低头看菜篮：土豆今天也给你五星好评|她到对面后拿出老花镜，发现买菜清单上还写着买葱|奶奶让你别着急，刚买的鸡蛋也是怕晃的|她过街成功后像过了自己的一小关，也给你送来一声谢谢'),
     choice('停稳，礼貌示意慢慢过',5,'奶奶放心点头，说自己还以为遇到了交通志愿者|她看清你的手势才慢步过去，笑说今天的礼让特别有仪式感|奶奶摆手表示明白，过完还把菜袋里的菜叶扶正|她走到安全区域后对你说慢点好，饭到了人也到了|奶奶看见礼让动作后笑起来，过路过程像一场友好接力|她指指旁边的斑马线，确认你也看清后才安全通行|奶奶安全到达后也比了个暂停手势，说你像个交警预备队，她今天只是买菜演习|她走到对面才把购物袋换了只手，还给你一个感谢眼神|奶奶说年轻人有耐心，刚才的手势比她的老花镜还清楚|奶奶看懂手势安全通过，忍不住拍拍菜袋：别紧张，今天不坐刺激项目|奶奶到对面才找钥匙，掏出来先看一眼：这串怎么比保温袋还沉|奶奶说最近练步行，这次算第一次解锁双人合作过街成就|她在对面安全站定，给你的保温袋也夸了一句乖|奶奶过完路比了个赞，说原本买的是西红柿，没想到顺便收获了一份安心'),
-    choice('试图从旁边抢过（危险）',8,'安全系统及时拦停，车筐晃了晃，得让奶奶先过去再检查餐品|系统阻止危险抢行，奶奶安全通过后你收到文明骑行提醒|车辆自动停稳，保温袋轻轻一颤，恢复前还得重新确认餐品|危险动作被拦住，计时提示抢行不但没省时间反而要多等|系统制动并提示礼让行人，奶奶平安走过后才能继续|试图绕行被安全引导制止，餐袋晃动后补了一次检查|路线指引变成红色停靠提示，等待奶奶通过后才恢复|抢行意图触发安全提示，模拟扣减后你必须停住等待|保护行人功能启动，车辆在安全距离内停下，请重新确认通路|违规尝试被锁定，奶奶安全走完，餐品状态已记录损耗|警示音提醒行人优先，车辆停止，礼让后再重新出发|系统及时阻止抢行，保温袋状态提醒你这可不是加速的路段|安全保护生效，尝试抢过去的时间反倒耗在重新确认餐品上|危险操作被拦停，奶奶安然通过，配送记录记下了一次不规范尝试',10,true)
+    choice('直接冲过去（危险）',8,'安全系统及时拦停，车筐晃了晃，得让奶奶先过去再检查餐品|系统阻止危险抢行，奶奶安全通过后你收到文明骑行提醒|车辆自动停稳，保温袋轻轻一颤，恢复前还得重新确认餐品|危险动作被拦住，计时提示抢行不但没省时间反而要多等|系统制动并提示礼让行人，奶奶平安走过后才能继续|试图绕行被安全引导制止，餐袋晃动后补了一次检查|路线指引变成红色停靠提示，等待奶奶通过后才恢复|抢行意图触发安全提示，模拟扣减后你必须停住等待|保护行人功能启动，车辆在安全距离内停下，请重新确认通路|违规尝试被锁定，奶奶安全走完，餐品状态已记录损耗|警示音提醒行人优先，车辆停止，礼让后再重新出发|系统及时阻止抢行，保温袋状态提醒你这可不是加速的路段|安全保护生效，尝试抢过去的时间反倒耗在重新确认餐品上|危险操作被拦停，奶奶安然通过，配送记录记下了一次不规范尝试',10,true)
 ]};
 
 /** Actual lane impacts, separate from gate or scheduled roadside events. Each
@@ -75,6 +75,53 @@ export function incidentResult(incident:Incident,index:number,level:number,seed:
     return {id:incident.kind+'-'+index+'-'+(i+1),text:c.results[i],seconds:c.seconds,loss:c.loss,violation:c.violation};
 }
 
+// V2 Road choices: same selection can change the actual scene, cost and receipt.
+// Slot order stays stable as advanced riders unlock extra twists.
+const ROAD_PLOT:Record<string,string>={
+ elder:'奶奶摆手让你先走~她已经安全走到路边，挥手示意你继续|奶奶居然是竞走冠军~刚确认安全，她迈着飞快的小碎步走到对面|买菜途中遇见粉丝~奶奶认出你刚送的餐，感谢你停车等候|奶奶的菜篮有惊喜~她在安全区发现你没碰到菜，送来模拟感谢|一棵葱掉了~奶奶慢慢捡回葱，等她回到安全区|奶奶忽然忘了买什么~她回头看购物单，骑手继续等|菜篮翻了~奶奶转身时踉跄，骑手紧急停住，菜篮碰了车筐，帮忙清理|好心也有意外~你已减速避让，奶奶向后失衡滑坐路边，车篮与购物袋轻触。协助检查并产生模拟赔付|奶奶比导航还熟~她在对面站稳，顺手指了合规近路|拐杖原来是道具~她在安全区演练广场舞节目，多等一会儿|奶奶突然扔下拐杖~她安全跑回路边捡孙子的玩具，原来步法练得很熟|购物袋碰翻了~避让时奶奶忽然回头踩滑，购物袋掉落，安全处理并产生模拟赔付|奶奶有个急事~她安全走完才发现菜篮里是给孙子的生日礼物，开心道谢|土豆滚成一排~篮子倾斜，土豆滚到车筐旁，停稳并清理',
+ box:'只有空气~箱子里是一箱空缓冲袋，箱主说不用收拾太久|快递套娃~大箱里套了五个小箱，最小的只有一颗糖|纸箱模型被救~箱主发现作品没坏，主动感谢|原来是回收纸箱~箱主谢你帮忙移到回收点|纸箱滚成队列~好多小箱滚开，你停好逐个拾回|胶带粘在车筐上~箱主过来揭掉胶带，耽搁片刻|箱中纸杯飞出来~杯子碰到餐袋外层，重新整理|道具纸箱压坏了~箱主检查被压坏的展览道具，模拟赔偿|箱主当场折好箱子~他把箱子折成薄薄一片|盒子里竟有弹簧~箱盖弹开，又要把它盖上|最大的箱子最轻~空箱被风吹跑，箱主抱住它哈哈大笑|快递里是易碎模型~检查后发现模型零件坏了，模拟赔付|箱主送来包装补贴~你帮助整理，箱主主动感谢|纸盒里的饮料洒了~清理纸盒，复查餐品',
+ duck:'嘎一声撤诉~它安然无恙，甩甩翅膀回安全区|鸭子后退两步~它自己走回饭盆旁，骑手确认后离开|鸭鸭经理给星~饲主看它平安，笑着感谢你的处理|鸭子走秀~饲主把鸭子领到安全区并送来模拟感谢|鸭子堵路控诉~它嘎嘎叫了半天才被引开|一整排鸭子来了~鸭群在路边集合，等饲主带走|鸭子甩了一身水~水花溅到外袋，骑手整理后继续|鸭子的盆倒了~它撞翻饲料盆，饲主确认动物没受伤并处理模拟补偿|鸭友催它回家~两只鸭互相呼唤，平安离开|鸭子走错院子~饲主找了一会才领回|鸭鸭投诉大会~它对着自己的倒影嘎个不停，终于回窝|饲料袋被碰破~鸭子完好无伤，清理撒落饲料并模拟赔付|饲主感谢耐心~把鸭群带回安全区并主动致谢|鸭掌带来水花~路边水花让包装湿了一点，重新检查',
+ guard:'门卫认识订单~核对后秒放行|门卫替你找到楼号~直接指到合法配送区|门卫原来也是顾客~核验后他顺便感谢你等候|岗亭给你点赞~登记无误，居民发来感谢|登记本写满~门卫找下一本才放行|顾客手机没信号~人工确认后通行|保温袋碰到登记架~停稳检查餐品|登记板被碰坏~协商处理模拟财物补偿|顾客下来接了~核对本人免去绕行|物业刚换门号~门卫重新指路|门卫把餐袋当访客~纠正登记，全场笑了|门口物件倒了~现场清理后模拟赔付|门卫指了安全配送道~顾客主动感谢|岗亭水杯倾了~先清理包装再通行',
+ reader:'人脸机认出了保温袋~人工确定凭证后立即通行|读码机器忽然醒了~凭证有效，闸杆抬起|门禁给饭袋发欢迎语~居民笑着感谢|人工核验超快~物业奖励你的耐心|机器进入更新模式~稍等人工接手|识别框卡住~重新扫描|扫码牌突然掉下来~餐袋轻晃|读码机旁支架倒了~安全处理模拟赔付|门禁语音终于改口~核验成功|机器识别了自己的二维码~重新调试|AI向袋子鞠躬~原来开错访客模式|设备旁的牌碰坏~模拟处理财物损失|顾客在岗亭~当场确认并感谢|机器打印一长卷~收拾后检查餐袋',
+ mic:'岗亭广播突然放行~门卫核验后关掉广播|门卫的麦克风恢复~登记成功|广播夸你守规矩~顾客听见后感谢|对讲机接通顾客~确认后直接送达|话筒没电~门卫换电池|对讲机串台~联系正确楼栋|话筒架晃到车筐~先检查餐袋|话筒架落地~处理模拟财物补偿|备用对讲机响了~人工登记成功|顾客电话在会议中~等消息确认|广播里传来早餐叫号~原来切错频道|岗亭线缆杂物散落~清理并模拟付费|居民帮忙核验~主动致谢|纸登记单被风吹散~收拾并检查餐品',
+ pass:'访客码一秒通过~门卫扬起手势放行|顾客已在入口~本人确认接餐|物业做了快捷登记~顾客感谢你配合|通行证夹在备注~核对成功并收到感谢|访客码过期~重新申请正确码|访客机吐空白票~人工登记|票机纸卷碰了餐袋~整理包装|证件架被撞歪~处理模拟财物赔付|门卫找到有效凭证~顺利进入|临时证需要核对~多等片刻|原来通行证是食堂饭票~纠正后大家笑了|临时卡外壳破了~模拟补偿|工作人员熟悉流程~配合后主动感谢|证件单散了一地~整理并检查餐袋',
+ shift:'新旧门卫同时放行~核对完成立刻进|换班交接已办完~有效登记直接通过|门卫感谢耐心~居民送来模拟感谢|交接单秒找到~顾客主动感谢|上班门卫找钥匙~稍等片刻|换班登记不一致~人工核对|交接箱歪了~整理餐袋|交接文件盒碰坏~模拟处理赔付|备用门卫到岗~核对后正常进入|交接本落在另一桌~等待登记|两位门卫用同一个名字~原来是同姓，核验后放行|交接物品散落~安全清理模拟扣赔|物业协助核验~居民表示感谢|门卫水壶盖掉了~检查餐袋',
+ directory:'新楼栋写在牌上~一眼找到合法入口|物业贴好了地图~核对后立刻走|居民夸你没猜路~主动感谢|顾客本人下楼~确认接餐并感谢|新旧楼号冲突~门卫重新查表|地图朝反了~人工确认正确方向|地图牌突然倒下~停稳检查餐袋|标牌支架碰坏~模拟财物补偿|正确楼号在背面~翻过牌子顺利通过|两栋楼号像双胞胎~重新核实|地图上原来画的是回收站~全场方向感失灵，重新核对|纸地图落进水坑~换新并模拟补偿|物业提供配送路线~顾客感谢你守规矩|地图架晃到外袋~检查后通行'
+};
+const ROAD_PROFILE:[string,number,number,number][]=[
+ ['quick',0,0,0],['quick',1,0,0],['tip',1,0,6],['tip',2,0,4],
+ ['delay',3,0,0],['delay',4,0,0],['spill',4,5,0],['claim',6,6,-45],
+ ['quick',0,0,0],['delay',3,0,0],['twist',1,0,0],['claim',7,8,-75],
+ ['tip',1,0,10],['spill',4,7,0]
+];
+const ROAD_SAFE=[26,17,7,6,10,8,3,2,16,8,8,1,3,2];
+const ROAD_RISK=[1,1,1,1,9,12,19,31,1,10,2,24,1,18];
+export type PlotRoadResult=Result&{plotTitle:string;visual:string;cash:number;weight:number;safeChoice:boolean};
+export function plotIncidentResults(incident:Incident,index:number,level:number,seed:string):PlotRoadResult[]{
+ const choice=incident.choices[index],row=ROAD_PLOT[incident.kind];if(!choice||!row)return [];
+ const tier=Math.max(0,Math.min(3,Math.floor(level)||0)),safeChoice=!choice.violation;
+ // Avoidance can still end in an unlucky mishap. Reckless intent can produce
+ // a ridiculous near-miss, but never faster travel, cash or a reward.
+ return row.split('|').slice(0,RESULT_COUNTS[tier]).map((beat,i)=>{
+  let [title,text]=beat.split('~');const [visual,seconds0,loss0,amount0]=ROAD_PROFILE[i];
+  let seconds=safeChoice?seconds0+(index===1?1:0):5+seconds0,loss=safeChoice?loss0:4+loss0+i%2,amount=amount0;
+  if(incident.kind==='elder'){
+   if(visual==='claim'){amount=-(safeChoice?120:180);title=safeChoice?(i===7?'避让也翻车！':'菜篮飞啦！'):(i===7?'模拟碰擦事故':'急刹没躲过');text=safeChoice?(i===7?'你减速避让时奶奶忽然向后踉跄，菜篮碰到车筐，她滑坐在路边。协助检查、联系处理，产生游戏模拟赔付。':'她忽然转身，购物袋滚到骑行道，停车后发现菜品摔坏，协助处理并模拟赔付。'):(i===7?'危险抢行导致模拟轻微碰擦，车辆紧急停住。协助检查与处理，出现游戏模拟赔付。':'急停时购物袋被碰翻，骑手确认奶奶安全并处理游戏模拟损失。')}
+   if(!safeChoice&&['quick','tip','twist'].includes(visual)){if(i===0){title='拐杖都飞了！';text='奶奶吓得把拐杖丢到路边，飞快跑回安全区。原来她是广场舞领队！'}else if(i===10){title='广场舞隐藏高手！';text='奶奶一个夸张的转身动作，退回人行道。安全站稳后才拍拍菜篮。'}else{text='危险抢行被拦停，奶奶安全回到路边。'+text}text+=' 危险行为仍记一次。';amount=0;loss=4+i%2}
+   if(!safeChoice&&!['quick','tip','twist','claim'].includes(visual))text='危险抢行被及时拦停。'+text;
+  }
+  if(!safeChoice&&amount>0)amount=0;
+  const spread=hash(seed+'|amount|'+incident.kind+'|'+index+'|'+i)%7;
+  const cash=amount===0?0:Math.sign(amount)*Math.round((Math.abs(amount)+spread*(amount<0?(incident.kind==='elder'?30:5):1))*[1,1.35,1.8,2.3][tier]);
+  return {id:'P-'+incident.kind+'-'+index+'-'+(i+1),plotTitle:title,text,visual:incident.kind==='elder'?(visual==='claim'?'elderClaim':!safeChoice&&['quick','tip','twist'].includes(visual)?'elderRun':visual):visual,cash,seconds,loss,violation:!safeChoice,safeChoice,weight:safeChoice?(index===1&&['spill','claim'].includes(visual)?Math.max(1,Math.floor(ROAD_SAFE[i]/2)):ROAD_SAFE[i]):ROAD_RISK[i]};
+ });
+}
+export function plotIncidentResult(incident:Incident,index:number,level:number,seed:string){
+ const pool=plotIncidentResults(incident,index,level,seed);if(!pool.length)return undefined;
+ let draw=hash(seed+'|plot|'+incident.kind+'|'+index)%pool.reduce((a,b)=>a+b.weight,0);
+ for(const v of pool){if(draw<v.weight)return v;draw-=v.weight}return pool[0];
+}
+
 /** Shared canonical dynamic response: no injury depiction, emergency braking
  * happens before contact. The renderer and server agree on exact receipt data. */
 export function dynamicRoadResult(kind:'football'|'tipsy',blocked:boolean){
@@ -83,7 +130,7 @@ export function dynamicRoadResult(kind:'football'|'tipsy',blocked:boolean){
 }
 /** Verify the chosen branch's deterministic ID; never trust client-supplied
  * narrative, penalty amounts or correctness. Movement itself remains client simulated. */
-export function validateRoadEvents(raw:unknown,level:number,key:string){
+export function validateRoadEvents(raw:unknown,level:number,key:string,plotSeed=''){
     if(raw===undefined||raw===null)return [];
     if(!Array.isArray(raw)||raw.length>12)throw Error('invalid road outcomes');
     const results:any[]=[],seen=new Set<string>();
@@ -91,11 +138,11 @@ export function validateRoadEvents(raw:unknown,level:number,key:string){
         const id=rec?.id;if(typeof id!=='string'||seen.has(id))continue;
         const dyn=/^street-(football|tipsy)-0:(safe|blocked)$/.exec(id);
         if(dyn){const r=dynamicRoadResult(dyn[1] as 'football'|'tipsy',dyn[2]==='blocked');if(seen.has('street'))throw Error('duplicate street outcome');seen.add('street');seen.add(id);results.push(r);continue}
-        const m=/^(gate-[01]|street-elder-0|collision-(?:box|duck)-0):([a-z]+)-(\d+)-(\d+)$/.exec(id);
+        const m=/^(gate-[01]|street-elder-0|collision-(?:box|duck)-0):(P-)?([a-z]+)-(\d+)-(\d+)$/.exec(id);
         if(!m)throw Error('invalid road outcome');
-        const isGate=m[1].startsWith('gate-'),isCollision=m[1].startsWith('collision-'),incident=isGate?gateIncidents.find(e=>e.kind===m[2]):isCollision?collisionIncidents.find(e=>m[1]==='collision-'+e.kind+'-0'):elderIncident;
-        if(!incident||incident.kind!==m[2])throw Error('invalid road incident');
-        const outcome=incidentResult(incident,Number(m[3]),level,key+'|'+m[1]);
+        const isGate=m[1].startsWith('gate-'),isCollision=m[1].startsWith('collision-'),incident=isGate?gateIncidents.find(e=>e.kind===m[3]):isCollision?collisionIncidents.find(e=>m[1]==='collision-'+e.kind+'-0'):elderIncident;
+        if(!incident||incident.kind!==m[3])throw Error('invalid road incident');
+        const outcome=(m[2]?plotIncidentResult:incidentResult)(incident,Number(m[4]),level,key+(m[2]&&plotSeed?'|'+plotSeed:'')+'|'+m[1]);
         if(!outcome||m[1]+':'+outcome.id!==id)throw Error('invalid road branch');
         const slot=isGate||isCollision?m[1]:'street';
         if(seen.has(slot))throw Error('duplicate road incident');seen.add(slot);seen.add(id);

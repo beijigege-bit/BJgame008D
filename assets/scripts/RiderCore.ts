@@ -120,17 +120,75 @@ function eventOutcome(event,action,level,seed){
  let h=2166136261;for(const c of String(seed)+'|'+event.id+'|'+action)h=Math.imul(h^c.charCodeAt(0),16777619);
  return pool[(h>>>0)%pool.length];
 }
-function eventOutcomeById(event,id,level){
+function eventOutcomeById(event,id,level,seed=''){
  if(typeof id!=='string')return null;
+ if(id.startsWith('P-')){for(let a=0;a<(event.kind==='choice'?event.options.length:2);a++){const v=plotResults(event,a,level,seed).find(v=>v.id===id);if(v)return v}return null}
  for(let a=0;a<(event.kind==='choice'?event.options.length:2);a++){const outcome=eventResults(event,a,level).find(v=>v.id===id);if(outcome)return outcome}
  return null;
 }
 function validatedOutcome(p,id,level){
  if(!id)return null;
- const branch=eventOutcomeById(p.event,id,level);
+ const legacySeed=p.assignmentId+'|'+p.order.id+'|'+p.index,seed=id.startsWith('P-')&&p.plotSeed?legacySeed+'|'+p.plotSeed:legacySeed;
+ const branch=eventOutcomeById(p.event,id,level,seed);
  if(!branch)return null;
- return eventOutcome(p.event,branch.action,level,p.assignmentId+'|'+p.order.id+'|'+p.index)?.id===id?branch:null;
+ return (id.startsWith('P-')?plotOutcome(p.event,branch.action,level,seed):eventOutcome(p.event,branch.action,level,seed))?.id===id?branch:null;
 }
+// V2 actual narrative endings. These are story beats, not cosmetic rewrites:
+// each slot carries an outcome class, distinct twist, animation and consequences.
+// The old SCRIPT above remains readable for receipts created before V2.
+const PLOT_BOOK={
+ E01:'地图自动纠错~物业刚换好指路牌，你绕过三棵树直达门口|树竟是盆栽~顾客抱着盆栽出来：它才是导航里的地标|寻路大赛冠军~三位迷路骑手跟你到正确楼栋，顾客送来模拟小费|地图收藏家~顾客把你手上的错图收走，给你一份新的和感谢红包|树搬家了~园丁刚把地标挖走，必须重新核对|小区循环迷宫~你绕到相同树下，物业领你出迷宫|喷泉突然开机~导航路线穿过刚启动的喷泉，餐袋湿了一角|地图上的古董~错图引到展台，刹车碰倒一个展架，处理模拟损失|楼门自己开了~居民刚出门，你顺利核对门牌|两栋同名楼~顾客发现住的是东区同名楼，重新发定位|原来就在背后~你一转身顾客一直站在身后，尴尬交付|花盆是实景道具~转角的拍摄道具被碰翻，现场核实后游戏扣赔|地标成了网红~顾客在安全区拍照庆祝找到楼，主动感谢|导航倒着看~地图被倒拿一路，转弯晃了饮料再整理',
+ E02:'电梯专送~门一开正好空梯，一层不停直接到达|顾客在电梯里~刚进梯就遇到下楼来拿外卖的人|电梯派对~一群加班的人庆祝午餐提前到，送上模拟小费|看错的楼层~电梯里有人主动告诉你近路，帮忙联系顾客|每层必停~电梯像观光车，所有层都有人上下|健身教练来访~电梯临时满载，顾客下楼再交付|门边餐袋晃了~门口拥挤，你及时退步整理餐袋|搬家现场~一箱搬家用品滑倒碰到餐盒，协商模拟补偿|电梯终于放假~等候时顾客正好从另一部梯出来|楼层按钮失忆~按键识别慢，物业确认楼层后再进|原来是货梯~工作人员用另一台合规电梯送你直达|泡沫箱大爆发~搬家泡沫箱散落，清理后模拟赔付|楼上送下来了~顾客干脆下楼接餐，感谢你安全等待|满梯的吸管~抱着奶茶的邻居退出时碰到餐袋，停下来复查',
+ E03:'汤面静止~顾客开盖，葱花排得像钟表一样整齐|原来只要半碗~店家装了双层密封，打开后一滴没漏|水平仪认证~顾客真的拿水平仪验收，惊喜送来模拟小费|店家来围观~隔壁厨师发现包装很牢，感谢你展示固定方法|盖子打不开~顾客和店家远程研究盖子卡扣|扫码认错汤~汤盒底部贴错标签，重新确认|隐藏的小波浪~密封盖内积了几滴汤，停下来整理|袋底漏了~包装接缝突然渗汤，模拟餐损补偿|汤中彩蛋~顾客打开竟看到一颗完整爱心豆腐|顾客要拍照~不是查你，是先给汤拍一张证件照|汤被当海景~顾客把汤面拍成湖景笑倒了|双层盒也漏~备用层接住汤但外袋弄湿，补换包装扣模拟款|完美开盖~顾客邀请同事围观完整汤面，主动感谢|豆腐拼图~豆腐碎成拼图，说明情况再交付',
+ E04:'一句话需求~顾客撤销十八条AI备注，只剩不要香菜|AI直接认错~机器人打印一张空白的检讨书|包子董事会~顾客发现真人核实比AI快，送模拟小费|老板点赞~店家感谢你停止一串矛盾订单|十八条备注变三十条~机器人仍在输出，人工联系客服|AI进循环~客服回消息时机器人把自己列进菜单|奶茶误配~商家按矛盾备注准备错饮料，重新打包|AI订错了两份~订单模拟差额处理，顾客取消额外餐|真人一句吃饭~终端终于只显示吃饭两个字|机器人打印到地上~纸卷卡住，重启再确认|AI要下班~它把订单写成自己的辞职信，顾客自己确认|自动加购误会~系统回退误加购物品并作游戏扣赔|客服真人胜出~顾客称真人交流省事，主动感谢|打印机吐了一地~重新核对订单和餐品包装',
+ E05:'保安已经认识你~通行码刚显示就完成确认|门卫换班提前~新门卫看到有效凭证立刻放行|门卫请你指路~登记完后他请你告诉新同事配送区，送模拟感谢|业主下来接~顾客到岗亭交接并感谢等待|识别机暂停更新~屏幕正在加载，人工登记|通行码过期~顾客重新发码，合规等候|杆没抬全~你及时停住，餐袋晃动|登记架倒了~停车时碰倒塑料登记架，模拟补偿|门禁识别成功~抬杆完成，正常进入|楼栋改编号~物业临时核对新地址|门禁把饭认成业主~人工纠正后一秒放行|临时通行卡卡住~设备卡住，等待修复和游戏赔付处理|巡逻员指了捷径~在允许的骑行区送达，收感谢|扫码盒晃了一下~核实餐品后按规通行',
+ E06:'鹅自己过完了~大鹅领着小鹅排队离开车道|鹅认错骑手~它以为你是供餐员，跑回饲主身边|鹅给你让路~饲主看到你安全停下主动感谢|鹅群仪仗队~鹅排成两列，饲主笑着感谢礼让|鹅妈妈开会~整群鹅站在路边嘎嘎交流，等它们散开|鹅把路当客厅~大鹅沿边绕一圈才走|大鹅甩水~它跳进水坑，餐袋外层被溅湿|鹅群落下饲料盆~紧停后饲料撒出，模拟清理补偿|鹅跑向饭盆~听到饲主招呼立刻离开|鹅的巡逻结束~它突然转身又等两拍才离开|鹅背着小鹅~原来妈妈在等掉队成员，安全离开|饲养员送来了清理单~现场安全处理，模拟赔付|鹅群表演谢幕~饲主在路边给你鼓掌，主动感谢|鹅尾巴扫到袋子~餐袋外层需要整理，鹅安然无恙',
+ E07:'会议已结束~门刚开，顾客在安静接餐区等着|全员自动静音~手机消息一发，大家齐刷刷举起便当|唯一准时的人~会议延误半小时，唯独你准时，全员感谢|老板请客~收餐人核验后代同事送模拟小费|会议还要五分钟~顾客安排在指定区域等待|投影仪没关~你的订单号差点被投到大屏，改为私下确认|同事抱错餐袋~及时拦下，重新核对封签|会务搬椅撞到餐袋~餐盒倾斜，模拟补偿|顾客已经在门口~静音消息后他立即回来接|会议室改了~通知发错楼层，顾客来引路|所有人只点一份~原来饭是老板演示午餐预算用的|误拿了会议餐~核对退换后支付游戏餐损|静音配送受到表扬~顾客发来模拟小费|咖啡和便当险些换位~复核封签再交接',
+ E08:'绿灯正好亮~你停稳后红灯转绿，按规定通行|路口排队散开~等待后非机动车道恢复顺畅|顾客发来安全奖励~知道你守规矩，主动给模拟小费|信号变换顺畅~路边志愿者提醒正确通行时机|又等了一轮~行人还在通过，继续等待|大风吹倒纸牌~志愿者处理路边杂物，绿灯后出发|紧急制动~警示响起，你停稳复查餐袋|路口小碰擦~与纸箱道具发生轻触，安全确认并模拟赔付|清空路口~车辆都让开，绿灯后继续|信号倒计时暂停~等待工作人员确认|交警正在执勤~原来路口正在演示文明出行，按规通行|警示后模拟扣款~危险操作被拦停，处理游戏费用|顾客说安全比准点重要~主动致谢|车筐剧烈一晃~安全制动，确认餐品后再走',
+ E09:'猫自己让开~它听到屋内叫声马上回窝|猫认出了门铃~门口的位置空出来，核对交付|猫经理给星~饲主笑着表扬你的耐心并给模拟感谢|猫带路~它跑进正确门内，饲主出来接餐|猫睡回去了~只好等饲主把它抱开|猫把快递当枕头~主人挪开快递再交接|猫尾扫到袋子~检查封签再送，猫无恙|猫抓坏外袋~主人协助重新包装，模拟补偿|猫听见饭盆~瞬间跑回屋里|原来隔壁猫~真正顾客下楼确认收餐|猫把你当同事~它往门垫旁放了个玩具，主人乐了|猫抓翻纸杯~清理后补偿模拟损失|猫经理满意~主人发来感谢|猫突然打喷嚏~餐袋外层被碰，确认包装',
+ E10:'满杯水平线~水平仪正好显示平稳|奶茶比水平仪稳~顾客怀疑仪器坏了，换一个还是一样|奶茶地震奖~顾客拍杯子特写，送模拟小费|奶茶校准成功~店家看到完整杯面，主动感谢|店员贴错糖度~重新查封签和订单|顾客找不到吸管~店家补发确认|珍珠集体漂移~杯盖里面晃动，停好再整理|封膜裂了一角~重新包装产生模拟赔付|吸管藏在袋侧~顾客自己找到，立即接走|水平仪没电~顾客找电池做测试|顾客其实用手机验平~屏幕朝向错误，重新放平竟通过|杯套浸湿了~更换包装并模拟赔偿|精准到毫米~顾客惊喜感谢|珍珠像跳舞~整杯晃动，安全整顿餐品',
+ E11:'三位负责人同一张工牌~确认一次就完成交付|老板摘下行政帽~还是本人，免掉多余验证|三个部门一起给星~同一人发来模拟小费|财务当场确认~收到真实订单，事后感谢|行政在开会~他转身戴一副眼镜继续确认|签名表缺了一栏~重新确认而不是重复签|三个便当袋弄混~核对后恢复原包装|多放了一份~顾客退回多的餐，处理模拟差额|他自己来取~省了三个窗口|财务章锁柜里~等他拿出正确凭据|老板终于下班~一秒钟换回普通人的帽子|错误餐袋换回~模拟补偿包装|一人三重感谢~顾客笑着发来模拟小费|帽子掉进餐箱旁~重新核对包裹',
+ E12:'汤稳稳越过~减速带变成平稳节拍|路上没有晃~安全减速，汤面不动|路边厨师围观~老板说这是稳汤冠军，主动感谢|包装经受考试~送达时顾客特地表示感谢|前面临时施工~安全停一下再走|减速带多了一道~等通行线确认|碗盖里有波浪~停稳检查餐盒|封口意外松动~补换包装，模拟赔付|路面刚修好~安全低速走完|小推车经过~礼让后慢慢走|珍珠全排队~饮料珠子凑成一排，顾客笑了|餐袋提绳开线~换袋和模拟补赔|原来是平衡挑战~顾客称没少一滴，主动感谢|筷子跳出盒~停稳整理封签',
+ E13:'蓝门正好开~收餐人核对编号，立即交付|三扇门主人互相认识~邻居指出真实门号|门牌侦探~顾客欣赏你正确核对并送模拟小费|邻居主动指路~正确收餐人表示感谢|顾客甲乙打反~重新发送门牌照|蓝门今天重漆~核对有效订单再确认|邻居抱错餐~追回并检查封签|错放包装弄坏~补换餐袋产生模拟损失|正确顾客出门~一核对便交付|101甲还有副门~确认在另一个入口|原来三门通一户~顾客从另一扇门探出，验证身份|错拿袋子退回~封签破损，模拟补偿|物业送指路卡~收餐人主动感谢|猫把门牌挡住~重新检查袋子完整度',
+ E14:'伞比小屋大~完全撑开后顾客安全接餐|雨正好停~交接时云开了，你直接送达|移动遮雨棚~顾客欣赏餐袋干燥并给模拟小费|顾客递来干毛巾~感谢你保护餐品|伞被风吹反了~等顾客在安全区调整|楼道里排队避雨~换到干燥交接处|雨点钻进外袋~检查密封再换袋|纸袋被浸软~包装损失模拟赔付|屋檐下面正好有人~顾客立即接走|伞卡在门框~收伞再交接|原来伞上画了大晴天~顾客撑开后大家都乐了|外袋被积水溅到~重新包装并模拟补偿|雨中送达感谢~顾客主动小费|一阵大风~保温袋摇晃，检查完再确认',
+ E15:'暗号对上了~顾客笑着接走完整蛋糕|生日主人不在~家人在安全处替本人确认|秘密功臣~全家感谢没有剧透，送模拟小费|惊喜准点~收餐人主动给模拟感谢|家人换了暗号~重新私下核验|气球挡住门~家人挪开再交接|蛋糕盒倾斜~检查装饰和封签|装饰件掉了~重新安排包装，模拟补赔|寿星刚好上楼~私下确认完成交接|有人提前吹气球~等真正收餐者出现|原来今天给宠物过生日~家人核实是给人吃的蛋糕，笑成一团|外袋沾了奶油~店家确认补偿模拟费用|保密成功~家人发来感谢|彩带卷住提手~松开后检查蛋糕'
+};
+// Every event gets fourteen genuinely different narrative beats. The same
+// action samples a weighted distribution; a bad decision is not predestined,
+// but is deliberately worse in expectation and never earns a risky windfall.
+const PLOT_PROFILE=[
+ ['quick',0,1,0],['quick',0,2,0],['tip',0,3,8],['tip',1,2,5],
+ ['delay',2,0,0],['delay',3,0,0],['spill',3,-5,0],['claim',4,-5,-35],
+ ['quick',0,2,0],['delay',2,0,0],['twist',1,1,0],['claim',5,-7,-65],
+ ['tip',1,3,12],['spill',4,-8,0]
+];
+const SAFE_PLOT_WEIGHTS=[25,21,9,8,6,5,2,1,16,4,8,1,3,1];
+const RISK_PLOT_WEIGHTS=[1,2,1,2,10,13,17,23,2,11,3,17,1,16];
+function plotHash(s){let h=2166136261;for(const c of String(s))h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0}
+function plotResults(event,action,level,seed=''){
+ const row=PLOT_BOOK[event.id];if(!row||!Number.isInteger(action)||action<0||action>=(event.kind==='choice'?event.options.length:2))return [];
+ const safeChoice=event.kind==='choice'?action===event.correct:action===0,tier=Math.max(0,Math.min(3,Math.floor(level)||0));
+ const actual=event.kind==='choice'?event.options[action]:action===0?'操作成功':'操作失误';
+ return row.split('|').slice(0,RESULT_COUNTS[tier]).map((beat,i)=>{
+  const [title,text]=beat.split('~'),[visual,delay,dq,amount]=PLOT_PROFILE[i];
+  const violation=!safeChoice&&['E06','E08'].includes(event.id);
+  const lucky=['quick','tip','twist'].includes(visual);
+  const seconds=safeChoice?delay:(violation?4:2)+delay;
+  const quality=safeChoice?dq:lucky?-1-i%2:Math.min(dq-3,event.kind==='balance'?-10:-4);
+  const cashBase=amount<0?amount:safeChoice?amount:0;
+  const spread=plotHash(seed+'|cash|'+event.id+'|'+action+'|'+i)%5;
+  const cash=cashBase===0?0:Math.sign(cashBase)*Math.round((Math.abs(cashBase)+spread*(cashBase<0?5:1))*(cashBase<0?GEAR[tier].risk:GEAR[tier].bonus));
+  const good=safeChoice&&lucky;
+  return {id:'P-'+event.id+'-'+action+'-'+(i+1),action,safeChoice,good,violation,quality,seconds,cash,visual:!safeChoice&&visual==='tip'?'twist':visual,plotTitle:title,weight:safeChoice?SAFE_PLOT_WEIGHTS[i]:Math.round(RISK_PLOT_WEIGHTS[i]*(action%2===0&&visual==='delay'?1.35:action%2===1&&visual==='claim'?1.3:1)),
+   text:(event.kind==='choice'?'你选择'+actual+'。':'')+text+(!safeChoice&&violation?' 危险意图已被制止。':''),tag:good?event.tag:''};
+ });
+}
+function plotOutcome(event,action,level,seed){
+ const pool=plotResults(event,action,level,seed);if(!pool.length)return null;
+ let pick=plotHash(seed+'|plot|'+event.id+'|'+action)%pool.reduce((a,b)=>a+b.weight,0);
+ for(const v of pool){if(pick<v.weight)return v;pick-=v.weight}return pool[0];
+}
+
 function dayKey(ms=Date.now()){return new Date(ms+3*3600000).toISOString().slice(0,10)}
 function gearFor(xp){let g=0;for(let i=0;i<GEAR.length;i++)if(xp>=GEAR[i].xp)g=i;return g}
 const DEFAULT_PREFS={distance:'any',food:'any',reward:'any'};
@@ -169,7 +227,7 @@ function assign(s,now=Date.now(),exclude=''){
  if(!pool.length)return null;
  let found=null;for(let j=0;j<orders.length;j++){const i=(d.cursor+j)%orders.length;found=pool.find(v=>v.i===i);if(found)break}
  if(!found)return null;
- d.assigned={id:'dispatch-'+(++d.serial),orderId:found.o.id,orderIndex:found.i,eventId:events[(s.nextOrder||0)%events.length].id,accepted:false,assignedAt:now};return d.assigned;
+ d.assigned={id:'dispatch-'+(++d.serial),orderId:found.o.id,orderIndex:found.i,eventId:events[(s.nextOrder||0)%events.length].id,accepted:false,assignedAt:now,plotSeed:plotHash(s.player+'|'+now+'|'+d.serial).toString(36)};return d.assigned;
 }
 const MODES=['normal','urgent','pair'];
 function modeUnlocked(s,mode){return mode==='normal'||(s.nextOrder>=3&&gearFor(s.xp)>=(mode==='urgent'?1:2))}
@@ -196,7 +254,7 @@ function buildOffer(a,index,mode,settings){
   saved=base.distance+secondary.distance-distance;bonus=5;
   order={...base,mode,food:base.food+' + '+secondary.food,place:secondary.place,distance,fragility:Math.max(base.fragility,secondary.fragility)*1.08};
  }
- return {order,event,index,assignmentId:a.id,accepted:!!a.accepted,mode,base,secondary,bonus,saved,firstStop,checkpoint:a.checkpoint||null,routeFit:secondary?Math.max(0,Math.round((1-(order.distance-base.distance)/secondary.distance)*100)):0};
+ return {order,event,index,assignmentId:a.id,plotSeed:a.plotSeed||'',accepted:!!a.accepted,mode,base,secondary,bonus,saved,firstStop,checkpoint:a.checkpoint||null,routeFit:secondary?Math.max(0,Math.round((1-(order.distance-base.distance)/secondary.distance)*100)):0};
 }
 function pick(s,now=Date.now()){
  const a=assign(s,now);if(!a)throw Error('no matching order');
@@ -386,7 +444,7 @@ function roadRecords(raw){
  if(!Array.isArray(raw))return [];
  const ids=new Set();return raw.slice(0,12).flatMap(x=>{
   if(!x||typeof x.id!=='string'||!/^[-_a-zA-Z0-9:]{1,100}$/.test(x.id)||ids.has(x.id)||!['gate','elder','football','tipsy','box','duck'].includes(x.kind))return [];
-  ids.add(x.id);return [{id:x.id,kind:x.kind,text:typeof x.text==='string'?x.text.slice(0,100):'',seconds:Math.max(0,Math.min(12,Number(x.seconds)||0)),loss:Math.max(0,Math.min(30,Number(x.loss)||0)),violation:!!x.violation}];
+  ids.add(x.id);return [{id:x.id,kind:x.kind,text:typeof x.text==='string'?x.text.slice(0,100):'',seconds:Math.max(0,Math.min(12,Number(x.seconds)||0)),loss:Math.max(0,Math.min(30,Number(x.loss)||0)),violation:!!x.violation,...(typeof x.plotTitle==='string'?{plotTitle:x.plotTitle.slice(0,30),visual:String(x.visual||''),cash:Math.max(-1000,Math.min(500,Math.round(Number(x.cash)||0))),safeChoice:!!x.safeChoice}:{})}];
  });
 }
 /** One shared route definition for the 3D run and settlement validation. */
@@ -448,18 +506,22 @@ function settle(s,input,now=Date.now()){
  const violations=Math.max(0,Math.min(5,Math.floor(Math.max(input.violations||0,p.checkpoint?.violations||0))))
  const lateSeconds=timed?Math.max(0,Math.ceil(elapsed-timing.deadline-1e-6)):0;
  const latePenalty=lateSeconds?Math.round((2+Math.ceil(lateSeconds/3)*2)*g.risk):0;
- const deduction=Math.round((Math.ceil((100-quality)/20)*2+violations*8+(completed?0:6))*g.risk)+latePenalty
+ const canonicalRoad=timed?roadRecords([...(p.checkpoint?.roadEvents||[]),...(Array.isArray(input.roadEvents)?input.roadEvents:[])]):[];
+ const cash=[Number(outcome?.cash)||0,...canonicalRoad.map(v=>Number(v.cash)||0)];
+ const eventCompensation=cash.reduce((a,v)=>a+Math.max(0,-v),0),eventBonus=cash.reduce((a,v)=>a+Math.max(0,v),0);
+ const deduction=Math.round((Math.ceil((100-quality)/20)*2+violations*8+(completed?0:6))*g.risk)+latePenalty+eventCompensation
  const qualifies=completed&&lateSeconds===0&&quality>=90&&violations===0&&(!pair||firstQuality>=90);
  const baseFare=pair?(firstDelivered?p.base.fare:0)+(completed?p.secondary.fare:0):completed?o.fare:0;
- const gross=deliveredCount?Math.round(baseFare*g.bonus+(input.good?4:0)+((pair?firstQuality:quality)>=90?3:0))+(qualifies?p.bonus:0):0;
+ const gross=(deliveredCount?Math.round(baseFare*g.bonus+(input.good?4:0)+((pair?firstQuality:quality)>=90?3:0))+(qualifies?p.bonus:0):0)+eventBonus;
  const baseExp=pair?(firstDelivered?p.base.exp:0)+(completed?p.secondary.exp:0):completed?o.exp:0;
- const xpBase=deliveredCount?Math.max(1,Math.round(baseExp+(input.good?9:1)+(quality>=90?5:0)-violations*8)):0;
+ const xpBase=deliveredCount?Math.max(1,Math.round(baseExp+((outcome?.safeChoice??input.good)?9:1)+(quality>=90?5:0)-violations*8)):0;
  const xpPickup=deliveredCount?pickupXP(input,p,gearFor(s.xp)):0;
  const xp=xpBase+xpPickup;
  const r={id:input.id,assignmentId:p.assignmentId,day:dayKey(now),at:now,orderId:o.id,eventId:input.eventId||'',eventTitle:input.eventTitle||'',food:o.food,place:o.place,complete:completed,
- quality,good:!!input.good&&completed,violations,penalty:deduction,gross,income:gross-deduction,distance:Math.round(Math.max(0,Math.min(o.distance,input.distance||0))),xp,xpBase,xpPickup,tag:String(input.tag||''),...(outcome?{eventResultId:outcome.id,eventResultText:outcome.text,eventChoice:outcome.action,eventPhase:eventPhase(p.event)}:{})};
+ quality,good:!!input.good&&completed,violations,penalty:deduction,gross,income:gross-deduction,distance:Math.round(Math.max(0,Math.min(o.distance,input.distance||0))),xp,xpBase,xpPickup,tag:String(input.tag||''),...(outcome?{eventResultId:outcome.id,eventResultText:outcome.text,eventChoice:outcome.action,eventPhase:eventPhase(p.event),...(outcome.plotTitle?{eventPlotTitle:outcome.plotTitle,eventVisual:outcome.visual,eventCash:outcome.cash,eventSecondsCost:outcome.seconds,eventQuality:outcome.quality}:{})}:{})};
  // Optional new receipt fields are display/QA metadata, never additional XP or income.
- if(timed){r.timingVersion=5;r.deadline=timing.deadline;r.rideSeconds=Math.round(elapsed*10)/10;r.lateSeconds=lateSeconds;r.latePenalty=latePenalty;r.roadEvents=roadRecords([...(p.checkpoint?.roadEvents||[]),...(Array.isArray(input.roadEvents)?input.roadEvents:[])]);}
+ if(eventCompensation||eventBonus){r.eventCompensation=eventCompensation;r.eventBonus=eventBonus}
+ if(timed){r.timingVersion=5;r.deadline=timing.deadline;r.rideSeconds=Math.round(elapsed*10)/10;r.lateSeconds=lateSeconds;r.latePenalty=latePenalty;r.roadEvents=canonicalRoad;}
  if(p.mode!=='normal'){
   r.mode=p.mode;r.deliveredCount=deliveredCount;r.modeBonus=qualifies?p.bonus:0;r.offeredBonus=p.bonus;
   if(pair){r.secondaryId=p.secondary.id;r.firstDelivered=firstDelivered;r.firstQuality=firstQuality;r.firstFood=p.base.food;r.secondFood=p.secondary.food;r.firstPlace=p.base.place;r.secondPlace=p.secondary.place;r.saved=p.saved;
@@ -478,5 +540,5 @@ function settle(s,input,now=Date.now()){
  s.streak=completed&&quality===100&&violations===0?s.streak+1:0;s.bestStreak=Math.max(s.bestStreak,s.streak)
  return r
 }
-const RiderCore={GEAR,orders,events,dayKey,gearFor,empty,restore,stats,pick,settle,dispatchState,refusalInfo,setPreferences,preferenceCount,accept,refuse,DEFAULT_PREFS,routePlan,modeUnlocked,modeOffer,previewOffer,confirmHandoff,refreshInfo,refresh,beginRefreshAd,cancelRefreshAd,completeRefreshAd,eventPhase,eventResults,eventOutcome,eventOutcomeById,timingFor}
+const RiderCore={GEAR,orders,events,dayKey,gearFor,empty,restore,stats,pick,settle,dispatchState,refusalInfo,setPreferences,preferenceCount,accept,refuse,DEFAULT_PREFS,routePlan,modeUnlocked,modeOffer,previewOffer,confirmHandoff,refreshInfo,refresh,beginRefreshAd,cancelRefreshAd,completeRefreshAd,eventPhase,eventResults,eventOutcome,eventOutcomeById,plotResults,plotOutcome,timingFor}
 export default RiderCore;

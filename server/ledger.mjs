@@ -13,7 +13,7 @@ export class Ledger {
    if(input.orderId!==expected.order.id||input.eventId&&input.eventId!==expected.event.id||input.assignmentId&&input.assignmentId!==expected.assignmentId)throw Error('wrong order');if(input.assignmentId&&!expected.accepted)throw Error('order not accepted');
    if(!Number.isFinite(input.quality)||!Number.isFinite(input.distance)||!Number.isFinite(input.violations)||input.distance<0||input.distance>expected.order.distance)throw Error('invalid result');
    const now=this.clock(),complete=!!input.complete&&input.distance>=expected.order.distance-1;
-   const roadEvents=input.timingVersion===5?validateRoadEvents(input.roadEvents,C.gearFor(s.xp),expected.assignmentId+'|'+expected.order.id+'|'+expected.index):input.roadEvents;
+   const roadEvents=input.timingVersion===5?validateRoadEvents(input.roadEvents,C.gearFor(s.xp),expected.assignmentId+'|'+expected.order.id+'|'+expected.index,expected.plotSeed||''):input.roadEvents;
    const result=C.settle(s,{...input,roadEvents,complete,eventTitle:input.eventId?expected.event.title:'',tag:input.good&&input.eventId?expected.event.tag:''},now);
    C.pick(s,now);this.db.prepare('INSERT INTO orders VALUES (?,?,?,?)').run(a.id,result.id,result.day,JSON.stringify(result));this.db.prepare('UPDATE accounts SET state=? WHERE id=?').run(JSON.stringify(s),a.id);this.db.exec('COMMIT');return {result,snapshot:this.snapshot(token),duplicate:false}
   }catch(e){this.db.exec('ROLLBACK');throw e}
@@ -29,7 +29,7 @@ export class Ledger {
    if(input.action==='accept')result=C.accept(s,input.assignmentId,now,input.mode||'normal');
    else if(input.action==='handoff'){
     const expected=C.pick(s,now);
-    const roadEvents=input.timingVersion===5?validateRoadEvents(input.roadEvents,C.gearFor(s.xp),expected.assignmentId+'|'+expected.order.id+'|'+expected.index):input.roadEvents;
+    const roadEvents=input.timingVersion===5?validateRoadEvents(input.roadEvents,C.gearFor(s.xp),expected.assignmentId+'|'+expected.order.id+'|'+expected.index,expected.plotSeed||''):input.roadEvents;
     result=C.confirmHandoff(s,input.assignmentId,{...input,roadEvents},now);
    }
    else if(input.action==='reject')result=C.refuse(s,input.assignmentId,now);

@@ -21,16 +21,16 @@ export class RideRun {
  get boundaryHint(){return this.boundaryFor>0?(this.boundarySide<0?'骑行道边界 · 禁止驶入机动车道':'骑行道边界 · 请在车道内行驶'):''}
 
  eventDone=false;eventStarted=false;good=false;violations=0;finished=false;obstacles:Obstacle[]=[];
- eventAt:number;eventDelay=0;eventResult?:{id:string;action:number;text:string;good:boolean;violation:boolean;quality:number;tag:string};parkedAt?:'first'|'final';stopLane:number;gear:any;order:any;event:any;assignmentId:string;index:number;tag='';message='';
+ eventAt:number;eventDelay=0;eventResult?:{id:string;action:number;text:string;good:boolean;violation:boolean;quality:number;tag:string;seconds?:number;cash?:number;plotTitle?:string;visual?:string;safeChoice?:boolean};parkedAt?:'first'|'final';stopLane:number;gear:any;order:any;event:any;assignmentId:string;index:number;tag='';message='';
  pilot?:PilotPlan;worldScale=.72;combo=0;bestCombo=0;safeGates=0;rideSeconds=0;eventSeconds=0;stumble=0;
  feedback?:GateFeedback;private messageFor=0;
  mode:'normal'|'urgent'|'pair'='normal'; firstStop=0; firstDelivered=false; firstQuality=0; pairBase:any;pairSecond:any; bonus=0; private handoffWaiting=false; secondPicked=false; private pickupWaiting=false;
  private cruiseRate=20;
  private boostGain=BOOST_GAIN;
  timing:{version:number;coast:number;fast:number;gain:number;deadline:number;grace:number};
- gearLevel:number;trip?:RoadTrip;roadEvents:RoadOutcome[]=[];roadThisFrame?:RoadOutcome;
+ gearLevel:number;plotSeed:string;get plotKey(){return this.assignmentId+'|'+this.order.id+'|'+this.index+(this.plotSeed?'|'+this.plotSeed:'')}trip?:RoadTrip;roadEvents:RoadOutcome[]=[];roadThisFrame?:RoadOutcome;
  constructor(p:any,xp:number){
-  this.order=p.order;this.event=p.event;this.index=p.index;this.assignmentId=p.assignmentId;this.mode=p.mode||'normal';this.firstStop=p.firstStop||0;this.pairBase=p.base;this.pairSecond=p.secondary;this.bonus=p.bonus||0;
+  this.order=p.order;this.event=p.event;this.index=p.index;this.assignmentId=p.assignmentId;this.plotSeed=p.plotSeed||'';this.mode=p.mode||'normal';this.firstStop=p.firstStop||0;this.pairBase=p.base;this.pairSecond=p.secondary;this.bonus=p.bonus||0;
   const d=C.gearFor(xp);this.gearLevel=d;this.gear=C.GEAR[d];
   this.eventAt=p.order.distance*.57;this.stopLane=(p.index+2)%3;
   const plan=C.routePlan(p.order,p.index,d);this.timing=plan.timing;this.time=this.timing.deadline;this.cruiseRate=p.order.distance/this.timing.coast;this.boostGain=this.timing.gain;
@@ -43,7 +43,7 @@ export class RideRun {
   if(C.eventPhase(this.event)==='parked')this.eventAt=this.mode==='pair'?this.firstStop:this.order.distance;
   if(this.mode==='pair'&&p.checkpoint){
    const c=p.checkpoint;this.distance=c.distance;this.rideSeconds=c.rideSeconds;this.time=this.timing.deadline-this.rideSeconds;this.quality=c.quality;this.roadEvents=Array.isArray(c.roadEvents)?c.roadEvents.slice():[];
-   this.secondPicked=true;this.firstDelivered=true;this.firstQuality=c.quality;this.eventStarted=this.eventDone=true;this.good=c.good;this.violations=c.violations;this.eventResult=C.eventOutcomeById(this.event,c.eventResultId,d)||undefined;this.tag=this.eventResult?.tag||'';
+   this.secondPicked=true;this.firstDelivered=true;this.firstQuality=c.quality;this.eventStarted=this.eventDone=true;this.good=c.good;this.violations=c.violations;this.eventResult=C.eventOutcomeById(this.event,c.eventResultId,d,this.plotKey)||undefined;this.tag=this.eventResult?.tag||'';
    this.lane=1;this.x=0;this.obstacles.forEach(o=>{if(o.at<=this.distance)o.hit=true});
    this.pilot?.gates.forEach(g=>{if(g.at<=this.distance)g.passed=true});
    const ids=new Set(c.experienceIds);this.pickups.forEach(p=>{if(p.at<=this.distance){p.passed=true;p.collected=ids.has(p.id)}});
@@ -66,7 +66,7 @@ export class RideRun {
   this.roadEvents.push(v);this.roadThisFrame=v;this.time-=v.seconds;this.rideSeconds+=v.seconds;
   const before=this.quality;this.quality=Math.max(0,this.quality-v.loss);
   if(v.violation)this.violations++;this.held=false;this.speed=Math.min(this.speed,15);
-  this.message=v.text+' · 耗时 '+v.seconds+'s';this.messageFor=3;
+  this.message=(v.plotTitle||v.text)+' · 耗时 '+v.seconds+'s'+(v.cash?' · 模拟'+(v.cash>0?'奖励 +':'赔付 ')+v.cash:'');this.messageFor=3;
   if(v.loss){this.combo=0;this.stumble=.6;this.feedback={kind:'impact',combo:0,loss:Math.ceil(before-this.quality),milestone:false};this.impact={at:this.distance,lane:this.lane,type:'road',hit:true}}
   return true;
  }
@@ -211,12 +211,14 @@ export class RideRun {
   if(!this.eventStarted||this.eventDone)return false;
   // Choice events preserve the exact option, not just correct/incorrect.
   const action=typeof decision==='number'?decision:this.event.kind==='choice'?(decision?this.event.correct:this.event.options.findIndex((_:string,i:number)=>i!==this.event.correct)):decision?0:1;
-  const outcome=C.eventOutcome(this.event,action,C.GEAR.indexOf(this.gear),this.assignmentId+'|'+this.order.id+'|'+this.index);
+  const outcome=C.plotOutcome(this.event,action,C.GEAR.indexOf(this.gear),this.plotKey);
   if(!outcome)return false;
   this.eventDone=true;this.eventResult=outcome;this.good=outcome.good;if(this.event.id==='E05')this.trip?.confirmStoryGate();
   this.quality=Math.max(0,Math.min(100,this.quality+outcome.quality));
-  if(outcome.good){this.tag=outcome.tag;this.safe('safe')}
-  else{if(this.pilot)this.combo=0;if(outcome.violation)this.violations++;this.eventDelay=outcome.violation?4:this.event.kind==='balance'?3:2;this.time-=this.eventDelay;this.rideSeconds+=this.eventDelay}
+  this.eventDelay=outcome.seconds;this.time-=this.eventDelay;this.rideSeconds+=this.eventDelay;
+  if(outcome.good)this.tag=outcome.tag;
+  if(outcome.safeChoice&&outcome.quality>=0)this.safe('safe');
+  else{if(this.pilot)this.combo=0;if(outcome.violation)this.violations++}
   return true;
  }
  confirmPickup(){if(this.mode!=='pair'||!this.pickupWaiting)return false;this.secondPicked=true;this.pickupWaiting=false;return true}

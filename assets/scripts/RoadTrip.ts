@@ -1,6 +1,6 @@
 import type {RideRun,Obstacle} from './RideRun';
 import {BLOCK,roadSeparated,simLaneX,worldLaneX} from './Street';
-import {gateIncidents,elderIncident,boxIncident,duckIncident,incidentResult,dynamicRoadResult} from './RoadIncidents';
+import {gateIncidents,elderIncident,boxIncident,duckIncident,plotIncidentResult,dynamicRoadResult} from './RoadIncidents';
 import type {Incident} from './RoadIncidents';
 
 export type District='estate'|'campus'|'country';
@@ -109,7 +109,7 @@ export class RoadTrip {
  confirmStoryGate(){const l=this.legs.find(l=>l.storyGate&&!l.done);if(l)l.done=true}
  choose(run:RideRun,index:number){
   const p=this.pending;if(!p||p.leg?.done||p.hazard?.done)return;
-  const v=incidentResult(p.incident,index,run.gearLevel,this.key+'|'+p.id);if(!v)return;
+  const v=plotIncidentResult(p.incident,index,run.gearLevel,run.plotKey+'|'+p.id);if(!v)return;
   if(p.leg)p.leg.done=true;
   if(p.hazard)p.hazard.done=true;
   this.pending=undefined;

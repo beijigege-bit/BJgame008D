@@ -51,7 +51,7 @@ test('delivery events occur after final parking, never mid-ride; countdown, whee
   for(let i=0;i<50;i++)assert.equal(run.tick(.1),'event');
   assert.equal(run.distance,p.order.distance);assert.equal(run.time,clock);assert.equal(run.rideSeconds,seconds);assert.equal(run.quality,q);
   assert.ok(run.resolve(safeAction(e)));assert.equal(run.resolve(safeAction(e)),false);
-  assert.equal(run.tick(.1),'complete');assert.equal(run.time,clock);assert.equal(run.speed,0);assert.equal(run.rideSeconds,seconds);
+  assert.equal(run.tick(.1),'complete');assert.equal(run.time,clock-run.eventDelay);assert.equal(run.speed,0);assert.equal(run.rideSeconds,seconds+run.eventDelay);
   const receipt=C.settle(s,run.result(true));assert.equal(receipt.eventPhase,'parked');assert.equal(receipt.eventResultText,run.eventResult.text);
  }
 });
@@ -85,7 +85,7 @@ test('SQLite rejects impossible IDs and trusts authored branch metadata instead 
  const offer=C.pick(db.snapshot(a.token).state),run=new RideRun(offer,0);
  skipTo(run,run.eventAt,1);assert.equal(run.tick(.02),'event');assert.ok(run.resolve(0));
  skipTo(run,offer.order.distance,run.stopLane);assert.equal(run.tick(.02),'complete');
- const input=run.result(true),other=C.eventResults(offer.event,0,0).find(v=>v.id!==input.eventResultId);
+ const input=run.result(true),other=C.plotResults(offer.event,0,0,offer.assignmentId+'|'+offer.order.id+'|'+offer.index+'|'+offer.plotSeed).find(v=>v.id!==input.eventResultId);
  assert.throws(()=>db.settle(a.token,{...input,eventResultId:other.id}),/invalid event result/);
  const receipt=db.settle(a.token,{...input,eventResultText:'假文案',good:true,tag:'作弊'}).result;
  assert.equal(receipt.eventResultId,input.eventResultId);assert.equal(receipt.eventResultText,run.eventResult.text);

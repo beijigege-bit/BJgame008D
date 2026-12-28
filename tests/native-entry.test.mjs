@@ -42,7 +42,7 @@ test('native component enters lobby, accepts one system order, displays event, s
  const {time,distance}=r.run;
  r.update(.1);assert.equal(r.run.time,time);assert.equal(r.run.distance,distance);
  action(r.modal,'出示配送码登记');
- assert.equal(r.run.time,time-3);assert.equal(r.world.trip.pending,undefined);
+ assert.equal(r.run.time,time-r.run.roadEvents.at(-1).seconds);assert.equal(r.world.trip.pending,undefined);
  for(let i=0;i<7;i++)r.update(.1);
  assert.equal(r.world.trip.legs[0].opening,1);assert.equal(r.run.distance,distance);
  action(r.modal,'继续送餐');assert.equal(r.page,'run');
@@ -203,7 +203,7 @@ test('preview teardown releases resources once when Cocos has already destroyed 
  assert.equal(w.preview,undefined);assert.equal(w.studioCamera,undefined);assert.equal(w.showcase,undefined);
 });
 
-test('one offscreen camera isolates equipment and event models and recovers a redirected preview window',async()=>{
+test('one offscreen camera isolates equipment and events use independent 2D images',async()=>{
  const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
  const r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();r.gear(2);
  const w=r.world,cam=w.studioCamera,texture=w.preview,frame=r.studioFrame;
@@ -224,24 +224,23 @@ test('one offscreen camera isolates equipment and event models and recovers a re
  }
  output.width=740;output.height=1334;r.update(.03);checkStudio();
  action(r.modal,'×');assert.equal(cam.node.active,false);assert.equal(w.showcase,undefined);
- r.dispatch();await r.acceptOrder();r.run.eventStarted=true;r.event();checkStudio();
- cam.targetTexture=null;output.window=redirected;r.update(.03);checkStudio();
- r.resolve(true);checkStudio();r.showRun();assert.equal(cam.node.active,false);assert.equal(w.showcase,undefined);
+ r.dispatch();await r.acceptOrder();r.run.eventStarted=true;r.event();assert.equal(cam.node.active,false);assert.ok(all(r.modal).some(n=>n.name==='EventIllustration'));
+ r.update(.03);r.resolve(true);assert.equal(cam.node.active,false);assert.ok(all(r.modal).some(n=>n.name==='EventIllustration'));r.showRun();assert.equal(cam.node.active,false);assert.equal(w.showcase,undefined);
  r.onDestroy();
 });
 
-test('all event pages use live 3D prop studio; choice, timing, hold and receipt buttons remain operable',async()=>{
+test('all event pages use distinct 2D comic setup and reveal; choice, timing, hold and receipt buttons remain operable',async()=>{
  const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts'),r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();r.dispatch();await r.acceptOrder();
  r.pause(true);checkButtons(r.modal);action(r.modal,'继续配送');assert.equal(r.page,'run');
  for(const event of C.events){
   r.run.event=event;r.run.eventStarted=true;r.run.eventDone=false;
-  r.event();checkButtons(r.modal);assert.ok(all(r.modal).some(n=>n.name==='EventStudio'));assert.ok(!all(r.modal).some(n=>n.name==='EventIllustration'));
+  r.event();checkButtons(r.modal);assert.ok(all(r.modal).some(n=>n.name==='EventIllustration'));assert.ok(!all(r.modal).some(n=>n.name==='EventStudio'));
   if(event.kind==='choice')action(r.modal,event.options[event.correct]);
   else if(event.kind==='timing'){r.mini.value=.5;action(r.modal,'安全确认')}
   else{
    const hold=button(r.modal,'长按校正 · 松手回弹');fire(hold,'down');assert.equal(r.mini.held,true);fire(hold,'cancel');assert.equal(r.mini.held,false);r.resolve(true);
   }
-  assert.equal(r.page,'reveal');checkButtons(r.modal);assert.ok(all(r.modal).some(n=>n.name==='EventStudio'));action(r.modal,'继续配送');assert.equal(r.page,'run');
+  assert.equal(r.page,'reveal');checkButtons(r.modal);assert.ok(all(r.modal).some(n=>n.name==='EventIllustration'));action(r.modal,'继续配送');assert.equal(r.page,'run');
  }
  const out={food:'小笼包',place:'阳光小区',income:14,gross:18,penalty:4,xp:24,quality:91,complete:true,tag:'安全配送',eventTitle:'手搓导航'};
  r.receipt(out,false);checkButtons(r.modal);assert.equal(r.shareButton,undefined);assert.equal(r.recordLabel,undefined);assert.ok(!button(r.modal,'分享给好友'));assert.ok(button(r.modal,'再跑一单'));
@@ -253,9 +252,9 @@ test('lobby street is animated rather than baked; event previews release mesh re
  const pos={...car.node.position},wheel={...car.wheels[0].eulerAngles};r.update(.08);assert.notDeepEqual(car.node.position,pos);assert.notDeepEqual(car.wheels[0].eulerAngles,wheel);
  assert.equal(world.rider.eulerAngles.y,34);assert.equal(world.head.eulerAngles.z,0);
  r.dispatch();await r.acceptOrder();r.pause(true);const distance=r.run.distance,ambient=world.elapsed;r.update(.1);assert.ok(world.elapsed>ambient);assert.equal(r.run.distance,distance);r.showRun();
- r.run.event=C.events[0];r.run.eventStarted=true;r.event();assert.ok(world.eventMotion.length>0);
- const actor=world.eventMotion[0],node=actor.node,rotation={...node.eulerAngles},position={...node.position};r.update(.1);assert.ok(JSON.stringify(rotation)!==JSON.stringify(node.eulerAngles)||JSON.stringify(position)!==JSON.stringify(node.position));
- r.resolve(true);const eventKeys=[...world.eventMeshes];r.showRun();assert.equal(world.eventMotion.length,0);assert.ok(eventKeys.every(k=>!world.meshes.has(k)));r.onDestroy();
+ r.run.event=C.events[0];r.run.eventStarted=true;r.event();assert.equal(world.eventMotion.length,0);
+ const first=all(r.modal).find(n=>n.name==='EventIllustration');assert.ok(first.plotArtKey.startsWith('PlotSetup'));
+ r.resolve(true);const revealed=all(r.modal).find(n=>n.name==='EventIllustration');assert.ok(revealed.plotArtKey.startsWith('PlotReveal'));const scale={...revealed.scale};r.update(.1);assert.notDeepEqual(revealed.scale,scale);r.showRun();assert.equal(world.eventMotion.length,0);r.onDestroy();
 });
 
 test('ride sounds follow controls, impacts and page transitions, with persistent mute',async()=>{
@@ -295,7 +294,7 @@ test('ride sounds follow controls, impacts and page transitions, with persistent
  r.onHide();r.onShow();assert.ok(stopped());
  r.showRun();r.run.distance=r.run.eventAt-.01;r.update(.02);
  assert.equal(source('event').starts,priorEvents+1);assert.ok(!wind.playing&&!rolling.playing);
- r.resolve(true);assert.equal(source('clear').starts,1);
+ const priorClear=source('clear').starts,priorMiss=source('miss').starts;r.resolve(true);assert.equal(source('clear').starts+source('miss').starts,priorClear+priorMiss+1);
  r.showRun();toggle();assert.ok(stopped());r.onDestroy();
  const next=new RiderEntry();next.onLoad();await flush();
  assert.equal(next.sounds.enabled,false);next.sounds.toggle();next.onDestroy();
@@ -799,7 +798,7 @@ test('independent road actors and choices reach native UI, collision feedback an
   assert.ok(r.world.guests.some(v=>v.hazard===h&&v.kind==='grandma'));
   skip(run,h.at-4);r.update(.03);assert.equal(r.page,'gate');assert.ok(labelText(r.modal).some(t=>t.includes('道路突发')));
   const time=run.time;r.update(.1);assert.equal(run.time,time);
-  const opt=run.trip.pending.incident.choices[0];action(r.modal,opt.label);assert.equal(run.time,time-opt.seconds);assert.ok(labelText(r.modal).some(t=>t.includes('礼让用时')));action(r.modal,'继续送餐');assert.equal(r.page,'run');assert.equal(run.roadEvents.length,1);
+  const opt=run.trip.pending.incident.choices[0];action(r.modal,opt.label);assert.equal(run.time,time-run.roadEvents.at(-1).seconds);assert.ok(labelText(r.modal).some(t=>t===run.roadEvents.at(-1).plotTitle));action(r.modal,'继续送餐');assert.equal(r.page,'run');assert.equal(run.roadEvents.length,1);
   run=await open(2);h=run.trip.hazards[0];assert.equal(h.kind,'football');assert.ok(r.world.guests.some(v=>v.hazard===h&&v.kind==='football'));assert.ok(r.world.guests.some(v=>v.hazard===h&&v.kind==='child'));
   skip(run,h.at-12);r.world.update(run);r.world.animate(.05,run);assert.ok(r.world.guests.filter(v=>v.hazard===h).every(v=>v.root.active));
   skip(run,h.at,25,true);r.update(.03);assert.equal(r.page,'run');assert.equal(run.violations,1);assert.ok(all(r.content).some(n=>n.name==='RoadFlash'));assert.equal(run.roadEvents[0].seconds,7);
@@ -818,9 +817,9 @@ test('actual obstacle impact shows animated collision setup and reveal; decision
    for(const v of run.obstacles)if(v.at<run.distance)v.hit=true;
    for(const g of run.pilot.gates)if(g.at<run.distance)g.passed=true;
    r.update(.03);assert.equal(r.page,'gate');assert.equal(run.trip.pending.type,kind);
-   assert.ok(labelText(r.modal).includes(title));assert.ok(all(r.modal).some(n=>n.name==='EventStudio'));
+   assert.ok(labelText(r.modal).includes(title));assert.ok(all(r.modal).some(n=>n.name==='EventIllustration'));
    const time=run.time;r.update(.1);assert.equal(run.time,time);
-   action(r.modal,choice);assert.equal(run.roadEvents[0].kind,kind);assert.ok(labelText(r.modal).includes(run.roadEvents[0].text));assert.ok(all(r.modal).some(n=>n.name==='EventStudio'));
+   action(r.modal,choice);assert.equal(run.roadEvents[0].kind,kind);assert.ok(labelText(r.modal).includes(run.roadEvents[0].text));assert.ok(all(r.modal).some(n=>n.name==='EventIllustration'));
    action(r.modal,'继续送餐');assert.equal(r.page,'run');assert.equal(r.world.eventMotion.length,0);
    run.distance=run.order.distance;run.rideSeconds=run.timing.deadline-1;
    const receipt=C.settle(r.s,run.result(true));assert.equal(receipt.roadEvents[0].kind,kind);

@@ -10,8 +10,8 @@ const {Ledger}=await import('../server/ledger.mjs');
 // A legal controller selects the next marked route point, releases well ahead
 // of the yellow slow markers and never accelerates in the parking approach.
 // This verifies feasibility, not real-player completion rates.
-function safeRun(order,index,xp,mode='mixed',assignmentId='pilot-'+index){
- const run=new RideRun({order,event:C.events[index],index,assignmentId},xp);
+function safeRun(order,index,xp,mode='mixed',assignmentId='pilot-'+index,plotSeed=''){
+ const run=new RideRun({order,event:C.events[index],index,assignmentId,plotSeed},xp);
  const plan=run.pilot;
  const points=[...plan.gates.map(g=>({at:g.at,lane:g.lane,kind:g.kind,id:g.id})),
    ...run.pickups.map(p=>({at:p.at,lane:p.lane,kind:'star',id:p.id}))].sort((a,b)=>a.at-b.at);
@@ -27,7 +27,7 @@ function safeRun(order,index,xp,mode='mixed',assignmentId='pilot-'+index){
   result=run.tick(dt);
   assert.ok(run.speed<=25.0001);
   if(result==='event'){
-   assert.ok(run.resolve(true));assert.ok(before-run.time<=dt+1e-5);
+   assert.ok(run.resolve(true));assert.ok(Math.abs(before-run.time-dt-run.eventDelay)<1e-5);
   }
   if(result==='complete'||result==='failed')break;
  }
@@ -74,16 +74,16 @@ test('every route uses calibrated coast time and a legal boost with the same HUD
  }
 });
 
-test('safe mixed routes and legal coasting complete every potential onboarding order, collecting all stars and not losing quality',()=>{
+test('safe mixed routes complete every onboarding order; event cost is separate from clean riding time',()=>{
  for(const order of C.orders)for(let index=0;index<3;index++)for(const xp of [0,65,175,360])for(const mode of ['mixed','coast','boost']){
   const {run,result}=safeRun(order,index,xp,mode);
   const msg=order.id+' '+index+' '+xp+' '+mode+' '+run.rideSeconds.toFixed(2)+' '+run.quality+' XP '+run.experience;
-  assert.equal(result,'complete',msg);assert.equal(run.quality,100,msg);assert.equal(run.experience,12,msg);
-  assert.equal(run.safeGates,run.pilot.gates.length,msg);assert.equal(run.bestCombo,run.pilot.gates.length+2,msg);
+  assert.equal(result,'complete',msg);assert.ok(run.quality>=100+Math.min(0,run.eventResult.quality),msg);assert.equal(run.experience,12,msg);
+  assert.equal(run.safeGates,run.pilot.gates.length,msg);if(run.eventResult.quality>=0)assert.equal(run.bestCombo,run.pilot.gates.length+2,msg);else assert.ok(run.bestCombo>=1,msg);
   const cruise=run.timing.coast;
-  assert.ok(run.rideSeconds>=run.timing.fast&&run.rideSeconds<=cruise+.02,msg);
-  if(mode==='coast')assert.ok(Math.abs(run.rideSeconds-cruise)<.02,msg);
-  assert.ok(run.time>0,msg);
+  assert.ok(run.rideSeconds-run.eventDelay>=run.timing.fast-.02&&run.rideSeconds-run.eventDelay<=cruise+.02,msg);
+  if(mode==='coast')assert.ok(Math.abs(run.rideSeconds-run.eventDelay-cruise)<.02,msg);
+  assert.ok(run.time>-run.timing.grace,msg);if(mode==='boost')assert.ok(run.time>0,msg);
  }
 });
 
@@ -105,10 +105,10 @@ test('collision uses actual lateral position, paired obstacles count once, slow 
 
 test('pilot settlement persists bounded route stats and unchanged IDs/XP/income, including SQLite replays',()=>{
  const l=new Ledger(':memory:'),a=l.create(),p=C.pick(a.state);l.dispatch(a.token,{opId:'accept-p',action:'accept',assignmentId:p.assignmentId});
- const run=safeRun(p.order,0,0,'mixed',p.assignmentId).run;run.eventSeconds=6.7;
+ const run=safeRun(p.order,0,0,'mixed',p.assignmentId,p.plotSeed).run;run.eventSeconds=6.7;
  const input=run.result(true),original=C.restore(JSON.stringify(l.snapshot(a.token).state)),baseline=C.settle(original,{...input,pilotStage:undefined});
  const r=l.settle(a.token,input).result;
- assert.equal(r.pilotStage,1);assert.equal(r.safeGates,7);assert.equal(r.bestCombo,9);assert.equal(r.eventSeconds,6.7);
+ assert.equal(r.pilotStage,1);assert.equal(r.safeGates,7);assert.equal(r.bestCombo,run.bestCombo);assert.equal(r.eventSeconds,6.7);
  assert.equal(r.rideSeconds,Math.round(run.rideSeconds*10)/10);assert.equal(r.xpPickup,12);assert.equal(r.xp,baseline.xp);assert.equal(r.income,baseline.income);
  assert.ok(l.settle(a.token,input).duplicate);
  const p2=C.pick(l.snapshot(a.token).state);l.dispatch(a.token,{opId:'accept-p2',action:'accept',assignmentId:p2.assignmentId});
