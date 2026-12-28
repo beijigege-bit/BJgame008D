@@ -122,10 +122,10 @@ export function plotIncidentResult(incident:Incident,index:number,level:number,s
  for(const v of pool){if(draw<v.weight)return v;draw-=v.weight}return pool[0];
 }
 
-/** Shared canonical dynamic response: no injury depiction, emergency braking
- * happens before contact. The renderer and server agree on exact receipt data. */
+/** Shared canonical dynamic response: a collision interrupts the ride without
+ * depicting injury. The renderer and server agree on exact receipt data. */
 export function dynamicRoadResult(kind:'football'|'tipsy',blocked:boolean){
-    const text=kind==='football'?(blocked?'险些撞到追球的孩子！安全急刹，餐品晃了':'足球滚过，孩子挥手道谢。稳稳让行！'):(blocked?'醉汉突然踉跄，紧急避让导致餐品晃动':'保持距离，醉汉晃到了安全区。');
+    const text=kind==='football'?(blocked?'撞到追球的孩子，停车确认双方平安。':'足球滚过，孩子挥手道谢。稳稳让行！'):(blocked?'醉汉突然踉跄，紧急避让导致餐品晃动':'保持距离，醉汉晃到了安全区。');
     return {id:'street-'+kind+'-0:'+(blocked?'blocked':'safe'),kind,text,seconds:blocked?7:3,loss:blocked?(kind==='football'?14:11):0,violation:blocked};
 }
 /** Verify the chosen branch's deterministic ID; never trust client-supplied

@@ -6,7 +6,7 @@ export type Obstacle={at:number;lane:number;type:string;hit:boolean;gateId?:stri
 export type ExperiencePickup={id:string;at:number;lane:number;passed:boolean;collected:boolean};
 export type PilotGate={id:string;at:number;lane:number;kind:'single'|'double'|'slow';type:string;passed:boolean};
 type PilotPlan={stage:number;name:string;fast:number;coast:number;deadline:number;eventAt:number;parkingAt:number;worldScale:number;gates:PilotGate[]};
-const BOOST_GAIN=.70;
+
 export type GateFeedback={kind:'safe'|'slow'|'impact';combo:number;loss:number;milestone:boolean};
 export class RideRun {
  impact?:Obstacle;
@@ -25,8 +25,8 @@ export class RideRun {
  pilot?:PilotPlan;worldScale=.72;combo=0;bestCombo=0;safeGates=0;rideSeconds=0;eventSeconds=0;stumble=0;
  feedback?:GateFeedback;private messageFor=0;
  mode:'normal'|'urgent'|'pair'='normal'; firstStop=0; firstDelivered=false; firstQuality=0; pairBase:any;pairSecond:any; bonus=0; private handoffWaiting=false; secondPicked=false; private pickupWaiting=false;
- private cruiseRate=20;
- private boostGain=BOOST_GAIN;
+ private readonly cruiseRate:number;
+ private readonly boostGain:number;
  timing:{version:number;coast:number;fast:number;gain:number;deadline:number;grace:number};
  gearLevel:number;plotSeed:string;get plotKey(){return this.assignmentId+'|'+this.order.id+'|'+this.index+(this.plotSeed?'|'+this.plotSeed:'')}trip?:RoadTrip;roadEvents:RoadOutcome[]=[];roadThisFrame?:RoadOutcome;
  constructor(p:any,xp:number){
@@ -59,6 +59,22 @@ export class RideRun {
   return this.trip;
  }
  get roadFeedback(){return this.messageFor>0&&this.message.includes('耗时')?this.message:''}
+ // Remaining time after cruising to delivery, excluding future surprises.
+ get projection(){return this.time-(this.order.distance-this.distance)/this.cruiseRate}
+ get boostNeeded(){
+  if(this.projection>=-1e-6)return 0;
+  return -this.projection/this.boostGain+.2*Math.max(0,(25-this.speed)/10);
+ }
+ get paceHint(){
+  if(this.overtime)return '已超时 '+this.overtime+' 秒';
+  if(this.projection>=-1e-6)return '余量 '+Math.max(0,this.projection).toFixed(1)+' 秒';
+  const pos=this.distance*this.worldScale;
+  const clear=!this.trip?.approachingHazard(pos)&&!this.trip?.approach(pos)&&!this.nearingFirstStop&&
+    !this.stumble&&!this.obstacles.some(o=>!o.hit&&(o.type==='bump'||o.lane===this.lane)&&o.at*this.worldScale-pos<24);
+  const room=(this.parkingAt-this.distance)/(this.cruiseRate*(1+this.boostGain));
+  return clear&&room>=this.boostNeeded?'需加速约 '+(Math.ceil(this.boostNeeded*10)/10).toFixed(1)+' 秒':
+      '预计晚 '+(Math.ceil(-this.projection*10)/10).toFixed(1)+' 秒';
+ }
  get overtime(){return Math.max(0,Math.ceil(-this.time-1e-6))}
  get expired(){return this.time<=-this.timing.grace}
  applyRoadOutcome(v:RoadOutcome){
@@ -118,11 +134,12 @@ export class RideRun {
   // Harder pilot stages keep serious mistakes meaningful even after a sturdier bag unlocks.
   if(this.pilot)loss=Math.max(loss,[5,7,9][this.pilot.stage-1]*(this.held?1.4:1));
   const previous=this.quality;this.quality=Math.max(0,this.quality-loss);
-  this.time-=1;this.rideSeconds+=1;
+  this.time-=2;this.rideSeconds+=2;
   this.message=o.type==='goose'?'紧急刹停，确认鸭子安全':'餐品晃动，松开加速';
   if(this.trip?.collision(this,o)){this.held=false;this.speed=0;}
+  this.combo=0;this.stumble=.5;this.speed=Math.min(15,this.speed);this.messageFor=1.2;
+  this.message+=' · 耗时 2s';
   if(this.pilot){
-   this.combo=0;this.stumble=.5;this.speed=Math.min(15,this.speed);this.messageFor=1.2;
    this.feedback={kind:'impact',combo:0,loss:Math.max(1,Math.round(previous-this.quality)),milestone:false};
   }
  }
@@ -138,15 +155,24 @@ export class RideRun {
    if(this.parkedAt==='first'){this.handoffWaiting=true;return 'handoff'}
    this.finished=true;return 'complete';
   }
+  // A stopped road choice already included the restart in its quoted time.
+  // Stay at rest throughout the modal, then resume at cruise on the first live frame.
+  if(this.speed===0&&!this.stumble)this.speed=15;
   const priorDistance=this.distance,priorX=this.x,priorSpeed=this.speed;
   dt=Math.max(0,Math.min(.1,dt));
-  this.rideSeconds+=dt;this.messageFor=Math.max(0,this.messageFor-dt);this.boundaryFor=Math.max(0,this.boundaryFor-dt);
-  const target=this.pilot&&this.stumble>0?12:this.held?25:15;
+  this.messageFor=Math.max(0,this.messageFor-dt);this.boundaryFor=Math.max(0,this.boundaryFor-dt);
+  if(!this.messageFor&&!this.pilot)this.message='';
+  const target=this.stumble>0?12:this.held?25:15;
   this.stumble=Math.max(0,this.stumble-dt);
   this.speed+=(target-this.speed)*Math.min(1,dt*5);
   // The 15–25 gauge interpolates between the route's cruising and boosted paces.
   const rate=this.cruiseRate*(1+this.boostGain*(this.speed-15)/10);
-  this.distance=Math.min(this.targetStop,this.distance+Math.max(0,rate)*dt);this.time-=dt;
+  // Spend only the fraction of a frame up to the stop. This keeps the
+  // delivery clock independent of frame rate, including both pair stops.
+  const moving=Math.min(dt,Math.max(0,this.targetStop-this.distance)/rate);
+  this.distance=Math.min(this.targetStop,this.distance+rate*moving);
+  if(this.targetStop-this.distance<1e-7)this.distance=this.targetStop;
+  this.time-=moving;this.rideSeconds+=moving;
   this.x+=(simLaneX(this.lane)-this.x)*Math.min(1,dt*10);
   const cross=(at:number)=>this.distance>priorDistance?Math.max(0,Math.min(1,(at-priorDistance)/(this.distance-priorDistance))):1;
   if(this.pilot){
@@ -168,7 +194,7 @@ export class RideRun {
   for(const o of this.obstacles)if(!o.hit&&!o.gateId&&o.at<=this.distance){o.hit=true;if(o.at<priorDistance)continue;
    const actualLane=(o.type==='box'||o.type==='goose')?limitLane(Math.round((priorX+(this.x-priorX)*cross(o.at))/SIM_LANE)+1):this.lane;
    if(o.lane!==actualLane)continue;
-   if(o.type==='bump'&&!this.held){this.message='平稳通过减速带';continue;}
+   if(o.type==='bump'&&!this.held&&priorSpeed+(this.speed-priorSpeed)*cross(o.at)<=17.5){this.message='平稳通过减速带';this.messageFor=1;continue;}
    this.hit(o);
   }
   if(!this.trip?.pending&&(this.quality<=0||this.expired)){this.finished=true;return 'failed'}
@@ -198,7 +224,7 @@ export class RideRun {
   }
   if(this.distance>=this.parkingAt)this.message=this.lane===this.stopLane?'松手减速，规范停靠':(this.lane<this.stopLane?'靠右':'靠左')+' · 绿区停车';
   if(this.distance>=this.order.distance){
-   const parked=this.lane===this.stopLane&&!this.held&&(!this.pilot||(Math.abs(this.x-simLaneX(this.stopLane))<=.9&&this.speed<=17.5));
+   const parked=this.lane===this.stopLane&&!this.held&&Math.abs(this.x-simLaneX(this.stopLane))<=.9&&this.speed<=17.5;
    if(parked){this.quality=Math.min(100,this.quality+2);this.safe('slow')}
    else{this.quality=Math.max(1,this.quality-8);if(this.pilot)this.combo=0}
    this.held=false;this.speed=0;this.parkedAt='final';

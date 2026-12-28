@@ -123,3 +123,56 @@ test('real box and duck impacts pause into separate once-per-kind stories, unlik
   const same=new RideRun(p,0),sameTrip=same.enableRoadTrip();skip(same,o.at*same.worldScale,o.lane);same.tick(.02);assert.deepEqual(sameTrip.choose(same,0),answer);
  }
 });
+test('partial last frame never bills a late fee, 30 orders at four gear tiers and two frame rates',()=>{
+ for(let i=0;i<30;i++)for(const xp of [0,65,175,360])for(const dt of [1/30,1/60]){
+  const {p,s}=offer(i,xp),r=new RideRun(p,xp);
+  assert.equal(r.projection,1);
+  r.eventDone=r.eventStarted=true;r.distance=p.order.distance-.004*r.cruiseRate;
+  r.lane=r.stopLane;r.x=(r.stopLane-1)*2.25;r.rideSeconds=r.timing.deadline-.004;r.time=.004;
+  assert.equal(r.tick(dt),'complete');assert.ok(Math.abs(r.time)<1e-6);
+  assert.equal(C.settle(s,r.result(true)).latePenalty,0);
+ }
+});
+test('one ordinary impact consumes more than cruise slack and a clear road permits recovery',()=>{
+ for(const i of [0,4,18]){
+  const {p}=offer(i),r=new RideRun(p,0);
+  const o=r.obstacles.find(o=>!['bump','box','goose'].includes(o.type));
+  skip(r,o.at*r.worldScale,o.lane);r.rideSeconds=r.distance/r.cruiseRate;r.time-=r.rideSeconds;r.tick(.02);
+  assert.ok(r.projection<-.99);assert.ok(r.boostNeeded>2);assert.ok(!r.paceHint.includes('加速'));
+  r.obstacles=[];r.pilot=undefined;r.eventStarted=r.eventDone=true;
+  for(let j=0;j<40;j++)r.tick(1/60);
+  assert.ok(r.paceHint.includes('加速'));r.held=true;
+  for(let j=0;j<180;j++)r.tick(1/60);
+  assert.ok(r.projection>0);assert.equal(r.boostNeeded,0);
+ }
+});
+test('road warnings override time recovery, tipsy entries vary by dispatch seed and replay is stable',()=>{
+ const sides=new Set(),lanes=new Set();
+ for(let i=0;i<40;i++){
+  const {p}=offer(3);p.plotSeed='entry-'+i;
+  const r=new RideRun(p,0),t=r.enableRoadTrip(),h=t.hazards[0];
+  sides.add(h.side);lanes.add(h.lane);assert.deepEqual(h,new RideRun(p,0).enableRoadTrip().hazards[0]);
+  r.distance=(h.at-16)/r.worldScale;r.time-=3;
+  assert.ok(!r.paceHint.includes('加速'));assert.match(t.hazardHint(h.at-16),/醉汉/);
+ }
+ assert.equal(sides.size,2);assert.equal(lanes.size,3);
+});
+test('a voluntary one-second stop consumes exactly the one-second cushion at any frame rate',()=>{
+ for(const dt of [.1,1/30,1/60,1/120]){
+  const {p}=offer(1);const r=new RideRun(p,0);r.enableRoadTrip();
+  r.applyRoadOutcome({id:'one-second',kind:'elder',seconds:1,loss:0,violation:false,text:'礼让'});
+  r.speed=0;r.tick(dt);assert.ok(Math.abs(r.projection)<1e-6);assert.equal(r.boostNeeded,0);
+ }
+});
+test('default dispatch pacing separates gate choices and never asks two roadside questions on one approach',()=>{
+ const gates=new Set();let last=-10;
+ for(let i=0;i<30;i++){
+  const s=C.empty();s.nextOrder=i;s.dispatch.cursor=i;s.dispatch.serial=i;
+  const r=new RideRun(C.pick(s),[0,65,175,360][i<3?0:i<6?1:i<11?2:3]);
+  const trip=r.enableRoadTrip(),gate=trip.legs.find(l=>l.incident);
+  if(!gate)continue;
+  assert.ok(i-last>=3);last=i;gates.add(gate.incident.kind);
+  assert.ok(!trip.hazards.some(h=>h.kind==='elder'));assert.notEqual(r.event.id,'E05');
+ }
+ assert.equal(gates.size,6);
+});

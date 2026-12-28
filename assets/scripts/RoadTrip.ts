@@ -16,7 +16,7 @@ function seed(s:string){let h=17;for(const c of s)h=(Math.imul(h,31)+c.charCodeA
 export type Leg={area:District,entry:number,exit:number,place:string,incident?:Incident,done:boolean,opening:number,id:string,storyGate?:boolean};
 export type HazardKind='elder'|'football'|'tipsy';
 export type Hazard={id:string,kind:HazardKind,at:number,lane:number,side:number,done:boolean};
-export type RoadOutcome={id:string,kind:'gate'|HazardKind|'box'|'duck',text:string,seconds:number,loss:number,violation:boolean};
+export type RoadOutcome={id:string,kind:'gate'|HazardKind|'box'|'duck',text:string,seconds:number,loss:number,violation:boolean,plotTitle?:string,visual?:string,cash?:number,safeChoice?:boolean};
 export type Encounter={type:'gate'|'elder'|'box'|'duck',incident:Incident,at:number,place:string,id:string,leg?:Leg,hazard?:Hazard};
 export class RoadTrip {
  legs:Leg[]=[];
@@ -35,16 +35,22 @@ export class RoadTrip {
     const hazards=Math.min(...run.obstacles.map(o=>Math.abs(o.at*scale-at)));
     const stars=Math.min(...run.pickups.map(p=>Math.abs(p.at*scale-at)));
     const event=Math.abs(run.eventAt*scale-at);
-    const score=Math.min(hazards,15)*2+Math.min(stars,7)+Math.min(event,29)-.29*Math.abs(at-ideal);
+    const score=(hazards>8&&stars>4&&event>16?32:0)+Math.min(hazards,15)*2+Math.min(stars,7)+Math.min(event,29)-.29*Math.abs(at-ideal);
     if(score>best){best=score;entry=at}
    }
    if(!entry)continue;
    const exit=i===stops.length-1?Infinity:BLOCK*(Math.ceil(end/BLOCK+.25)+.5);
-   const id=seed(this.key+'|'+stop.place+'|'+i),first=run.index===0&&i===0;
+   const first=run.index===0&&i===0;
    const clear=run.obstacles.every(o=>Math.abs(o.at*scale-entry)>8)&&run.pickups.every(p=>Math.abs(p.at*scale-entry)>4)&&Math.abs(run.eventAt*scale-entry)>16;
    // Gate-only scenarios. No pedestrians/football are randomly teleported to a checkpoint.
    // E05 is already a scripted gate-like encounter; avoid doubling gate dialogue for it.
-   const incident=area!=='country'&&clear&&run.event.id!=='E05'&&(first||id%3!==0)?gateIncidents[first?0:(id>>>4)%gateIncidents.length]:undefined;
+   // Alternate three and four dispatches between gate opportunities.
+   // A pair may use the second entrance only when the first was clear.
+   const beat=run.index%7,slot=run.index>=5&&(beat===5||beat===2);
+   // Offset the rotation after the E05 slot so its skipped story can still play.
+   const variant=(Math.floor(run.index/7)*2+(beat===5?1:0)-Math.floor((run.index+1)/21))%gateIncidents.length;
+   const incident=area!=='country'&&clear&&run.event.id!=='E05'&&(first||slot)&&!this.legs.some(l=>l.incident)
+     ?gateIncidents[first?0:variant]:undefined;
    const done=run.distance*scale>=entry;
    this.legs.push({area,entry,exit,place:stop.place,incident,done,opening:done?1:0,id:'gate-'+i,storyGate:run.event.id==='E05'&&i===0&&area!=='country'});
   }
@@ -54,7 +60,11 @@ export class RoadTrip {
   const pos=run.distance*run.worldScale,end=run.order.distance*run.worldScale;
   // First run focuses on the existing delivery/gate tutorial. Introduce independent hazards in turn.
   const n=run.index,h=seed(this.key+'|street'),kinds:HazardKind[]=['elder','football','tipsy'];
-  const kind=n===0?undefined:n<=3?kinds[n-1]:h%4===0?undefined:kinds[(h>>>5)%3];
+  // Rotate the three street actors between groups. Keep one quiet slot and
+  // avoid stacking a second choice screen on a gate stop.
+  const slot=n%4,group=Math.floor(n/4);
+  const kind=slot===0?undefined:kinds[(slot-1+group)%3];
+  if(kind==='elder'&&this.legs.some(l=>l.incident||l.storyGate))return;
   if(!kind)return;
   const reserved=[...run.obstacles.map(o=>o.at*run.worldScale),...run.pickups.map(o=>o.at*run.worldScale),run.eventAt*run.worldScale,...this.legs.map(l=>l.entry),...(run.mode==='pair'?[60*run.worldScale,run.firstStop*run.worldScale]:[])];
   // An encounter's visible approach needs room. Don't overlap an XP line,
@@ -68,7 +78,8 @@ export class RoadTrip {
   }
   if(!candidates.length)return;
   candidates.sort((a,b)=>Math.abs(a-ideal)-Math.abs(b-ideal));
-  const at=candidates[0],lane=(h>>>11)%3,side=(h>>>15)%2?1:-1;
+  const movement=run.plotSeed?seed(run.plotKey+'|movement'):h;
+  const at=candidates[0],lane=(movement>>>11)%3,side=(movement>>>15)%2?1:-1;
   this.hazards.push({id:'street-'+kind+'-0',kind,at,lane,side,done:pos>=at});
  }
  section(at:number){return this.legs.find(l=>at>=l.entry&&at<l.exit)}
@@ -118,7 +129,7 @@ export class RoadTrip {
   return outcome;
  }
  /** At the crossing point use the actual interpolated lateral position and speed.
-  * Football is a crossing person hazard: acceleration is stopped before contact.
+  * The chasing child crosses the bike path. A high-speed pass forces a stop.
   * Tipsy pedestrian occupies a deterministic lane, not an invisible random hitbox. */
  dynamic(run:RideRun,previous:number,at:number,priorX:number,priorSpeed:number){
   for(const h of this.hazards){

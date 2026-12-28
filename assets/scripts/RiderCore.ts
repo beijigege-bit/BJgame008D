@@ -451,7 +451,7 @@ function roadRecords(raw){
 function routePlan(order,index,gearLevel){
  const timing=timingFor(order,index),pilot=pilotRoute(order,index);if(pilot)return {...pilot,timing,pilot:{...pilot.pilot,deadline:timing.deadline}};
  const obstacles=[],distance=order.distance,eventAt=distance*.57;
- const types=['cone','bump','water','goose','box'],count=8+gearLevel*2;
+ const types=['cone','bump','water','goose','box'],count=9+Math.min(4,Math.floor((index-3)/6));
  for(let n=0;n<count;n++){
   const at=50+n*(distance-110)/count;
   if(Math.abs(at-eventAt)<28)continue;

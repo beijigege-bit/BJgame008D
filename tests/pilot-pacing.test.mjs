@@ -27,7 +27,10 @@ function safeRun(order,index,xp,mode='mixed',assignmentId='pilot-'+index,plotSee
   result=run.tick(dt);
   assert.ok(run.speed<=25.0001);
   if(result==='event'){
-   assert.ok(run.resolve(true));assert.ok(Math.abs(before-run.time-dt-run.eventDelay)<1e-5);
+   const stopped=run.time;
+   if(run.parkedAt)assert.ok(before-stopped>=0&&before-stopped<=dt+1e-6);
+   else assert.ok(Math.abs(before-stopped-dt)<1e-6);
+   assert.ok(run.resolve(true));assert.ok(Math.abs(stopped-run.time-run.eventDelay)<1e-5);
   }
   if(result==='complete'||result==='failed')break;
  }

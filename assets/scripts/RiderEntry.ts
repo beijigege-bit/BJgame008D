@@ -39,7 +39,7 @@ export class RiderEntry extends Component {
  private sounds!:RiderAudio;
  private top?:Node;private bottom?:Node;
  private platform=createPlatform();private pilotPreview=previewPilotStage();private service=new RiderService(this.platform,this.pilotPreview);private recorder!:ReturnType<RiderPlatform['makeRecorder']>;private page:Page='loading';private run?:RideRun;private mini?:EventMini;private attempt='';private busy=false;private hidden=false;
- private hud?:Label;private clock?:Label;private speed?:Label;private tip?:Label;private bar?:UITransform;private meter?:Label;private pointer?:Node;private progressText?:Label;private shareLabel?:Label;private shareShadow?:Label;private shareButton?:Node;private recordLabel?:Label;private studioFrame?:SpriteFrame;
+ private hud?:Label;private clock?:Label;private paceLabel?:Label;private speed?:Label;private tip?:Label;private bar?:UITransform;private meter?:Label;private pointer?:Node;private progressText?:Label;private shareLabel?:Label;private shareShadow?:Label;private shareButton?:Node;private recordLabel?:Label;private studioFrame?:SpriteFrame;
  private accelerator?:Node;
  private plotPunch?:{node:Node;age:number;x:number;y:number;bad:boolean};
  private plotTextures=new Map<string,Texture2D>();private plotFrames=new Map<string,SpriteFrame>();
@@ -635,7 +635,7 @@ export class RiderEntry extends Component {
    this.clearPilotFeedback();
    const n=this.nodeAt(this.content,'RoadFlash',370,426,408,86);
    this.ui.skin(n,road.violation?'coral':'mint',408,86);
-   const label=(road.violation?'紧急避让':'安全礼让')+'  −'+road.seconds+'秒'+(road.loss?' · 餐损−'+road.loss+'%':'');
+   const label=(road.violation?(road.kind==='football'?'追球碰撞':'紧急避让'):'安全礼让')+'  −'+road.seconds+'秒'+(road.loss?' · 餐损−'+road.loss+'%':'');
    this.softShadow(this.localLabel(n,label,0,0,388,68,28,'#fffdf3'));
    this.pilotBanner={node:n,age:0};if(!road.violation)this.sounds.play('clear');this.recorder.mark(this.attempt);
   }else if(f&&(f.milestone||f.kind==='impact')){
@@ -687,6 +687,7 @@ export class RiderEntry extends Component {
   }
   this.badge(151,226,102,39);this.icon(top,'clock',170,245,25);
   this.clock=this.text(top,'',183,227,64,37,19,INK,true);
+  this.badge(515,226,201,39);this.paceLabel=this.text(top,'',520,226,191,39,20,GREEN,true);
   this.badge(263,226,115,39);
   this.xpIcon=this.nodeAt(top,'ExperienceHUDIcon',282,245,29,29);this.drawXP(this.xpIcon,14);
   this.xpHud=this.text(top,'',299,227,72,37,19,'#298575',true);
@@ -713,7 +714,8 @@ export class RiderEntry extends Component {
  private refreshHUD(){
   const r=this.run;if(!r||!this.hud||!this.bar||!this.meter||!this.clock||!this.speed)return;
   this.hud.string=Math.round(r.quality)+'%';
-  const seconds=Math.max(0,Math.ceil(r.time));
+  const seconds=Math.max(0,Math.ceil(r.time-1e-6));
+  if(this.paceLabel){this.paceLabel.string=r.paceHint;this.paceLabel.color=this.color(r.projection< -1e-6?'#af452b':GREEN)}
   this.clock.string=r.overtime?'+'+r.overtime+'s':String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
   this.clock.color=this.color(r.overtime||seconds<=8?'#b34d34':INK);
   if(this.comboLabel){this.comboLabel.string='×'+r.combo;this.comboLabel.color=this.color(r.combo>=10?'#b77828':r.combo>=5?'#378d79':INK)}
@@ -728,21 +730,20 @@ export class RiderEntry extends Component {
   if(this.tip&&r.pilot)this.tip.string=r.pilotHint;
   else if(this.tip){
    const ahead=r.obstacles.find(o=>!o.hit&&o.lane===r.lane&&o.at>r.distance&&(o.at-r.distance)*r.worldScale<42);
-   this.tip.string=ahead?(ahead.type==='bump'?'前方减速带 · 松手慢行':'前方有障碍 · 滑动切道'):r.message||(r.distance<38?'收集经验星 · 送达后入账':'左右滑动切道 · 松手稳餐');
+   this.tip.string=r.distance>=r.parkingAt?(r.lane===r.stopLane?'松手减速 · 绿区停靠':r.lane<r.stopLane?'向右切道 · 绿区停靠':'向左切道 · 绿区停靠'):ahead?(ahead.type==='bump'?'前方减速带 · 松手慢行':'前方有障碍 · 滑动切道'):r.message||(r.distance<38?'收集经验星 · 送达后入账':'左右滑动切道 · 松手稳餐');
   }
   const at=r.distance*r.worldScale,trip=r.trip,leg=trip?.section(at),gate=trip?.approach(at);
   if(this.phaseLabel&&!r.nearingFirstStop&&r.distance<r.parkingAt)this.phaseLabel.string=leg?districtName[leg.area]:roadSeparated(at)?'隔离非机动车道':'开放非机动车道';
   const hazard=trip?.hazardHint(at);
   if(this.tip){
    // A dynamic danger warning always takes priority over time-recovery prompts.
+   const imminent=r.obstacles.some(o=>!o.hit&&(r.pilot||o.lane===r.lane)&&(o.at-r.distance)*r.worldScale<26);
    if(hazard)this.tip.string=hazard;
-   else if(gate&&gate.entry-at<26)this.tip.string=gate.incident||gate.storyGate?'前方门岗 · 准备临停':'门岗自动放行';
-   else if(r.roadFeedback)this.tip.string=r.roadFeedback;
-   else if(r.boundaryHint&&!leg)this.tip.string=r.boundaryHint;
-   else if(!r.nextGate||((r.nextGate.at-r.distance)*r.worldScale>35)){
-    const slack=r.time-(1-r.distance/r.order.distance)*r.timing.coast;
-    const approachingPark=r.distance>=r.parkingAt||r.nearingFirstStop;
-    if(!approachingPark&&slack<-.6)this.tip.string=r.overtime?'已超时 · 安全送达':'预计迟到 '+Math.ceil(-slack)+'秒 · 安全路段加速';
+   else if(!imminent&&!r.nearingFirstStop&&r.distance<r.parkingAt){
+    if(gate&&gate.entry-at<26)this.tip.string=gate.incident||gate.storyGate?'前方门岗 · 准备临停':'门岗自动放行';
+    else if(r.roadFeedback)this.tip.string=r.roadFeedback;
+    else if(r.boundaryHint&&!leg)this.tip.string=r.boundaryHint;
+    else if(r.overtime)this.tip.string='已超时 · 安全送达';
    }
   }
  }

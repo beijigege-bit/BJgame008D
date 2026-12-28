@@ -284,7 +284,9 @@ test('ride sounds follow controls, impacts and page transitions, with persistent
  const cross=(type,lane)=>{
   r.run.obstacles=[{type,lane,at:r.run.distance+.01,hit:false}];r.update(.02);r.update(.02);
  };
- cross('cone',0);cross('bump',2);
+ cross('cone',0);
+ for(let i=0;i<5;i++)r.update(.06); // Brake before the bump.
+ assert.ok(r.run.speed<=17.5);cross('bump',2);
  assert.equal(source('bump').starts,0);
  cross('water',2);cross('box',2);
  assert.equal(source('water').starts,1);assert.equal(source('bump').starts,1);
