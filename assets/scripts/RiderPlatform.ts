@@ -3,6 +3,8 @@
 import {WECHAT,BYTEDANCE,HTML5} from 'cc/env';
 import {sys} from 'cc';
 import {DouyinRecorder} from './DouyinRecorder';
+import {GAME_TITLE} from './RiderBrand';
+export {GAME_TITLE} from './RiderBrand';
 import {canvasCrop,drawReport,POSTER_WIDTH,reportHeight} from './RiderShareArt';
 import type {Crop,ReportArt} from './RiderShareArt';
 export type {RecordResult} from './DouyinRecorder';
@@ -22,7 +24,6 @@ export const CHANNEL_CONFIG:Record<Channel,ChannelConfig>={
  web:{apiBase:''},other:{},
 };
 export const RELEASE_CHANNEL:Channel='wechat'; // Build target recommendation, NOT a runtime override.
-export const GAME_TITLE='外卖千万别洒';
 const SHARE_MESSAGE='前面是减速带，后座是麻辣烫！';
 type ShareInfo={title:string;imageUrl?:string;query?:string;channel?:string;templateId?:string;extra?:Record<string,any>;success?:(r:any)=>void;fail?:(r:any)=>void};
 type NativeCallback={success?:(r:any)=>void;fail?:(r:any)=>void};

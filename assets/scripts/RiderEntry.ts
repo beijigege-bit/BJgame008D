@@ -264,7 +264,7 @@ export class RiderEntry extends Component {
   this.fitLoadingBackground();
   const {top,bottom}=this.controls();
   // The title is independent transparent art with an unchanged aspect ratio.
-  if(this.loadingLogo)this.bootSprite(top,'LoadingBrandLogo',this.loadingLogo,370,235,518,518*438/670);
+  if(this.loadingLogo){const ratio=(this.loadingLogo.width||670)/(this.loadingLogo.height||438);const logoWidth=Math.min(540,334*ratio);this.bootSprite(top,'LoadingBrandLogo',this.loadingLogo,370,235,logoWidth,logoWidth/ratio)}
   else this.softShadow(this.text(top,GAME_TITLE,75,120,590,175,69,'#805024',true),'#fff4d0',4,2);
   // Soft ivory pocket at the bottom; the city art remains the dominant image.
   this.shell(bottom,55,1074,630,192,'outer',36);

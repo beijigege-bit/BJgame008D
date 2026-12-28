@@ -1,6 +1,7 @@
 /** A complete, independent image composition: exported from a 2D canvas,
  * never a screenshot or a truncated view of the native statistics ScrollView.
  * The caller snapshots the same real ledger data already used by the page. */
+import {GAME_TITLE} from './RiderBrand';
 export type ShareRow={title:string,detail:string,value:string,bad?:boolean};
 export type ShareGroup={label:string,complete:number,safe:number};
 export type ReportArt={
@@ -46,7 +47,7 @@ export function drawReport(ctx:any,report:ReportArt){
  // Playful print border and isolated masthead.
  card(ctx,45,45,650,86,23,'#fef3be','#f4cb77');
  star(ctx,78,87,18,'#c8863b');star(ctx,662,87,18,'#c8863b');
- text(ctx,'外卖千万别洒',370,88,490,45,'#69411e',true,'center');
+ text(ctx,GAME_TITLE,370,88,490,45,'#69411e',true,'center');
  text(ctx,report.title,370,174,640,41,'#513820',true,'center');
  text(ctx,report.subtitle,370,222,636,24,'#806544',false,'center');
  card(ctx,41,260,658,256,34,career?'#61bde5':'#ffcc78',career?'#3285c2':'#ee9450');

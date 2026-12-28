@@ -329,7 +329,7 @@ test('WeChat build uses wx only even when tt alias exists; actual lobby and rece
  try{
   r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();
   assert.equal(r.platform.channel,'wechat');assert.equal(r.recorder.state().state,'unsupported');assert.deepEqual(calls,['register','menu']);
-  assert.equal(callbacks.share().title,'《外卖千万别洒》前面是减速带，后座是麻辣烫！');assert.equal(callbacks.share().query,'from=share');
+  assert.equal(callbacks.share().title,'《外卖骑手模拟器》前面是减速带，后座是麻辣烫！');assert.equal(callbacks.share().query,'from=share');
   assert.ok(!all(r.content).some(n=>n.name==='RecordToggle'));const share=all(r.content).find(n=>n.name==='CardShare');assert.ok(share);
   fire(share);assert.equal(calls.length,3);assert.equal(calls[2].channel,undefined);assert.equal(calls[2].title,callbacks.share().title);
   const orig=r.s.recording;r.dispatch();await r.acceptOrder();assert.equal(r.recordLabel,undefined);assert.equal(r.s.recording,orig);
@@ -339,7 +339,7 @@ test('WeChat build uses wx only even when tt alias exists; actual lobby and rece
   assert.ok(!labelText(r.modal).some(s=>/录屏|发布本单视频|抖音|¥/.test(s)));
   const xp=r.s.xp,ledger=r.s.ledger.length;
   action(r.modal,'分享给好友');assert.equal(calls.length,4);assert.equal(r.s.xp,xp);assert.equal(r.s.ledger.length,ledger);
-  assert.match(calls[3].title,/^《外卖千万别洒》.*91%/);
+  assert.match(calls[3].title,/^《外卖骑手模拟器》.*91%/);
   assert.equal(calls[3].channel,undefined);assert.equal(calls[3].query,'from=share');action(r.modal,'再跑一单');
   assert.equal(r.page,'lobby');r.onDestroy();r=undefined;assert.equal(calls.at(-1),'unregister');
  }finally{r?.onDestroy();select(false,false,true);globalThis.wx=oldWx;globalThis.tt=oldTt}
@@ -364,7 +364,7 @@ test('Douyin build preserves real native video pipeline and never calls wx, incl
   r.receipt(out,false);r.recorder.finish(r.attempt);checkButtons(r.modal);
   assert.ok(!button(r.modal,'分享给好友'));assert.equal(r.shareLabel.string,'发布本单视频');assert.equal(calls.length,2);
   action(r.modal,'发布本单视频');assert.equal(calls[2][1].channel,'video');assert.equal(calls[2][1].extra.videoPath,'valid.mp4');
-  assert.match(calls[2][1].title,/^外卖千万别洒/);assert.ok(calls[2][1].extra.hashtag_list.includes('外卖千万别洒'));
+  assert.match(calls[2][1].title,/^外卖骑手模拟器/);assert.ok(calls[2][1].extra.hashtag_list.includes('外卖骑手模拟器'));
   calls[2][1].fail({});assert.equal(r.shareLabel.string,'发布本单视频');
   action(r.modal,'再跑一单');assert.equal(r.page,'lobby');
  }finally{r?.onDestroy();select(false,false,true);globalThis.wx=oldWx;globalThis.tt=oldTt}
@@ -719,7 +719,7 @@ test('full report image route and equipment screenshot crop never substitute a c
  const report={title:'每日战报',subtitle:'2026-12-27',income:'128',penalty:'10',orders:3,safe:2,refused:1,distance:'1.20 km',violations:1,exp:56,level:'Lv.1 新手骑手',groups:[{label:'05:00',safe:2,complete:3}],rows:Array.from({length:10},(_,i)=>({title:'跑单记录'+i,detail:'订单'+i,value:'+10'})),pageLabel:'第 1 页',kind:'day'};
  assert.equal(await platform.publishReport(report),'opened');
  assert.equal(surface.width,740);assert.equal(surface.height,reportHeight(report));
- assert.ok(labels.includes('跑单记录9')&&labels.includes('128')&&labels.includes('累计经验'));
+ assert.ok(labels.includes('跑单记录9')&&labels.includes('128')&&labels.includes('累计经验'));assert.ok(labels.includes('外卖骑手模拟器'));assert.ok(!labels.includes('外卖千万别洒'));
  assert.equal(calls.filter(([kind])=>kind==='chat').length,0);
  assert.deepEqual(calls[1],['image-menu','wxfile://full-report.png']);
  const screenCanvas={width:1080,height:2340,toTempFilePathSync(o){calls.push(['capture',o]);return 'wxfile://gear.jpg'}};
