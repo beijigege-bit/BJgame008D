@@ -238,8 +238,16 @@ function nextTemplate(a,settings,exclude=''){
  }
  return null;
 }
-function buildOffer(a,index,mode,settings){
- const base=orders.find(o=>o.id===a.orderId),event=events.find(e=>e.id===a.eventId);
+// Temporary long-order playtest: only the actual second normal assignment.
+ // The first order's next-order preview shows precisely the same distance and
+ // duration as the server's second accepted order. Other templates and modes
+ // retain their existing distances/timers, and the published test is reversible.
+ const LONG_SECOND_TRIAL={orderId:'O02',index:1,distance:1060,coast:95,fast:77};
+ function longSecond(order,index){return index===LONG_SECOND_TRIAL.index&&order.id===LONG_SECOND_TRIAL.orderId&&order.longTrial===true&&(!order.mode||order.mode==='normal')}
+ function buildOffer(a,index,mode,settings){
+ const template=orders.find(o=>o.id===a.orderId),event=events.find(e=>e.id===a.eventId);
+ const base=mode==='normal'&&index===LONG_SECOND_TRIAL.index&&template.id===LONG_SECOND_TRIAL.orderId
+  ?{...template,distance:LONG_SECOND_TRIAL.distance,longTrial:true}:template;
  let order=base,secondary=null,bonus=0,saved=0,firstStop=0;
  if(mode==='urgent'){
   bonus=base.fare>=18?8:6;
@@ -402,6 +410,17 @@ const PILOT_ROUTES=[
    [20.1,0,'double','water'],[22.5,2,'double','cart'],[25,1,'double','water'],[27.2,1,'slow','bump'],[29.4,0,'double','water'],[31.4,1,'double','barrier']],
   stars:[[[.8,1],[1.6,1],[2.4,1]],[[4.4,2],[5.2,1],[5.9,0]],[[20.75,0],[21.55,1],[23.15,2]],[[28,1],[29.85,0],[31.9,1]]]}
 ];
+/** 96-second long sample: four paced phrases rather than stretched empty road.
+ * First five familiar tutorial obstacles retain their exact world cadence;
+ * extra phases add safe lane changes, braking and additional XP ribbons. */
+const LONG_SECOND_DESIGN={
+ name:'长途试跑',fast:LONG_SECOND_TRIAL.fast,coast:LONG_SECOND_TRIAL.coast,event:39.2,park:73.7,
+ gates:[[3.7,2,'single','goose'],[6.4,0,'double','barrier'],[9,1,'double','cart'],[11.6,1,'slow','bump'],[13.6,2,'double','box'],
+  [17.1,0,'double','cart'],[19.9,1,'double','water'],[22.7,2,'double','barrier'],[25.3,1,'slow','bump'],[28.2,0,'double','box'],[31.1,2,'single','goose'],[34.5,1,'double','cart'],
+  [42.1,0,'double','water'],[45.1,1,'double','barrier'],[47.7,2,'double','cart'],[50.4,1,'slow','bump'],[52.8,2,'double','box'],[55.7,0,'double','water'],[58.2,2,'single','goose'],[61.2,1,'double','cart'],[64.1,0,'double','barrier'],[66.8,1,'slow','bump'],[69.9,0,'double','box'],[72.2,2,'double','water']],
+ stars:[[[.8,1],[1.6,1],[2.4,1]],[[4.35,2],[5.15,1],[5.9,0]],[[18.7,0],[19.55,1],[20.85,1]],[[23.5,2],[24.3,1],[26.1,0]],
+  [[29.1,1],[29.8,1],[30.5,2]],[[43,1],[43.7,1],[44.3,1]],[[53.6,0],[54.3,0],[55,0]],[[67.6,0],[68.3,0],[69,0]]]
+};
 /** 27 post-onboarding stage designs. Each gives a different sequence of safe
  * lanes, brake beats and obstacle motifs on the same city assets. Two phrases
  * leave a deliberate breathing space around the scripted event. Durations
@@ -487,7 +506,7 @@ function denseExperience(order,index,design,gates,base){
       (mode==='pair'&&(Math.abs(x-60*scale)<15||Math.abs(x-firstStop)<42*scale))))continue;
   candidates.push({centre,lane:b.lane,pts,left,right});
  }
- const target=mode==='normal'?(index===0?2:index<15?3:4):4;
+ const target=longSecond(order,index)?6:mode==='normal'?(index===0?2:index<15?3:4):4;
  // Retain a clear pre-story roadside encounter window. In particular the
  // first football/tipsy tutorial must not be displaced beyond the story.
  if(index%4!==0){
@@ -506,7 +525,7 @@ function denseExperience(order,index,design,gates,base){
   selected.push(candidates.shift());
  }
  selected.sort((a,b)=>a.centre-b.centre);
- return base.concat(selected.flatMap((r,g)=>r.pts.map((x,i)=>({id:'xp-'+(4+g)+'-'+i,at:x/scale,lane:r.lane}))));
+ return base.concat(selected.flatMap((r,g)=>r.pts.map((x,i)=>({id:'xp-'+(base.length/3+g)+'-'+i,at:x/scale,lane:r.lane}))));
 }
 function pilotRoute(order,index){
  const mode=order.mode||'normal';
@@ -518,7 +537,7 @@ function pilotRoute(order,index){
   stars:[[[.8,1],[1.6,1],[2.4,1]],[[4.0,2],[4.8,1],[5.4,0]],[[18.7,0],[19.5,1],[21.1,1]],[[23.5,2],[24.3,1],[26.1,0]]]}:
  mode==='pair'?{name:'顺路拼单',fast:45,coast:56,event:16,park:42,
   gates:[[3.7,2,'single','cone'],[6.8,0,'double','box'],[9.6,1,'double','barrier'],[12,1,'slow','bump'],[14.1,2,'double','cart'],[19,0,'double','water'],[21.8,1,'double','barrier'],[24.6,2,'double','cart'],[27.4,1,'slow','bump'],[37,2,'double','water'],[39.2,1,'double','cone'],[41,0,'double','barrier']],
-  stars:[[[.8,1],[1.6,1],[2.4,1]],[[4.4,2],[5.2,1],[6,0]],[[19.8,0],[20.6,1],[23,1]],[[38,2],[38.6,1],[40,1]]]}:(PILOT_ROUTES[index]||streetDesign(order,index));
+  stars:[[[.8,1],[1.6,1],[2.4,1]],[[4.4,2],[5.2,1],[6,0]],[[19.8,0],[20.6,1],[23,1]],[[38,2],[38.6,1],[40,1]]]}:(longSecond(order,index)?LONG_SECOND_DESIGN:(PILOT_ROUTES[index]||streetDesign(order,index)));
  if(mode==='urgent'){const k=28/31;design={...design,fast:28,coast:35,event:design.event*k,park:design.park*k,gates:design.gates.map(([t,...g])=>[t*k,...g]),stars:design.stars.map(row=>row.map(([t,lane])=>[t*k,lane]))}}
  const distance=order.distance,at=t=>distance*t/design.fast;
  const gates=design.gates.map(([t,lane,kind,type],i)=>({id:'gate-'+i,at:at(t),lane,kind,type}));
@@ -546,7 +565,7 @@ function pilotRoute(order,index){
  * Numbers are game simulation seconds, not real geographic travel or road speeds. */
 function timingFor(order,index,gearLevel=0){
  const mode=order.mode||'normal';
- const baseCoast=mode==='urgent'?35:mode==='pair'?56:index<3&&index>=0?[31,38,43][index]:Math.round(33+(order.distance-380)/17+Math.min(6,Math.max(0,index-3)/5));
+ const baseCoast=longSecond(order,index)?LONG_SECOND_TRIAL.coast:mode==='urgent'?35:mode==='pair'?56:index<3&&index>=0?[31,38,43][index]:Math.round(33+(order.distance-380)/17+Math.min(6,Math.max(0,index-3)/5));
  const gain=mode==='pair'?.40:.45;
  const deadline=Math.ceil(baseCoast)+1,speedFactor=gearLevel>0?1.10:1,coast=baseCoast/speedFactor;
  return {version:5,coast,fast:coast/(1+gain),gain,deadline,grace:mode==='pair'?24:20,baseCoast,speedFactor};

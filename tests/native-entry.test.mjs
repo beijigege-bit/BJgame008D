@@ -1080,3 +1080,16 @@ test('pickup flies physically toward the rear chase camera facing the viewer bef
   assert.equal(ui.s.xp,0);
  }finally{ui.onDestroy()}
 });
+
+test('native order list previews and accepts temporary second long route with 1060m and 01:36 live timer',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();r.onLoad();await flush();
+ try{
+  r.service.state=C.empty();r.lobby();r.dispatch();
+  assert.ok(labelText(r.content).some(t=>t==='96s'));assert.ok(labelText(r.content).some(t=>t.includes('1060m')));
+  r.service.state.nextOrder=r.service.state.dispatch.cursor=1;r.service.state.dispatch.assigned=null;
+  r.lobby();r.dispatch();await r.acceptOrder();
+  assert.equal(r.run.order.id,'O02');assert.equal(r.run.order.distance,1060);assert.equal(r.clock.string,'01:36');
+  assert.equal(r.run.pilot.gates.length,24);assert.equal(r.run.pickups.length,42);assert.ok(r.world.pilotMarkers.length>0);
+ }finally{r.onDestroy()}
+});

@@ -133,7 +133,7 @@ test('pilot settlement persists bounded route stats and unchanged IDs/XP/income,
  assert.ok(l.settle(a.token,input).duplicate);
  const p2=C.pick(l.snapshot(a.token).state);l.dispatch(a.token,{opId:'accept-p2',action:'accept',assignmentId:p2.assignmentId});
  const malicious=l.settle(a.token,{...input,id:p2.assignmentId,assignmentId:p2.assignmentId,orderId:p2.order.id,eventId:p2.event.id,eventResultId:undefined,pilotStage:2,bestCombo:999,safeGates:999,rideSeconds:999,eventSeconds:999,distance:p2.order.distance}).result;
- assert.equal(malicious.bestCombo,12);assert.equal(malicious.safeGates,10);assert.equal(malicious.rideSeconds,79);assert.equal(malicious.eventSeconds,600);
+ const secondPlan=C.routePlan(p2.order,p2.index,0);assert.equal(secondPlan.timing.deadline,96);assert.equal(malicious.bestCombo,secondPlan.pilot.gates.length+2);assert.equal(malicious.safeGates,secondPlan.pilot.gates.length);assert.equal(malicious.rideSeconds,secondPlan.timing.deadline+secondPlan.timing.grace*2);assert.equal(malicious.eventSeconds,600);
  l.close();
 });
 
