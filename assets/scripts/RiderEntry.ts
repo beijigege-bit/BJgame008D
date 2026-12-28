@@ -11,6 +11,7 @@ import type {ExperiencePickup} from './RideRun';
 import {RiderAudio} from './RiderAudio';
 import {RiderWorld} from './RiderWorld';
 import {createPlatform,controlAnchors,RiderPlatform,GAME_TITLE} from './RiderPlatform';
+import {HEALTH_NOTICE_TITLE,HEALTH_NOTICE_LINES,HEALTH_NOTICE_MIN_SECONDS} from './RiderBrand';
 import type {RecordResult} from './RiderPlatform';
 import {RiderService} from './RiderService';
 import {EQUIPMENT_CROP} from './RiderShareArt';
@@ -38,7 +39,7 @@ export class RiderEntry extends Component {
  private loadingBackground:Texture2D|null=null;
  @_decorator.property(Texture2D)
  private loadingLogo:Texture2D|null=null;
- private bootFrames:SpriteFrame[]=[];private bootBackground?:Node;private bootBar?:UITransform;private bootMarker?:Node;private bootStatus?:Label;private bootPercent?:Label;private bootTip?:Label;private bootRetry?:Node;private bootAttempt=0;
+ private bootFrames:SpriteFrame[]=[];private bootBackground?:Node;private bootBar?:UITransform;private bootMarker?:Node;private bootStatus?:Label;private bootPercent?:Label;private bootTrack?:Node;private bootRetry?:Node;private bootAttempt=0;
  private ui!:ClayUI;
  private canvas!:Node;private content!:Node;private modal!:Node;private world!:RiderWorld;
  private sounds!:RiderAudio;
@@ -120,7 +121,7 @@ export class RiderEntry extends Component {
  private infoPill(p:Node,txt:string,x:number,y:number,w:number,h:number,hex='#f4dfbb',c=INK,size=23){
   this.panel(p,x,y,w,h,hex,h/2,'#fff8e8');this.text(p,txt,x+8,y+2,w-16,h-4,size,c,true)
  }
- private clear(){for(const f of this.bootFrames)f.destroy();this.bootFrames=[];this.bootBackground=this.bootMarker=this.bootRetry=undefined;this.bootStatus=this.bootPercent=this.bootTip=undefined;this.bootBar=undefined;this.historyViewport=undefined;this.businessBody=this.businessFooter=undefined;this.comboPulse=0;this.clearPilotFeedback();this.comboLabel=undefined;this.phaseLabel=undefined;this.clearXPFeedback();this.xpHud=undefined;this.xpIcon=undefined;this.resetInput();this.accelerator=undefined;this.wind=[];this.top=this.bottom=undefined;this.content.active=true;this.content.destroyAllChildren();this.modal.destroyAllChildren();this.hud=undefined;this.clock=undefined;this.speed=undefined;this.tip=undefined;this.bar=undefined;this.meter=undefined;this.pointer=undefined;this.progressText=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.shareButton=undefined;this.recordLabel=undefined;}
+ private clear(){for(const f of this.bootFrames)f.destroy();this.bootFrames=[];this.bootBackground=this.bootMarker=this.bootRetry=this.bootTrack=undefined;this.bootStatus=this.bootPercent=undefined;this.bootBar=undefined;this.historyViewport=undefined;this.businessBody=this.businessFooter=undefined;this.comboPulse=0;this.clearPilotFeedback();this.comboLabel=undefined;this.phaseLabel=undefined;this.clearXPFeedback();this.xpHud=undefined;this.xpIcon=undefined;this.resetInput();this.accelerator=undefined;this.wind=[];this.top=this.bottom=undefined;this.content.active=true;this.content.destroyAllChildren();this.modal.destroyAllChildren();this.hud=undefined;this.clock=undefined;this.speed=undefined;this.tip=undefined;this.bar=undefined;this.meter=undefined;this.pointer=undefined;this.progressText=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.shareButton=undefined;this.recordLabel=undefined;}
  private shade(){this.plotPunch=undefined;this.clearPilotFeedback();this.clearXPFeedback();this.resetInput();this.sounds.stopRide();this.shareButton=undefined;this.shareLabel=undefined;this.shareShadow=undefined;this.recordLabel=undefined;this.modal.destroyAllChildren();this.content.active=false;this.world.hidePreview();const n=this.panel(this.modal,-W,-H,W*3,H*3,'#35221752',0,'');n.on(Node.EventType.TOUCH_START,(e:EventTouch)=>e.propagationStopped=true)}
  private async action(fn:()=>Promise<void>){if(this.busy)return;this.busy=true;try{await fn()}catch(e){this.notice(String((e as Error)?.message||e))}finally{this.busy=false}}
  private notice(msg:string){
@@ -266,18 +267,27 @@ export class RiderEntry extends Component {
   // The title is independent transparent art with an unchanged aspect ratio.
   if(this.loadingLogo){const ratio=(this.loadingLogo.width||670)/(this.loadingLogo.height||438);const logoWidth=Math.min(540,334*ratio);this.bootSprite(top,'LoadingBrandLogo',this.loadingLogo,370,235,logoWidth,logoWidth/ratio)}
   else this.softShadow(this.text(top,GAME_TITLE,75,120,590,175,69,'#805024',true),'#fff4d0',4,2);
-  // Soft ivory pocket at the bottom; the city art remains the dominant image.
-  this.shell(bottom,55,1074,630,192,'outer',36);
-  this.icon(bottom,'parcel',105,1118,66);
-  this.bootStatus=this.text(bottom,'正在准备骑手系统…',150,1094,365,45,27,'#735037',true,Label.HorizontalAlign.LEFT);
-  this.bootPercent=this.text(bottom,'0%',525,1093,127,48,34,'#288470',true,Label.HorizontalAlign.RIGHT);
-  this.surface(bottom,'track',87,1149,566,45);
-  const fill=this.nodeAt(bottom,'LoadingProgressFill',96,1171.5,548,28);
+  // One rounded loading card with two clearly distinct zones. The complete
+  // standard notice stays under the progress area, including a retry state.
+  this.shell(bottom,55,1037,630,269,'outer',36);
+  this.icon(bottom,'parcel',105,1070,61);
+  this.bootStatus=this.text(bottom,'正在准备骑手系统…',150,1047,365,45,27,'#735037',true,Label.HorizontalAlign.LEFT);
+  this.bootPercent=this.text(bottom,'0%',525,1046,127,48,34,'#288470',true,Label.HorizontalAlign.RIGHT);
+  this.bootTrack=this.surface(bottom,'track',87,1100,566,45);
+  const fill=this.nodeAt(bottom,'LoadingProgressFill',96,1122.5,548,28);
   this.bootBar=this.ui.skin(fill,'greenBar',548,28);
-  this.bootMarker=this.nodeAt(bottom,'LoadingProgressMarker',96,1171.5,49,49);
+  this.bootMarker=this.nodeAt(bottom,'LoadingProgressMarker',96,1122.5,49,49);
   this.icon(this.bootMarker,'bike',W/2,H/2,46);
-  this.bootTip=this.text(bottom,'手稳，心态稳，千万别洒！',91,1210,558,40,23,'#997044',true);
-  this.bootRetry=this.clayButton(bottom,'重试连接',157,1200,426,59,'gold',()=>void this.startLoading(),undefined,30).n;
+  this.panel(bottom,91,1156,558,2,'#dfceb5',0);
+  // Explicit separate labels: no wrapping, abbreviation, or clipping to a
+  // single line. Footer anchors leave the entire 1306px bottom within safe area.
+  const header=this.text(bottom,HEALTH_NOTICE_TITLE,91,1162,558,31,25,'#654431',true);
+  header.node.name='HealthNoticeTitle';header.enableWrapText=false;
+  HEALTH_NOTICE_LINES.forEach((line,i)=>{
+   const label=this.text(bottom,line,91,1193+i*26,558,26,24,'#66513e',false);
+   label.node.name='HealthNoticeLine'+(i+1);label.enableWrapText=false;label.lineHeight=25;
+  });
+  this.bootRetry=this.clayButton(bottom,'重试连接',157,1097,426,52,'gold',()=>void this.startLoading(),undefined,28).n;
   this.bootRetry.active=false;
   this.setLoadingProgress(30,'正在连接骑手系统…');
  }
@@ -291,12 +301,14 @@ export class RiderEntry extends Component {
    this.bootBar.node.setPosition(width/2,0,0);
    this.bootBar.setContentSize(width/this.bootBar.node.scale.x,this.bootBar.height);
   }
-  if(this.bootMarker?.isValid){this.bootMarker.active=value>0;this.bootMarker.setPosition(96-W/2+548*value/100,H/2-1171.5,0)}
+  if(this.bootMarker?.isValid){this.bootMarker.active=value>0;this.bootMarker.setPosition(96-W/2+548*value/100,H/2-1122.5,0)}
  }
  private async startLoading(){
   if(this.busy)return;
   await this.action(async()=>{
    const attempt=++this.bootAttempt;this.loading();let loaded=0,ready=false,failed=false;
+   // Readable minimum overlaps real loading, rather than adding a second wait.
+   const readable=new Promise<void>(resolve=>this.scheduleOnce(resolve,HEALTH_NOTICE_MIN_SECONDS));
    const keys=['PlotSetupA','PlotSetupB','PlotReveal'];
    const current=()=>this.node.isValid&&attempt===this.bootAttempt&&this.page==='loading';
    const update=()=>{if(current()&&!failed)this.setLoadingProgress(30+loaded*10+(ready?40:0),ready?'正在整理奇遇素材…':'正在连接骑手系统…')};
@@ -312,11 +324,11 @@ export class RiderEntry extends Component {
     await Promise.all(art);
     if(!current())return;
     this.setLoadingProgress(100,'骑手系统已就绪！');
-    this.lobby();
+    await readable;if(current())this.lobby();
    }catch{
     failed=true;if(!current())return;
     this.setLoadingProgress(30+loaded*10,'连接失败，请重试');
-    if(this.bootRetry?.isValid)this.bootRetry.active=true;if(this.bootTip?.node.isValid)this.bootTip.node.active=false;
+    if(this.bootRetry?.isValid)this.bootRetry.active=true;if(this.bootTrack?.isValid)this.bootTrack.active=false;if(this.bootBar?.node.isValid)this.bootBar.node.active=false;if(this.bootMarker?.isValid)this.bootMarker.active=false;
    }
   })
  }

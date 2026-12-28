@@ -887,7 +887,29 @@ test('loading retry only appears after connection error and returns to lobby aft
  const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts');const r=new RiderEntry();let tries=0;
  r.service.init=async()=>{if(++tries===1)throw Error('offline')};
  try{
-  r.onLoad();await flush();assert.equal(r.page,'loading');assert.equal(r.bootRetry.active,true);assert.equal(r.bootTip.node.active,false);assert.ok(r.bootStatus.string.includes('连接失败'));
+  r.onLoad();await flush();assert.equal(r.page,'loading');assert.equal(r.bootRetry.active,true);assert.equal(r.bootTrack.active,false);assert.ok(all(r.content).filter(n=>n.name.startsWith('HealthNoticeLine')).every(n=>n.active));assert.ok(r.bootStatus.string.includes('连接失败'));
   action(r.content,'重试连接');await flush();assert.equal(tries,2);assert.equal(r.page,'lobby');
  }finally{r.onDestroy()}
+});
+
+test('complete standard health notice stays legible in safe footer and remains visible for a minimum three seconds even on instant load',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{screen,UITransform,Label}=await import('cc');
+ const {HEALTH_NOTICE_TITLE,HEALTH_NOTICE_LINES,HEALTH_NOTICE_MIN_SECONDS}=await import('../assets/scripts/RiderBrand.ts');
+ const r=new RiderEntry();const oldSize={...screen.windowSize};let readable,delay;
+ r.scheduleOnce=(fn,t)=>{readable=fn;delay=t};
+ try{
+  r.onLoad();await flush();assert.equal(r.page,'loading');assert.equal(r.bootPercent.string,'100%');assert.equal(delay,3);assert.equal(HEALTH_NOTICE_MIN_SECONDS,3);
+  const header=all(r.content).find(n=>n.name==='HealthNoticeTitle'),lines=all(r.content).filter(n=>n.name.startsWith('HealthNoticeLine'));
+  assert.equal(header.getComponent(Label).string,HEALTH_NOTICE_TITLE);
+  assert.deepEqual(lines.map(n=>n.getComponent(Label).string),['抵制不良游戏，拒绝盗版游戏。','注意自我保护，谨防受骗上当。','适度游戏益脑，沉迷游戏伤身。','合理安排时间，享受健康生活。']);
+  assert.deepEqual(lines.map(n=>n.getComponent(Label).string),[...HEALTH_NOTICE_LINES]);
+  for(const [width,height] of [[360,640],[375,812],[390,844],[768,1024]]){
+   screen.windowSize={width,height};r.reframe();const scale=Math.min(width/740,height/1334),visibleH=height/scale;
+   for(const n of [header,...lines]){
+    const tr=n.getComponent(UITransform),y=n.position.y+r.bottom.position.y;
+    assert.ok(y-tr.height/2>=-visibleH/2+10);assert.ok(n.getComponent(Label).fontSize>=22);assert.equal(n.getComponent(Label).enableWrapText,false);
+   }
+  }
+  readable();await flush();assert.equal(r.page,'lobby');
+ }finally{screen.windowSize=oldSize;r.onDestroy()}
 });
