@@ -38,11 +38,11 @@ const storage=new Map();export const sys={localStorage:{getItem:k=>storage.get(k
 registerHooks({resolve(spec,ctx,next){if(spec==='cc')return {url:'mock:cc',shortCircuit:true};if(spec==='cc/env')return {url:'mock:env',shortCircuit:true};if(ctx.parentURL?.includes('/assets/scripts/')&&/^\.\/\w+$/.test(spec))return next(spec+'.ts',ctx);return next(spec,ctx)},load(url,ctx,next){if(url==='mock:cc')return {format:'module',source:fake,shortCircuit:true};if(url==='mock:env')return {format:'module',source:'export let WECHAT=false,BYTEDANCE=false,HTML5=true,PREVIEW=false,DEBUG=false;export function select(w,d,h,p=false,debug=false){WECHAT=w;BYTEDANCE=d;HTML5=h;PREVIEW=p;DEBUG=debug;}',shortCircuit:true};if(url.includes('/assets/scripts/')&&url.endsWith('.ts'))return {format:'module',source:stripTypeScriptTypes(readFileSync(new URL(url),'utf8').replace(/^ *@(?:ccclass|_decorator.property).*$/gm,''),{mode:'strip'}),shortCircuit:true};return next(url,ctx)}})
 test('native component enters lobby, accepts one system order, displays event, settles and returns without reroll',async()=>{const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts');const r=new RiderEntry();r.onLoad();await new Promise(resolve=>setImmediate(resolve));assert.equal(r.page,'lobby');const first=r.service.pick();assert.equal(first.order.id,'O01');r.dispatch();await r.acceptOrder();assert.equal(r.page,'run');assert.equal(r.service.pick().accepted,true);assert.equal(r.run.assignmentId,first.assignmentId);r.pause();assert.equal(r.page,'pause');r.showRun();
  let count=0;while(r.page==='run'&&count++<1500)r.update(.1);assert.equal(r.page,'event');r.resolve(true);assert.equal(r.page,'reveal');r.showRun();while(r.page==='run'&&count++<2200){r.run.held=true;r.update(.1)}
- assert.equal(r.page,'gate');assert.equal(r.world.trip.pending.incident.kind,'ball');
+ assert.equal(r.page,'gate');assert.equal(r.world.trip.pending.incident.kind,'guard');
  const {time,distance}=r.run;
  r.update(.1);assert.equal(r.run.time,time);assert.equal(r.run.distance,distance);
- action(r.modal,'请门卫收球');
- assert.equal(r.run.time,time-1);assert.equal(r.world.trip.pending,undefined);
+ action(r.modal,'出示配送码登记');
+ assert.equal(r.run.time,time-3);assert.equal(r.world.trip.pending,undefined);
  for(let i=0;i<7;i++)r.update(.1);
  assert.equal(r.world.trip.legs[0].opening,1);assert.equal(r.run.distance,distance);
  action(r.modal,'继续送餐');assert.equal(r.page,'run');
@@ -106,8 +106,8 @@ test('runner pace increases visible travel, while speed display and obstacle pos
  assert.ok(Math.abs(obstacle.position.z+(hazard.at-run.distance)*run.worldScale)<1e-6);
  const before=world.playerAt,start=run.distance;
  for(let i=0;i<60;i++)r.update(1/60);
- assert.ok(Math.abs(world.playerAt-before-14.7*1.7)<.03);
- assert.ok(Math.abs(run.distance-start-run.order.distance/25*1.7)<.05);
+ assert.ok(Math.abs(world.playerAt-before-(run.order.distance/run.timing.coast)*run.worldScale*(1+run.timing.gain))<.03);
+ assert.ok(Math.abs(run.distance-start-run.order.distance/run.timing.coast*(1+run.timing.gain))<.05);
  run.distance=run.parkingAt;world.update(run);assert.ok(world.stopPad.active);
  r.onDestroy();
 });
@@ -498,7 +498,7 @@ test('pilot run displays timer, safe marker and combo feedback; third-order tria
  try{
   r=new RiderEntry();r.onLoad();await flush();assert.equal(r.pilotPreview,3);
   assert.equal(r.service.pick().index,2);assert.ok(labelText(r.content).some(t=>t.includes('跑酷试验')));
-  r.dispatch();await r.acceptOrder();const run=r.run;assert.equal(run.pilot.stage,3);assert.equal(r.clock.string,'00:54');
+  r.dispatch();await r.acceptOrder();const run=r.run;assert.equal(run.pilot.stage,3);assert.equal(r.clock.string,'00:44');
   assert.ok(labelText(r.content).includes('稳行连击'));assert.ok(r.world.pilotMarkers.length>0);
   const gate=run.pilot.gates[0];run.distance=gate.at-.05;run.lane=gate.lane;run.x=(gate.lane-1)*2.25;run.combo=2;r.update(.03);
   assert.equal(run.combo,3);assert.equal(r.comboLabel.string,'×3');assert.ok(all(r.content).some(n=>n.name==='PilotFlash'));
@@ -626,7 +626,7 @@ test('three dispatch tabs select real mode, urgent settlement and paired pickup/
  assert.ok(labelText(r.content).includes('高价急单'));assert.ok(labelText(r.content).includes('顺路拼单'));
  fire(all(r.content).find(n=>n.name==='OrderTab1'));assert.equal(r.dispatchTab,1);
  assert.ok(button(r.content,'接急单出发'));assert.equal(r.service.pick().assignmentId,first.assignmentId);
- action(r.content,'接急单出发');await flush();assert.equal(r.page,'run');assert.equal(r.run.mode,'urgent');assert.equal(r.clock.string,'00:42');
+ action(r.content,'接急单出发');await flush();assert.equal(r.page,'run');assert.equal(r.run.mode,'urgent');assert.equal(r.clock.string,'00:36');
  r.run.distance=r.run.order.distance-.05;r.run.eventStarted=r.run.eventDone=true;r.run.quality=100;r.run.lane=r.run.stopLane;r.run.x=(r.run.stopLane-1)*2.25;r.run.held=false;r.run.speed=15;
  r.update(.05);await flush();assert.equal(r.page,'settle');assert.ok(r.lastResult.modeBonus>0);action(r.modal,'再跑一单');assert.equal(r.page,'lobby');
  fire(all(r.content).find(n=>n.name==='OpenDispatch'));fire(all(r.content).find(n=>n.name==='OrderTab2'));action(r.content,'接单出发 · 2单');await flush();
@@ -787,4 +787,22 @@ test('parking elevator event begins at the destination; its exact result is visi
  action(r.modal,'确认交付');await flush();assert.equal(r.page,'settle');assert.equal(r.s.ledger[0].eventResultText,text);
  r.lobby();r.history(C.dayKey(r.service.now()));const row=all(r.content).find(n=>n.name==='EventHistoryRow');assert.ok(row);fire(row);
  assert.ok(all(r.modal).some(n=>n.components.some(c=>c.string===text)));action(r.modal,'返回记录');assert.equal(r.page,'history');r.onDestroy();
+});
+
+test('independent road actors and choices reach native UI, collision feedback and actual elapsed timer',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');const r=new RiderEntry();r.onLoad();await flush();
+ const open=async(index)=>{r.service.state=C.empty();r.s.nextOrder=index;r.s.dispatch.cursor=index;r.lobby();r.dispatch();await r.acceptOrder();assert.equal(r.page,'run');return r.run;};
+ const skip=(run,at,speed=15,held=false,lane=1)=>{run.distance=(at-.03)/run.worldScale;run.speed=speed;run.held=held;run.lane=lane;run.x=(lane-1)*2.25;run.obstacles.forEach(o=>{if(o.at<run.distance)o.hit=true});run.pilot?.gates.forEach(g=>{if(g.at<run.distance)g.passed=true});run.pickups.forEach(p=>{if(p.at<run.distance)p.passed=true})};
+ try{
+  let run=await open(1),h=run.trip.hazards[0];assert.equal(h.kind,'elder');
+  assert.ok(r.world.guests.some(v=>v.hazard===h&&v.kind==='grandma'));
+  skip(run,h.at-4);r.update(.03);assert.equal(r.page,'gate');assert.ok(labelText(r.modal).some(t=>t.includes('道路突发')));
+  const time=run.time;r.update(.1);assert.equal(run.time,time);
+  const opt=run.trip.pending.incident.choices[0];action(r.modal,opt.label);assert.equal(run.time,time-opt.seconds);assert.ok(labelText(r.modal).some(t=>t.includes('礼让用时')));action(r.modal,'继续送餐');assert.equal(r.page,'run');assert.equal(run.roadEvents.length,1);
+  run=await open(2);h=run.trip.hazards[0];assert.equal(h.kind,'football');assert.ok(r.world.guests.some(v=>v.hazard===h&&v.kind==='football'));assert.ok(r.world.guests.some(v=>v.hazard===h&&v.kind==='child'));
+  skip(run,h.at-12);r.world.update(run);r.world.animate(.05,run);assert.ok(r.world.guests.filter(v=>v.hazard===h).every(v=>v.root.active));
+  skip(run,h.at,25,true);r.update(.03);assert.equal(r.page,'run');assert.equal(run.violations,1);assert.ok(all(r.content).some(n=>n.name==='RoadFlash'));assert.equal(run.roadEvents[0].seconds,7);
+  // The late timer is not clamped to zero even though delivery remains playable.
+  run.time=-3.2;r.refreshHUD();assert.equal(r.clock.string,'+4s');
+ }finally{r.onDestroy()}
 });

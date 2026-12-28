@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import {registerHooks} from 'node:module';import {readFileSync,readdirSync} from 'node:fs';
-registerHooks({resolve(specifier,context,next){if(specifier==='./RiderCore'&&context.parentURL?.endsWith('/RideRun.ts'))return next('./RiderCore.ts',context);return next(specifier,context)}});
+registerHooks({resolve(specifier,context,next){if(context.parentURL?.includes('/assets/scripts/')&&/^\.\/\w+$/.test(specifier))return next(specifier+'.ts',context);return next(specifier,context)}});
 const {RideRun,EventMini}=await import('../assets/scripts/RideRun.ts');
 const {default:C}=await import('../assets/scripts/RiderCore.ts');
 test('native run stops for the event, resumes, and settles one persistent assignment',()=>{let s=C.empty(),p=C.pick(s);assert.ok(C.accept(s,p.assignmentId).ok);const r=new RideRun(p,0);let result;let dt=.05;

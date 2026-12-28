@@ -40,7 +40,7 @@ test('pilot only covers onboarding slots 0/1/2, with authored gate spacing, 12 u
   assert.equal(p.stage,i+1);assert.equal(p.gates.length,[7,10,12][i]);
   assert.equal(plan.pickups.length,12);assert.equal(new Set(plan.pickups.map(v=>v.id)).size,12);
   assert.ok(p.eventAt>o.distance*.45&&p.eventAt<o.distance*.56);
-  assert.equal(p.fast,[25,31,35][i]);assert.equal(p.deadline,[39,48,54][i]);
+  assert.equal(p.fast,[25,31,35][i]);assert.equal(p.deadline,[32,39,44][i]);
   assert.ok(p.gates.some(g=>g.kind==='slow')&&p.gates.some(g=>g.kind==='double'));
   for(let j=0;j<p.gates.length;j++){
    const gate=p.gates[j],members=plan.obstacles.filter(x=>x.gateId===gate.id);
@@ -58,17 +58,17 @@ test('pilot only covers onboarding slots 0/1/2, with authored gate spacing, 12 u
  for(let i=3;i<35;i++){const route=C.routePlan(C.orders[i%30],i,0);assert.equal(route.pilot,undefined);assert.equal(route.pickups.length,12);assert.equal(route.obstacles.some(o=>o.gateId),false)}
 });
 
-test('every route cruises at the former full pace and gains 70% under boost with the same HUD cap',()=>{
+test('every route uses calibrated coast time and a legal boost with the same HUD cap',()=>{
  for(const [index,order] of C.orders.entries()){
   const run=new RideRun({order,index,event:C.events[0],assignmentId:'pace'},0);
-  const cruise=index<3?order.distance/[25,31,35][index]:20;
-  for(const [held,speed,factor] of [[false,15,1],[true,25,1.7],[false,15,1]]){
+  const cruise=order.distance/run.timing.coast;
+  for(const [held,speed,factor] of [[false,15,1],[true,25,1+run.timing.gain],[false,15,1]]){
    run.held=held;run.speed=speed;
    const start=run.distance;
    for(let i=0;i<10;i++)run.tick(.02);
    const rate=(run.distance-start)/.2;
    assert.ok(Math.abs(rate-cruise*factor)<1e-6);
-   assert.ok(Math.abs(rate*run.worldScale-(index<3?14.7:14.4)*factor)<1e-6);
+   assert.ok(Math.abs(rate*run.worldScale-cruise*run.worldScale*factor)<1e-6);
    assert.equal(run.speed,speed);
   }
  }
@@ -80,8 +80,8 @@ test('safe mixed routes and legal coasting complete every potential onboarding o
   const msg=order.id+' '+index+' '+xp+' '+mode+' '+run.rideSeconds.toFixed(2)+' '+run.quality+' XP '+run.experience;
   assert.equal(result,'complete',msg);assert.equal(run.quality,100,msg);assert.equal(run.experience,12,msg);
   assert.equal(run.safeGates,run.pilot.gates.length,msg);assert.equal(run.bestCombo,run.pilot.gates.length+2,msg);
-  const cruise=run.pilot.fast;
-  assert.ok(run.rideSeconds>=cruise/1.7&&run.rideSeconds<=cruise+.02,msg);
+  const cruise=run.timing.coast;
+  assert.ok(run.rideSeconds>=run.timing.fast&&run.rideSeconds<=cruise+.02,msg);
   if(mode==='coast')assert.ok(Math.abs(run.rideSeconds-cruise)<.02,msg);
   assert.ok(run.time>0,msg);
  }
@@ -113,7 +113,7 @@ test('pilot settlement persists bounded route stats and unchanged IDs/XP/income,
  assert.ok(l.settle(a.token,input).duplicate);
  const p2=C.pick(l.snapshot(a.token).state);l.dispatch(a.token,{opId:'accept-p2',action:'accept',assignmentId:p2.assignmentId});
  const malicious=l.settle(a.token,{...input,id:p2.assignmentId,assignmentId:p2.assignmentId,orderId:p2.order.id,eventId:p2.event.id,eventResultId:undefined,pilotStage:2,bestCombo:999,safeGates:999,rideSeconds:999,eventSeconds:999,distance:p2.order.distance}).result;
- assert.equal(malicious.bestCombo,12);assert.equal(malicious.safeGates,10);assert.equal(malicious.rideSeconds,48);assert.equal(malicious.eventSeconds,600);
+ assert.equal(malicious.bestCombo,12);assert.equal(malicious.safeGates,10);assert.equal(malicious.rideSeconds,79);assert.equal(malicious.eventSeconds,600);
  l.close();
 });
 

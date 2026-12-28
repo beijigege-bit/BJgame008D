@@ -4,7 +4,7 @@
 export type ShareRow={title:string,detail:string,value:string,bad?:boolean};
 export type ShareGroup={label:string,complete:number,safe:number};
 export type ReportArt={
- title:string,subtitle:string,income:string,penalty:string,orders:number,safe:number,refused:number,
+ title:string,subtitle:string,income:string,penalty:string,orders:number,safe:number,refused:number,late?:number,
  distance:string,violations:number,exp:number,level:string,
  groups:ShareGroup[],rows:ShareRow[],pageLabel:string,kind:'day'|'career'
 };
@@ -56,7 +56,7 @@ export function drawReport(ctx:any,report:ReportArt){
  text(ctx,'扣减 '+report.penalty,76,449,278,29,career?'#eaf8ff':'#754521',true);
  text(ctx,report.level,666,449,306,25,career?'#eaf8ff':'#754521',true,'right');
  card(ctx,75,475,590,31,11,career?'#a4dff5':'#ffebb1',career?'#77b8df':'#ffc983','transparent');
- text(ctx,'完单 '+report.orders+'  ·  安全单 '+report.safe+'  ·  拒接 '+report.refused,370,490,568,25,'#66472e',true,'center');
+ text(ctx,'完单 '+report.orders+'  ·  安全 '+report.safe+'  ·  超时 '+(report.late||0)+'  ·  拒接 '+report.refused,370,490,568,25,'#66472e',true,'center');
  card(ctx,41,536,658,322,29);
  text(ctx,career?'最近四个营业日':'当日跑单数据',66,576,390,30,'#513820',true);
  text(ctx,'完单 / 安全单',670,576,224,24,'#806544',false,'right');

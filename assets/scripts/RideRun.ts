@@ -1,4 +1,6 @@
 import C from './RiderCore';
+import {RoadTrip} from './RoadTrip';
+import type {RoadOutcome} from './RoadTrip';
 export type Obstacle={at:number;lane:number;type:string;hit:boolean;gateId?:string};
 export type ExperiencePickup={id:string;at:number;lane:number;passed:boolean;collected:boolean};
 export type PilotGate={id:string;at:number;lane:number;kind:'single'|'double'|'slow';type:string;passed:boolean};
@@ -12,35 +14,54 @@ export class RideRun {
  get experience(){return this.pickups.filter(p=>p.collected).length}
  distance=0;time:number;quality=100;lane=1;x=0;speed=15;held=false;
  eventDone=false;eventStarted=false;good=false;violations=0;finished=false;obstacles:Obstacle[]=[];
- eventAt:number;eventResult?:{id:string;action:number;text:string;good:boolean;violation:boolean;quality:number;tag:string};parkedAt?:'first'|'final';stopLane:number;gear:any;order:any;event:any;assignmentId:string;index:number;tag='';message='';
+ eventAt:number;eventDelay=0;eventResult?:{id:string;action:number;text:string;good:boolean;violation:boolean;quality:number;tag:string};parkedAt?:'first'|'final';stopLane:number;gear:any;order:any;event:any;assignmentId:string;index:number;tag='';message='';
  pilot?:PilotPlan;worldScale=.72;combo=0;bestCombo=0;safeGates=0;rideSeconds=0;eventSeconds=0;stumble=0;
  feedback?:GateFeedback;private messageFor=0;
  mode:'normal'|'urgent'|'pair'='normal'; firstStop=0; firstDelivered=false; firstQuality=0; pairBase:any;pairSecond:any; bonus=0; private handoffWaiting=false; secondPicked=false; private pickupWaiting=false;
- private cruiseRate=20; // Previous full throttle on orders four and up (25 * 0.8).
+ private cruiseRate=20;
  private boostGain=BOOST_GAIN;
+ timing:{version:number;coast:number;fast:number;gain:number;deadline:number;grace:number};
+ gearLevel:number;trip?:RoadTrip;roadEvents:RoadOutcome[]=[];roadThisFrame?:RoadOutcome;
  constructor(p:any,xp:number){
   this.order=p.order;this.event=p.event;this.index=p.index;this.assignmentId=p.assignmentId;this.mode=p.mode||'normal';this.firstStop=p.firstStop||0;this.pairBase=p.base;this.pairSecond=p.secondary;this.bonus=p.bonus||0;
-  const d=C.gearFor(xp);this.gear=C.GEAR[d];this.time=Math.ceil(p.order.distance/13)+13;
+  const d=C.gearFor(xp);this.gearLevel=d;this.gear=C.GEAR[d];
   this.eventAt=p.order.distance*.57;this.stopLane=(p.index+2)%3;
-  const plan=C.routePlan(p.order,p.index,d);
+  const plan=C.routePlan(p.order,p.index,d);this.timing=plan.timing;this.time=this.timing.deadline;this.cruiseRate=p.order.distance/this.timing.coast;this.boostGain=this.timing.gain;
   this.obstacles=plan.obstacles;
   this.pickups=plan.pickups.map((v:any)=>({...v,passed:false,collected:false}));
   if('pilot' in plan&&plan.pilot){
    this.pilot={...plan.pilot,gates:plan.pilot.gates.map((g:any)=>({...g,passed:false}))};
-   // Regular rides cruise at the previous peak. Special modes use their own timed routes.
-   const {fast,coast}=this.pilot;
-   this.cruiseRate=this.order.distance/(this.mode==='normal'?fast:coast);
-   if(this.mode!=='normal')this.boostGain=coast/fast-1;
-   this.time=this.pilot.deadline;this.eventAt=this.pilot.eventAt;this.worldScale=this.pilot.worldScale;
+   this.time=this.timing.deadline;this.eventAt=this.pilot.eventAt;this.worldScale=this.pilot.worldScale;
   }
   if(C.eventPhase(this.event)==='parked')this.eventAt=this.mode==='pair'?this.firstStop:this.order.distance;
   if(this.mode==='pair'&&p.checkpoint){
-   const c=p.checkpoint;this.distance=c.distance;this.time=c.remaining;this.quality=c.quality;this.rideSeconds=c.rideSeconds;
+   const c=p.checkpoint;this.distance=c.distance;this.rideSeconds=c.rideSeconds;this.time=this.timing.deadline-this.rideSeconds;this.quality=c.quality;this.roadEvents=Array.isArray(c.roadEvents)?c.roadEvents.slice():[];
    this.secondPicked=true;this.firstDelivered=true;this.firstQuality=c.quality;this.eventStarted=this.eventDone=true;this.good=c.good;this.violations=c.violations;this.eventResult=C.eventOutcomeById(this.event,c.eventResultId,d)||undefined;this.tag=this.eventResult?.tag||'';
    this.lane=1;this.x=0;this.obstacles.forEach(o=>{if(o.at<=this.distance)o.hit=true});
    this.pilot?.gates.forEach(g=>{if(g.at<=this.distance)g.passed=true});
    const ids=new Set(c.experienceIds);this.pickups.forEach(p=>{if(p.at<=this.distance){p.passed=true;p.collected=ids.has(p.id)}});
   }
+ }
+ /** The playable Cocos entry enables one deterministic trip, also used by tests.
+  * No extra world-only state can change timer or outcome. */
+ enableRoadTrip(){
+  if(this.trip)return this.trip;
+  this.trip=new RoadTrip(this);
+  const gate=this.trip.legs.find(l=>l.storyGate&&!l.done);
+  if(gate)this.eventAt=(gate.entry-5.6)/this.worldScale;
+  return this.trip;
+ }
+ get roadFeedback(){return this.messageFor>0&&this.message.includes('耗时')?this.message:''}
+ get overtime(){return Math.max(0,Math.ceil(-this.time-1e-6))}
+ get expired(){return this.time<=-this.timing.grace}
+ applyRoadOutcome(v:RoadOutcome){
+  if(this.roadEvents.some(x=>x.id===v.id))return false;
+  this.roadEvents.push(v);this.roadThisFrame=v;this.time-=v.seconds;this.rideSeconds+=v.seconds;
+  const before=this.quality;this.quality=Math.max(0,this.quality-v.loss);
+  if(v.violation)this.violations++;this.held=false;this.speed=Math.min(this.speed,15);
+  this.message=v.text+' · 耗时 '+v.seconds+'s';this.messageFor=3;
+  if(v.loss){this.combo=0;this.stumble=.6;this.feedback={kind:'impact',combo:0,loss:Math.ceil(before-this.quality),milestone:false};this.impact={at:this.distance,lane:this.lane,type:'road',hit:true}}
+  return true;
  }
  get parkingAt(){return this.pilot?.parkingAt??this.order.distance-65}
  get nearingFirstStop(){return this.mode==='pair'&&!this.firstDelivered&&this.distance>=this.firstStop-38}
@@ -85,20 +106,22 @@ export class RideRun {
   // Harder pilot stages keep serious mistakes meaningful even after a sturdier bag unlocks.
   if(this.pilot)loss=Math.max(loss,[5,7,9][this.pilot.stage-1]*(this.held?1.4:1));
   const previous=this.quality;this.quality=Math.max(0,this.quality-loss);
+  this.time-=1;this.rideSeconds+=1;
   this.message=o.type==='goose'?'减速礼让，安全通行':'餐品晃动，松开加速';
   if(this.pilot){
    this.combo=0;this.stumble=.5;this.speed=Math.min(15,this.speed);this.messageFor=1.2;
    this.feedback={kind:'impact',combo:0,loss:Math.max(1,Math.round(previous-this.quality)),milestone:false};
   }
  }
- tick(dt:number):'event'|'pickup'|'handoff'|'complete'|'failed'|'running' {
-  this.impact=undefined;this.pickedThisFrame=[];this.feedback=undefined;
+ tick(dt:number):'event'|'road'|'pickup'|'handoff'|'complete'|'failed'|'running' {
+  this.impact=undefined;this.pickedThisFrame=[];this.feedback=undefined;this.roadThisFrame=undefined;
   if(this.finished)return 'failed';
   if(this.pickupWaiting)return 'pickup';
   if(this.handoffWaiting)return 'handoff';
   if(this.eventStarted&&!this.eventDone)return 'event';
+  if(this.trip?.pending)return 'road';
   if(this.parkedAt){
-   if(this.quality<=0){this.finished=true;return 'failed'}
+   if(this.quality<=0||this.expired){this.finished=true;return 'failed'}
    if(this.parkedAt==='first'){this.handoffWaiting=true;return 'handoff'}
    this.finished=true;return 'complete';
   }
@@ -133,13 +156,20 @@ export class RideRun {
    if(o.type==='bump'&&!this.held){this.message='平稳通过减速带';continue;}
    this.hit(o);
   }
-  if(this.quality<=0||this.time<=0){this.finished=true;return 'failed'}
+  if(this.quality<=0||this.expired){this.finished=true;return 'failed'}
   for(const pickup of this.pickups){
    if(pickup.passed||pickup.at>this.distance)continue;
    pickup.passed=true;
    if(pickup.at<priorDistance||this.distance<=priorDistance)continue;
    const k=cross(pickup.at),x=priorX+(this.x-priorX)*k;
    if(Math.abs(x-(pickup.lane-1)*2.25)<=.9){pickup.collected=true;this.pickedThisFrame.push(pickup)}
+  }
+  if(this.trip){
+   const prev=priorDistance*this.worldScale,at=this.distance*this.worldScale;
+   this.trip.advance(at,prev);
+   if(this.trip.pending){this.held=false;this.speed=0;return 'road'}
+   this.trip.dynamic(this,prev,at,priorX,priorSpeed);
+   if(this.quality<=0||this.expired){this.finished=true;return 'failed'}
   }
   if(this.mode==='pair'&&!this.secondPicked&&this.distance>=60){this.held=false;this.speed=15;this.pickupWaiting=true;return 'pickup'}
   if(C.eventPhase(this.event)==='route'&&!this.eventStarted&&this.distance>=this.eventAt){this.eventStarted=true;this.held=false;return 'event'}
@@ -167,15 +197,15 @@ export class RideRun {
   const action=typeof decision==='number'?decision:this.event.kind==='choice'?(decision?this.event.correct:this.event.options.findIndex((_:string,i:number)=>i!==this.event.correct)):decision?0:1;
   const outcome=C.eventOutcome(this.event,action,C.GEAR.indexOf(this.gear),this.assignmentId+'|'+this.order.id+'|'+this.index);
   if(!outcome)return false;
-  this.eventDone=true;this.eventResult=outcome;this.good=outcome.good;
+  this.eventDone=true;this.eventResult=outcome;this.good=outcome.good;if(this.event.id==='E05')this.trip?.confirmStoryGate();
   this.quality=Math.max(0,Math.min(100,this.quality+outcome.quality));
   if(outcome.good){this.tag=outcome.tag;this.safe('safe')}
-  else{if(this.pilot)this.combo=0;if(outcome.violation)this.violations++}
+  else{if(this.pilot)this.combo=0;if(outcome.violation)this.violations++;this.eventDelay=outcome.violation?4:this.event.kind==='balance'?3:2;this.time-=this.eventDelay;this.rideSeconds+=this.eventDelay}
   return true;
  }
  confirmPickup(){if(this.mode!=='pair'||!this.pickupWaiting)return false;this.secondPicked=true;this.pickupWaiting=false;return true}
  confirmHandoff(checkpoint:any){if(this.mode!=='pair'||!this.handoffWaiting||!checkpoint)return false;this.firstDelivered=true;this.firstQuality=checkpoint.quality;this.time=checkpoint.remaining;this.handoffWaiting=false;this.parkedAt=undefined;this.speed=15;return true}
- result(complete:boolean){return {id:this.assignmentId,assignmentId:this.assignmentId,orderId:this.order.id,eventId:this.eventDone?this.event.id:'',eventTitle:this.eventDone?this.event.title:'',eventResultId:this.eventResult?.id||'',quality:this.quality,complete,good:this.good,violations:this.violations,distance:this.distance,tag:this.tag,firstDelivered:this.firstDelivered,firstQuality:this.firstQuality,experienceIds:this.pickups.filter(p=>p.collected).map(p=>p.id),...(this.pilot?{pilotStage:this.pilot.stage,bestCombo:this.bestCombo,safeGates:this.safeGates,rideSeconds:this.rideSeconds,eventSeconds:this.eventSeconds}:{})}}
+ result(complete:boolean){return {id:this.assignmentId,assignmentId:this.assignmentId,orderId:this.order.id,eventId:this.eventDone?this.event.id:'',eventTitle:this.eventDone?this.event.title:'',eventResultId:this.eventResult?.id||'',quality:this.quality,complete,good:this.good,violations:this.violations,distance:this.distance,tag:this.tag,firstDelivered:this.firstDelivered,firstQuality:this.firstQuality,experienceIds:this.pickups.filter(p=>p.collected).map(p=>p.id),timingVersion:5,rideSeconds:this.rideSeconds,roadEvents:this.roadEvents.slice(),...(this.pilot?{pilotStage:this.pilot.stage,bestCombo:this.bestCombo,safeGates:this.safeGates,eventSeconds:this.eventSeconds}:{})}}
 }
 export class EventMini{
  value=.48;elapsed=0;stable=0;held=false;kind:string;constructor(kind:string){this.kind=kind}

@@ -1,82 +1,133 @@
 import type {RideRun} from './RideRun';
-import {BLOCK} from './Street';
+import {BLOCK,roadSeparated} from './Street';
+import {gateIncidents,elderIncident,incidentResult,dynamicRoadResult} from './RoadIncidents';
+import type {Incident} from './RoadIncidents';
 
 export type District='estate'|'campus'|'country';
 export const districtName={estate:'小区内路',campus:'园区内路',country:'郊区窄道'};
 export function destination(place:string):District|undefined {
-    if(/小区|公寓|社区|花园|住宅/.test(place))return 'estate';
-    if(/园区|写字楼|大厦|中心|书房|科技园/.test(place))return 'campus';
-    if(/郊|村|巷|乡/.test(place))return 'country';
-    return undefined;
+ if(/小区|公寓|社区|花园|住宅/.test(place))return 'estate';
+ if(/园区|写字楼|大厦|中心|书房|科技园/.test(place))return 'campus';
+ if(/郊|村|巷|乡/.test(place))return 'country';
+ return undefined;
 }
-type Option=[label:string,seconds:number,response:string];
-type Incident={kind:string,title:string,story:string,choices:[Option,Option]};
-export const incidents:Incident[]=[
- {kind:'ball',title:'谁的球先到了？',story:'足球滚到了闸杆下。小朋友隔着护栏喊：“叔叔，它没带门禁卡！”',
-  choices:[['请门卫收球',1,'门卫一脚停球，岗亭里传来解说声。'],['等球自己停',3,'球停了。起风了。球又开了一局。']]},
- {kind:'reader',title:'门禁认错人了',story:'屏幕对着外卖箱说：“您好，请摘下头盔。”门卫递来访客登记板。',
-  choices:[['换个角度再扫',3,'屏幕换了个称呼：“您好，保温箱先生。”'],['出示配送码',1,'一声滴响，机器终于认出了正经工作的人。']]},
- {kind:'elder',title:'一车菜要先过',story:'奶奶拉着买菜车过门，葱叶扫到了感应器。闸机已经说了四遍欢迎回家。',
-  choices:[['停车让奶奶先走',1,'奶奶把葱一抱，闸机终于能歇口气了。'],['请门卫开侧门',2,'门卫掏出一串钥匙，奶奶已经走到了。']]},
- {kind:'mic',title:'对讲机串台',story:'对讲机里传来一句：“几分熟？”你低头一看，按钮上贴着食堂的号码。',
-  choices:[['回答全熟',3,'食堂回话：“全熟一份，下一位！”'],['改拨物业分机',1,'物业开了门，顺便问食堂今天吃啥。']]},
- {kind:'pass',title:'临时通行证',story:'园区闸机只认蓝色访客码。顾客发来两张图，一张蓝码，一张午饭菜单。',
-  choices:[['扫蓝色访客码',1,'验证通过，你的午饭也拿到了工牌。'],['请前台代登记',2,'前台在来访人数一栏填了两位，算上了奶茶。']]},
- {kind:'bird',title:'保安队长换班',story:'门卫去拿登记本，一只鹅站上了脚垫。门卫喊：“别跟它对暗号！”',
-  choices:[['礼貌地嘎一声',3,'它叫来了整个早班。门卫挨个劝退。'],['等门卫领它下班',1,'队长叼着菜叶，批准了本次通行。']]}
-];
-function seed(s:string){let h=17;for(const c of s)h=(h*31+c.charCodeAt(0))>>>0;return h}
-export type Leg={area:District,entry:number,exit:number,place:string,incident?:Incident,done:boolean,opening:number};
+export const incidents=gateIncidents; // compatibility with map/editor checks
+function seed(s:string){let h=17;for(const c of s)h=(Math.imul(h,31)+c.charCodeAt(0))>>>0;return h}
+export type Leg={area:District,entry:number,exit:number,place:string,incident?:Incident,done:boolean,opening:number,id:string,storyGate?:boolean};
+export type HazardKind='elder'|'football'|'tipsy';
+export type Hazard={id:string,kind:HazardKind,at:number,lane:number,side:number,done:boolean};
+export type RoadOutcome={id:string,kind:'gate'|HazardKind,text:string,seconds:number,loss:number,violation:boolean};
+export type Encounter={type:'gate'|'elder',incident:Incident,at:number,place:string,id:string,leg?:Leg,hazard?:Hazard};
 export class RoadTrip {
-    legs:Leg[]=[];
-    pending?:Leg;
-    constructor(run:RideRun){
-        const scale=run.worldScale;
-        const stops=run.mode==='pair'?[{place:run.pairBase.place,end:run.firstStop},{place:run.order.place,end:run.order.distance}]:[{place:run.order.place,end:run.order.distance}];
-        let last=0;
-        for(const [i,stop] of stops.entries()){
-            const begin=last,end=stop.end*scale,area=destination(stop.place);
-            last=end;
-            if(!area)continue;
-            // Choose a real tile seam. Never move an existing pickup or collision window.
-            const ideal=begin+(end-begin)*(i ? .54 : .64);
-            let entry=0,best=-Infinity;
-            for(let at=BLOCK/2;at<end-32;at+=BLOCK){
-                if(at<Math.max((this.legs[this.legs.length-1]?.exit||0)+BLOCK,begin+Math.max(i?27:80,(end-begin)*(i ? .31 : .48)))||at>begin+(end-begin)*.80)continue;
-                const hazards=Math.min(...run.obstacles.map(o=>Math.abs(o.at*scale-at)));
-                const stars=Math.min(...run.pickups.map(p=>Math.abs(p.at*scale-at)));
-                const event=Math.abs(run.eventAt*scale-at);
-                const score=Math.min(hazards,15)*2+Math.min(stars,7)+Math.min(event,29)-.29*Math.abs(at-ideal);
-                if(score>best){best=score;entry=at}
-            }
-            if(!entry)continue;
-            const exit=i===stops.length-1?Infinity:BLOCK*(Math.ceil(end/BLOCK+.25)+.5);
-            const id=seed(run.assignmentId+'|'+stop.place+'|'+run.index+'|'+i);
-            const pool=area==='estate'?[0,1,2,5]:[1,3,4,5];
-            const clear=run.obstacles.every(o=>Math.abs(o.at*scale-entry)>8)&&run.pickups.every(p=>Math.abs(p.at*scale-entry)>4)&&Math.abs(run.eventAt*scale-entry)>16;
-            const first=run.index===0&&i===0;
-            const incident=area!=='country'&&clear&&(first||id%3!==0)?incidents[pool[first?0:(id>>>4)%pool.length]]:undefined;
-            const done=run.distance*scale>=entry;
-            this.legs.push({area,entry,exit,place:stop.place,incident,done,opening:done?1:0});
-        }
-    }
-    section(at:number){return this.legs.find(l=>at>=l.entry&&at<l.exit)}
-    approach(at:number){return this.legs.find(l=>!l.done&&l.area!=='country'&&l.entry>at&&l.entry-at<32)}
-    advance(at:number){
-        for(const leg of this.legs){
-            if(leg.done||leg.area==='country')continue;
-            if(!leg.incident)leg.opening=Math.max(0,Math.min(1,(leg.entry-at-22)/-14));
-            else if(at>=leg.entry-5.6&&at<leg.entry){this.pending=leg;return}
-            // Skip already traversed gates on resume or debug jumps.
-            if(at>=leg.entry){leg.done=true;leg.opening=1}
-        }
-    }
-    choose(run:RideRun,index:number){
-        const l=this.pending,choice=l?.incident?.choices[index];
-        if(!l||!choice||l.done)return;
-        l.done=true;this.pending=undefined;
-        run.time=Math.max(0,run.time-choice[1]);run.rideSeconds+=choice[1];
-        run.held=false;run.speed=15;
-        return choice;
-    }
+ legs:Leg[]=[];
+ hazards:Hazard[]=[];
+ pending?:Encounter;
+ private key:string;
+ constructor(run:RideRun){
+  const scale=run.worldScale;this.key=run.assignmentId+'|'+run.order.id+'|'+run.index;
+  const stops=run.mode==='pair'?[{place:run.pairBase.place,end:run.firstStop},{place:run.order.place,end:run.order.distance}]:[{place:run.order.place,end:run.order.distance}];
+  let last=0;
+  for(const [i,stop] of stops.entries()){
+   const begin=last,end=stop.end*scale,area=destination(stop.place);last=end;if(!area)continue;
+   const ideal=begin+(end-begin)*(i?.54:.64);let entry=0,best=-Infinity;
+   for(let at=BLOCK/2;at<end-32;at+=BLOCK){
+    if(at<Math.max((this.legs[this.legs.length-1]?.exit||0)+BLOCK,begin+Math.max(i?27:80,(end-begin)*(i?.31:.48)))||at>begin+(end-begin)*.80)continue;
+    const hazards=Math.min(...run.obstacles.map(o=>Math.abs(o.at*scale-at)));
+    const stars=Math.min(...run.pickups.map(p=>Math.abs(p.at*scale-at)));
+    const event=Math.abs(run.eventAt*scale-at);
+    const score=Math.min(hazards,15)*2+Math.min(stars,7)+Math.min(event,29)-.29*Math.abs(at-ideal);
+    if(score>best){best=score;entry=at}
+   }
+   if(!entry)continue;
+   const exit=i===stops.length-1?Infinity:BLOCK*(Math.ceil(end/BLOCK+.25)+.5);
+   const id=seed(this.key+'|'+stop.place+'|'+i),first=run.index===0&&i===0;
+   const clear=run.obstacles.every(o=>Math.abs(o.at*scale-entry)>8)&&run.pickups.every(p=>Math.abs(p.at*scale-entry)>4)&&Math.abs(run.eventAt*scale-entry)>16;
+   // Gate-only scenarios. No pedestrians/football are randomly teleported to a checkpoint.
+   // E05 is already a scripted gate-like encounter; avoid doubling gate dialogue for it.
+   const incident=area!=='country'&&clear&&run.event.id!=='E05'&&(first||id%3!==0)?gateIncidents[first?0:(id>>>4)%gateIncidents.length]:undefined;
+   const done=run.distance*scale>=entry;
+   this.legs.push({area,entry,exit,place:stop.place,incident,done,opening:done?1:0,id:'gate-'+i,storyGate:run.event.id==='E05'&&i===0&&area!=='country'});
+  }
+  this.planHazards(run);
+ }
+ private planHazards(run:RideRun){
+  const pos=run.distance*run.worldScale,end=run.order.distance*run.worldScale;
+  // First run focuses on the existing delivery/gate tutorial. Introduce independent hazards in turn.
+  const n=run.index,h=seed(this.key+'|street'),kinds:HazardKind[]=['elder','football','tipsy'];
+  const kind=n===0?undefined:n<=3?kinds[n-1]:h%4===0?undefined:kinds[(h>>>5)%3];
+  if(!kind)return;
+  const reserved=[...run.obstacles.map(o=>o.at*run.worldScale),...run.pickups.map(o=>o.at*run.worldScale),run.eventAt*run.worldScale,...this.legs.map(l=>l.entry),...(run.mode==='pair'?[60*run.worldScale,run.firstStop*run.worldScale]:[])];
+  // An encounter's visible approach needs room. Don't overlap an XP line,
+  // authored obstacle, parking point, gate or existing story popup.
+  const ideal=end*(.25+(h%29)/100),candidates:number[]=[];
+  for(let a=42;a<end-48;a+=2){
+   if(run.mode==='pair'&&Math.abs(a-run.firstStop*run.worldScale)<40)continue;
+   if(reserved.some((v,i)=>Math.abs(a-v)<(i<run.obstacles.length?12:i<run.obstacles.length+run.pickups.length?8:23)))continue;
+   if(kind!=='elder'&&!this.section(a)&&roadSeparated(a))continue;
+   candidates.push(a);
+  }
+  if(!candidates.length)return;
+  candidates.sort((a,b)=>Math.abs(a-ideal)-Math.abs(b-ideal));
+  const at=candidates[0],lane=(h>>>11)%3,side=(h>>>15)%2?1:-1;
+  this.hazards.push({id:'street-'+kind+'-0',kind,at,lane,side,done:pos>=at});
+ }
+ section(at:number){return this.legs.find(l=>at>=l.entry&&at<l.exit)}
+ approach(at:number){return this.legs.find(l=>!l.done&&l.area!=='country'&&l.entry>at&&l.entry-at<32)}
+ approachingHazard(at:number){return this.hazards.find(h=>!h.done&&h.at>=at&&h.at-at<24)}
+ hazardHint(at:number){
+  const h=this.approachingHazard(at);if(!h)return '';
+  if(h.kind==='elder')return '奶奶过街 · 松手礼让';
+  if(h.kind==='football')return '足球飞出！松手减速';
+  return '醉汉摇晃 · 避开'+['左侧','中间','右侧'][h.lane];
+ }
+ /** Only choices stop the clock while reading. Road actors are checked by RideRun,
+  * not by the renderer, and cannot charge the same point twice. */
+ advance(at:number,previous=at){
+  if(this.pending)return;
+  for(const leg of this.legs){
+   if(leg.done||leg.area==='country')continue;
+   if(!leg.incident&&!leg.storyGate)leg.opening=Math.max(0,Math.min(1,(leg.entry-at-22)/-14));
+   else if(leg.incident&&at>=leg.entry-5.6&&at<leg.entry&&previous<=leg.entry-5.6+.1){
+    this.pending={type:'gate',incident:leg.incident,at:leg.entry,place:leg.place,id:leg.id,leg};return;
+   }
+   if(at>=leg.entry){leg.done=true;leg.opening=1}
+  }
+  const h=this.hazards.find(h=>h.kind==='elder'&&!h.done&&at>=h.at-4&&at<h.at+.5&&previous<=h.at-4+.1);
+  if(h)this.pending={type:'elder',incident:elderIncident,at:h.at,place:'道路礼让',id:h.id,hazard:h};
+  for(const other of this.hazards)if(other.kind==='elder'&&!other.done&&at>=other.at+.5)other.done=true;
+ }
+ confirmStoryGate(){const l=this.legs.find(l=>l.storyGate&&!l.done);if(l)l.done=true}
+ choose(run:RideRun,index:number){
+  const p=this.pending;if(!p||p.leg?.done||p.hazard?.done)return;
+  const v=incidentResult(p.incident,index,run.gearLevel,this.key+'|'+p.id);if(!v)return;
+  if(p.leg)p.leg.done=true;
+  if(p.hazard)p.hazard.done=true;
+  this.pending=undefined;
+  const outcome:RoadOutcome={...v,id:p.id+':'+v.id,kind:p.type,text:v.text};
+  run.applyRoadOutcome(outcome);run.held=false;run.speed=0;
+  return outcome;
+ }
+ /** At the crossing point use the actual interpolated lateral position and speed.
+  * Football is a crossing person hazard: acceleration is stopped before contact.
+  * Tipsy pedestrian occupies a deterministic lane, not an invisible random hitbox. */
+ dynamic(run:RideRun,previous:number,at:number,priorX:number,priorSpeed:number){
+  for(const h of this.hazards){
+   if(h.done||h.kind==='elder'||h.at>at||h.at<previous)continue;
+   h.done=true;const k=at>previous?(h.at-previous)/(at-previous):1;
+   const x=priorX+(run.x-priorX)*k,speed=priorSpeed+(run.speed-priorSpeed)*k;
+   const bad=h.kind==='football'?(run.held||speed>17.5):Math.abs(x-(h.lane-1)*2.25)<1.45;
+   run.applyRoadOutcome(dynamicRoadResult(h.kind,bad));
+   return;
+  }
+ }
+ /** Actor progress is tied to the same crossing coordinate as collision. */
+ hazardPose(h:Hazard,actor:'grandma'|'child'|'football'|'tipsy',pos:number){
+  const approach=h.at-pos,phase=Math.max(0,Math.min(1,(24-approach)/24));
+  let lat=h.side*3.6;
+  if(actor==='football')lat=h.side*(3.5-7.1*Math.min(1,phase*1.35));
+  else if(actor==='child')lat=h.side*(3.7-3.7*Math.max(0,(phase-.27)/.73));
+  else if(actor==='tipsy')lat=h.side*3.6+( (h.lane-1)*1.55-h.side*3.6)*phase;
+  else lat=h.side*(3.6-3.2*phase);
+  return {at:h.at+(actor==='football'?-1:0),lat,visible:!h.done&&approach<48&&approach>-5,phase};
+ }
 }

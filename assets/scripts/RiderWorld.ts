@@ -6,8 +6,7 @@ import {block,obstacle,parking,LANE,BLOCK,BLOCKS,route,trafficBody,trafficWheel,
 import {CITY_ACTORS,actorPose} from './CityMotion';
 import type {StreetActor} from './CityMotion';
 import * as life from './CityActors';
-import {RoadTrip} from './RoadTrip';
-import type {Leg,District} from './RoadTrip';
+import type {RoadTrip,Leg as RoadLeg,District,Hazard} from './RoadTrip';
 import {post,barrier,districtTile} from './RoadDistrict';
 import {makeModel,motion} from './RoadModels';
 import type {ModelId} from './RoadModels';
@@ -176,17 +175,17 @@ export class RiderWorld {
 
     trip?:RoadTrip;
     private localTiles=new Map<string,{near:Node,far:Node}>();
-    private guests:{kind:ModelId,root:Node,parts:{name:string,node:Node,y:number}[],leg?:Leg,offset:number,side:number,prop?:boolean}[]=[];
-    private gateNodes:{leg:Leg,root:Node,arms:Node[],extra?:Node}[]=[];
+    private guests:{kind:ModelId,root:Node,parts:{name:string,node:Node,y:number}[],leg?:RoadLeg,offset:number,side:number,prop?:boolean,hazard?:Hazard}[]=[];
+    private gateNodes:{leg:RoadLeg,root:Node,arms:Node[],extra?:Node}[]=[];
 
-    private addGuest(kind:ModelId,leg?:Leg,offset=0,side=1,prop=false){
+    private addGuest(kind:ModelId,leg?:RoadLeg,offset=0,side=1,prop=false,hazard?:Hazard){
         const root=this.part('Road:'+kind,this.root);
         const parts=makeModel(kind).map(p=>{
             const node=this.model(root,'Road:'+kind+':'+p.name,()=>p.m,p.shade);
             node.setPosition(...p.p);
             return {name:p.name,node,y:p.p[1]};
         });
-        this.guests.push({kind,root,parts,leg,offset,side,prop});
+        root.active=false;this.guests.push({kind,root,parts,leg,offset,side,prop,hazard});
         return root;
     }
     private clearTrip(){
@@ -203,7 +202,7 @@ export class RiderWorld {
     }
     private beginTrip(run:RideRun){
         this.clearTrip();
-        this.trip=new RoadTrip(run);
+        this.trip=run.enableRoadTrip();
         // Replace two motor vehicles; keep their exact slots and speeds.
         this.addGuest('bus',undefined,1);
         this.addGuest('school',undefined,4);
@@ -215,12 +214,8 @@ export class RiderWorld {
                     const arm=this.model(root,'Road:arm:'+s,()=>barrier(s));
                     arm.setPosition(s*2.464,1.026,.722);return arm;
                 });
-                let extra:Node|undefined;
-                const incident=leg.incident?.kind;
-                if(incident==='ball')this.addGuest('child',leg,4,-1);
-                if(incident==='ball'||incident==='elder')this.addGuest(incident==='ball'?'football':'grandma',leg,0,1,true);
-                if(incident==='bird')extra=this.model(root,'goose',()=>obstacle('goose').m);
-                this.gateNodes.push({leg,root,arms,extra});
+                this.addGuest('officer',leg,5,-1);
+                root.active=false;this.gateNodes.push({leg,root,arms});
             }
             if(leg.area==='estate'){
                 this.addGuest('child',leg,9,1);
@@ -237,6 +232,10 @@ export class RiderWorld {
                 this.addGuest('football',leg,35,1);
             }
         }
+        for(const h of this.trip.hazards){
+            if(h.kind==='football'){this.addGuest('football',undefined,0,h.side,false,h);this.addGuest('child',undefined,0,h.side,false,h)}
+            else this.addGuest(h.kind==='elder'?'grandma':'tipsy',undefined,0,h.side,false,h);
+        }
     }
     private updateGuests(){
         const t=this.elapsed,pos=this.playerAt;
@@ -251,9 +250,14 @@ export class RiderWorld {
             if(extra){extra.active=u<.98;extra.setPosition(.6+2.6*u,0,1.06);extra.setRotationFromEuler(0,85,6*Math.sin(t*4))}
         }
         for(const a of this.guests){
-            const {kind:k,root,leg,offset,side,prop}=a;
+            const {kind:k,root,leg,offset,side,prop,hazard}=a;
             let travel=0;
-            if(!leg){
+            if(hazard&&this.trip){
+                const p=this.trip.hazardPose(hazard,k as 'grandma'|'child'|'football'|'tipsy',pos);
+                root.active=p.visible;if(!root.active)continue;
+                const path=route(p.at);root.setPosition(path.x+p.lat*path.cos,k==='football'?0:.025,pos-p.at-p.lat*path.sin);
+                root.setRotationFromEuler(0,path.yaw*DEG+90*hazard.side,0);travel=p.phase*5;
+            }else if(!leg){
                 const p=actorPose(CITY_ACTORS[offset],t,pos);
                 const at=pos-p.z-CITY_ACTORS[offset].lane*Math.sin(route(pos-p.z).yaw);
                 root.active=p.active&&!this.offStreet(at,5);
@@ -666,7 +670,7 @@ export class RiderWorld {
         }
         this.stopPad=this.model(this.root,'DesignatedParking',parking);
         this.frame(true);
-        this.update(run);
+        this.update(run);this.updateGuests();
     }
 
     private onLane(node:Node,lane:number,at:number,pos:number){
@@ -678,11 +682,10 @@ export class RiderWorld {
     update(run:RideRun){
         const pos=run.distance*this.worldScale, x=run.x*LANE/2.25;
         this.playerAt=pos;
-        this.trip?.advance(pos);
         this.scroll(pos);
         const maxLean=run.pilot?18:11;
         const lean=Math.max(-maxLean,Math.min(maxLean,(x-laneX(run.lane))*(run.pilot?15:10)));
-        if(run.pilot&&run.impact)this.impactPulse=1;
+        if(run.impact)this.impactPulse=1;
         const shake=this.impactPulse*Math.sin(this.elapsed*34)*.12;
         const path=route(pos);
         const heading=path.yaw*DEG+lean*1.7;

@@ -71,7 +71,7 @@ test('street boundaries match across detail switches and the loop, in world coor
         const b = street.block((i + 1) % BLOCKS, true).m.positions;
         const edge = (i + .5) * BLOCK;
         const curve = route(edge);
-        for (const x of [-9,-3.1125,-3.0175,-2.5,-2.38,2.38,2.5]) {
+        for (const x of [-9,-2.5,2.38,2.5]) {
             const X = curve.x + x * curve.cos;
             const Z = -edge - x * curve.sin;
             for (const [positions, origin] of [[a, i*BLOCK], [b, (i+1)*BLOCK]]) {

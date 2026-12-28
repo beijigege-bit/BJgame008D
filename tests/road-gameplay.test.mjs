@@ -1,0 +1,106 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+registerHooks({resolve(s,c,n){if(c.parentURL?.includes('/assets/scripts/')&&/^\.\/\w+$/.test(s))return n(s+'.ts',c);return n(s,c)}});
+const {default:C}=await import('../assets/scripts/RiderCore.ts');
+const {RideRun}=await import('../assets/scripts/RideRun.ts');
+const {roadSeparated}=await import('../assets/scripts/Street.ts');
+const {Ledger}=await import('../server/ledger.mjs');
+function offer(index,xp=0,mode='normal',cursor=index%30){
+ const s=C.empty();s.xp=xp;s.nextOrder=index;s.dispatch.cursor=cursor;
+ const p=C.pick(s);assert.ok(C.accept(s,p.assignmentId,Date.now(),mode).ok);return {s,p:C.pick(s)};
+}
+function skip(run,world,lane=1,speed=15,held=false){
+ run.distance=(world-.04)/run.worldScale;run.lane=lane;run.x=(lane-1)*2.25;run.speed=speed;run.held=held;
+ run.obstacles.forEach(o=>{if(o.at<run.distance)o.hit=true});
+ run.pilot?.gates.forEach(g=>{if(g.at<run.distance)g.passed=true});
+ run.pickups.forEach(p=>{if(p.at<run.distance)p.passed=true});
+}
+function safeController(s,p,boost,road=true){
+ const run=new RideRun(p,s.xp);if(road)run.enableRoadTrip();
+ const points=run.pilot?[...run.pilot.gates.map(g=>({at:g.at,lane:g.lane,kind:g.kind})),...run.pickups.map(g=>({at:g.at,lane:g.lane,kind:'star'}))].sort((a,b)=>a.at-b.at):[];
+ let result='running';const dt=1/60;let maxSpeed=0;
+ for(let i=0;i<8000;i++){
+  const pos=run.distance*run.worldScale, next=points.find(g=>g.at>=run.distance-1e-7);
+  const slow=run.pilot?.gates.some(g=>!g.passed&&g.kind==='slow'&&(g.at-run.distance)*run.worldScale<=15);
+  const legacy=run.obstacles.find(o=>!o.hit&&!o.gateId&&o.at>=run.distance&&(o.at-run.distance)*run.worldScale<15);
+  const park=run.distance>=run.parkingAt||run.nearingFirstStop;
+  const h=run.trip?.approachingHazard(pos),gate=run.trip?.approach(pos);
+  if(park)run.lane=run.targetLane;
+  else if(h?.kind==='tipsy'&&h.at-pos<19)run.lane=(h.lane+2)%3;
+  else if(next)run.lane=next.lane;
+  else if(legacy)run.lane=(legacy.lane+1)%3;
+  run.held=boost&&!slow&&!park&&legacy?.type!=='bump'&&!(h&&h.at-pos<20)&&!(gate&&gate.entry-pos<17);
+  result=run.tick(dt);maxSpeed=Math.max(maxSpeed,run.speed);
+  if(result==='road'){
+   const choices=run.trip.pending.incident.choices;
+   const i=choices.map((v,i)=>({v,i})).filter(x=>!x.v.violation).sort((a,b)=>a.v.seconds-b.v.seconds)[0].i;
+   assert.ok(run.trip.choose(run,i));
+  }
+  if(result==='event')assert.ok(run.resolve(true));
+  if(result==='pickup')assert.ok(run.confirmPickup());
+  if(result==='handoff'){
+   const ack=C.confirmHandoff(s,p.assignmentId,run.result(false));assert.ok(ack.ok,JSON.stringify(ack));assert.ok(run.confirmHandoff(ack.checkpoint));
+  }
+  if(result==='complete'||result==='failed')break;
+ }
+ return {run,result,maxSpeed};
+}
+test('road events are distinct from gate: first four delivery slots teach guard, granny, ball, tipsy; safe/unsafe choices freeze and charge exactly once',()=>{
+ const first=offer(0),r0=new RideRun(first.p,0),t0=r0.enableRoadTrip();
+ const g=t0.legs.find(l=>l.incident);assert.equal(g.incident.kind,'guard');assert.equal(t0.hazards.length,0);
+ skip(r0,g.entry-5.6);assert.equal(r0.tick(.02),'road');assert.equal(t0.pending.type,'gate');let time=r0.time,pos=r0.distance;assert.equal(r0.tick(.1),'road');assert.equal(r0.time,time);assert.equal(r0.distance,pos);
+ const result=t0.choose(r0,0);assert.equal(result.kind,'gate');assert.equal(time-r0.time,result.seconds);assert.equal(t0.choose(r0,0),undefined);assert.equal(r0.roadEvents.length,1);
+ const second=offer(1),r1=new RideRun(second.p,0),t1=r1.enableRoadTrip(),h=t1.hazards[0];assert.equal(h.kind,'elder');assert.ok(t1.legs.every(l=>l.incident?.kind!=='elder'));
+ skip(r1,h.at-4);assert.equal(r1.tick(.02),'road');assert.equal(t1.pending.type,'elder');time=r1.time;pos=r1.distance;assert.equal(r1.tick(.1),'road');assert.equal(r1.time,time);assert.equal(r1.distance,pos);
+ const choice=t1.choose(r1,0);assert.equal(choice.kind,'elder');assert.equal(choice.loss,0);assert.equal(time-r1.time,choice.seconds);
+ const replay=new RideRun(second.p,0),t=replay.enableRoadTrip();skip(replay,t.hazards[0].at-4);assert.equal(replay.tick(.02),'road');assert.deepEqual(t.choose(replay,0),choice);
+ const dangerous=new RideRun(second.p,0),td=dangerous.enableRoadTrip();skip(dangerous,td.hazards[0].at-4);dangerous.tick(.02);
+ const unsafe=td.pending.incident.choices.findIndex(v=>v.violation);const bad=td.choose(dangerous,unsafe);assert.ok(bad.violation&&bad.loss>0&&bad.seconds>choice.seconds);assert.equal(dangerous.violations,1);
+});
+test('football and tipsy hazards use actual player speed and lateral position, no invisible or repeated hits',()=>{
+ for(const [index,kind] of [[2,'football'],[3,'tipsy']]){
+  const {p}=offer(index);const safe=new RideRun(p,0),bad=new RideRun(p,0);const st=safe.enableRoadTrip(),bt=bad.enableRoadTrip(),h=st.hazards[0];
+  assert.equal(h.kind,kind);assert.ok(!roadSeparated(h.at)||st.section(h.at));
+  const safeLane=kind==='tipsy'?(h.lane+2)%3:1,unsafeLane=kind==='tipsy'?h.lane:1;
+  skip(safe,h.at,safeLane,15,false);assert.equal(safe.tick(.02),'running');assert.equal(safe.quality,100);assert.equal(safe.violations,0);assert.equal(safe.roadEvents[0].seconds,3);
+  skip(bad,h.at,unsafeLane,25,true);assert.equal(bad.tick(.02),'running');assert.ok(bad.quality<100);assert.equal(bad.violations,1);assert.equal(bad.roadEvents[0].seconds,7);assert.equal(bad.held,false);
+  const before=bad.roadEvents.length;bad.tick(.1);assert.equal(bad.roadEvents.length,before);
+  const pose=st.hazardPose({...h,done:false},kind==='football'?'child':'tipsy',h.at);
+  assert.ok(pose.visible);if(kind==='tipsy')assert.ok(Math.abs(pose.lat-(h.lane-1)*1.55)<1e-6);
+ }
+});
+test('clean unboosted delivery has only one second spare; real delay causes late fee, legal boost recovers it',()=>{
+ const a=offer(0),clean=safeController(a.s,a.p,false,false);assert.equal(clean.result,'complete');assert.ok(clean.run.time>.9&&clean.run.time<1.1);
+ const b=offer(0),late=safeController(b.s,b.p,false,true);assert.equal(late.result,'complete');assert.ok(late.run.roadEvents.some(v=>v.kind==='gate'));assert.ok(late.run.overtime>=2);
+ const lr=C.settle(b.s,late.run.result(true));assert.ok(lr.complete&&lr.latePenalty>0&&lr.lateSeconds>=2);assert.equal(lr.roadEvents.length,1);assert.equal(C.stats(b.s).late,1);
+ const c=offer(0),on=safeController(c.s,c.p,true,true);assert.equal(on.result,'complete');assert.ok(on.run.time>0);assert.ok(on.run.roadEvents.length);assert.equal(C.settle(c.s,on.run.result(true)).latePenalty,0);
+});
+test('every actual route offers safe acceleration recovery, across 30 normal templates, urgent and pair modes, four gear tiers',()=>{
+ let runs=0,kinds=new Set(),late=0,clean=0,gates=0;
+ for(let cursor=0;cursor<30;cursor++)for(const [mode,levels] of [['normal',[0,65,175,360]],['urgent',[65,175,360]],['pair',[175,360]]])for(const xp of levels){
+  const index=mode==='normal'?cursor:Math.max(3,cursor),a=offer(index,xp,mode,cursor),{run,result,maxSpeed}=safeController(a.s,a.p,true,true);
+  const note=[mode,cursor,xp,result,run.quality.toFixed(1),run.time.toFixed(1),...run.roadEvents.map(v=>v.kind+' '+v.seconds)].join(' ');
+  assert.equal(result,'complete',note);assert.equal(run.violations,0,note);assert.ok(run.quality>=90,note);assert.ok(run.time>0,note);assert.ok(maxSpeed<=25.000001,note);
+  for(const v of run.roadEvents){kinds.add(v.kind);if(v.kind==='gate')gates++}
+  const receipt=C.settle(a.s,run.result(true));assert.equal(receipt.latePenalty,0,note);assert.equal(receipt.deliveredCount??1,mode==='pair'?2:1,note);runs++;
+ }
+ assert.equal(runs,270);assert.deepEqual([...kinds].sort(),['elder','football','gate','tipsy']);assert.ok(gates>0);
+});
+test('timed receipt records true lateness, pair checkpoint restores elapsed and road records, never grants late mode bonus',()=>{
+ const {s,p}=offer(3,175,'pair');let a=C.confirmHandoff(s,p.assignmentId,{distance:p.firstStop,quality:100,eventId:p.event.id,good:true,violations:0,rideSeconds:42,timingVersion:5,roadEvents:[{id:'gate-0:guard-0-1',kind:'gate',text:'门岗放行',seconds:3,loss:0,violation:false}]});
+ assert.ok(a.ok);let r=new RideRun(C.pick(C.restore(JSON.stringify(s))),s.xp);assert.equal(r.rideSeconds,42);assert.equal(r.time,r.timing.deadline-42);assert.equal(r.roadEvents.length,1);
+ r.distance=r.order.distance;r.rideSeconds=r.timing.deadline+5;r.time=-5;
+ const receipt=C.settle(s,r.result(true));assert.equal(receipt.deliveredCount,2);assert.equal(receipt.lateSeconds,5);assert.ok(receipt.latePenalty>0);assert.equal(receipt.modeBonus,0);assert.equal(receipt.roadEvents.length,1);
+ const base=offer(4),b=new RideRun(base.p,0);b.distance=b.order.distance;b.rideSeconds=b.timing.deadline+b.timing.grace;b.time=-b.timing.grace;assert.equal(C.settle(base.s,b.result(true)).complete,false);
+});
+
+test('SQLite canonicalizes road outcome text and time deductions, with duplicate settlement protection',()=>{
+ const db=new Ledger(':memory:'),a=db.create(),p=C.pick(a.state);db.dispatch(a.token,{opId:'road-v5-accept',action:'accept',assignmentId:p.assignmentId});
+ const s=db.snapshot(a.token).state,accepted=C.pick(s),{run}=safeController(s,accepted,false,true),input=run.result(true);
+ assert.ok(input.roadEvents.length&&run.overtime>0);
+ const real=input.roadEvents[0];assert.throws(()=>db.settle(a.token,{...input,roadEvents:[{...real,id:'gate-0:guard-0-999'}]}),/invalid road branch/);
+ const response=db.settle(a.token,{...input,roadEvents:[{...real,text:'伪造文案',seconds:0,loss:99,violation:true}],latePenalty:0});
+ assert.equal(response.result.roadEvents[0].text,real.text);assert.equal(response.result.roadEvents[0].seconds,real.seconds);assert.ok(response.result.latePenalty>0);
+ assert.equal(db.snapshot(a.token).today.late,1);assert.ok(db.settle(a.token,input).duplicate);db.close();
+});

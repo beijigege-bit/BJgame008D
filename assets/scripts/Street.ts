@@ -4,6 +4,14 @@ import type {Point} from './ClayMesh';
 export const LANE=1.55;
 export const BLOCK=12;
 export const BLOCKS=6;
+// Street tiles are centered at n*BLOCK. Three adjoining protected blocks then
+// three adjoining open blocks repeat in both directions; the world scroll and
+// its near/far meshes reuse this exact period. at is an absolute world distance
+// (not order metres and not a recycled tile index).
+export function roadSeparated(at:number):boolean {
+    const tile=Math.floor((at+BLOCK/2)/BLOCK);
+    return ((tile%BLOCKS)+BLOCKS)%BLOCKS < 3;
+}
 const frequency=2*Math.PI/(BLOCK*BLOCKS);
 const amplitude=2.15;
 
@@ -43,7 +51,7 @@ function bikeStencil(m:ClayMesh,x:number,z:number) {
     m.tube(white,[[x-.271,y,z-.401],[x-.048,y,z-.401]],.038,6);
 }
 
-function avenue(m:ClayMesh,shade:ClayMesh,index:number) {
+function avenue(m:ClayMesh,shade:ClayMesh,index:number,separated:boolean) {
     // Short strips keep the pavement and paint aligned along the bend.
     for(let i=0;i<12;i++){
         const z=i-5.5;
@@ -52,8 +60,14 @@ function avenue(m:ClayMesh,shade:ClayMesh,index:number) {
             const v=z-.5+(j+.5)/steps;
             m.box(0x827d7c,-5.75,-.071,v,6.5,.14,1/steps);
             m.box(0x76a6a5,0,-.07,v,5,.14,1/steps);
-            m.box(ivory,-3.065,.002,v,.095,.013,1/steps);
-            for(const s of sides) m.box(white,s*2.44,.003,v,.12,.01,1/steps);
+            // The right edge stays solid and all three teal cycling lanes
+            // retain the same width. In open sections the left edge is a
+            // 1.5-on/1.5-off painted boundary, rather than physical posts.
+            // The motor strip still has its own pavement and traffic lanes.
+            m.box(white,2.44,.003,v,.12,.01,1/steps);
+            if(separated || i%3===0 || (i%3===1 && j<2))
+                m.box(white,-2.44,.003,v,.12,.01,1/steps);
+            if(separated)m.box(ivory,-3.065,.002,v,.095,.013,1/steps);
         }
         for(const s of sides){
             if(i%3===0) m.box(0xa4ccc1,s*LANE/2,.002,z,.04,.009,.642);
@@ -64,7 +78,7 @@ function avenue(m:ClayMesh,shade:ClayMesh,index:number) {
         }
         if(i%3===0) m.box(white,-5.78,.003,z,.116,.012,1.28);
     }
-    for(let z=-5;z<6;z+=2){
+    if(separated)for(let z=-5;z<6;z+=2){
         const x=-2.766;
         m.tube(sun,[[x,0,z],[x,.059,z]],.146,12);
         m.tube(sun,[[x,.04,z],[x,.507,z]],[.089,.075]);
@@ -233,7 +247,7 @@ export function block(index:number,distant=false) {
     const id=index%3, origin=index*BLOCK;
     const m=new ClayMesh(), shade=new ClayMesh();
     m.distant=distant;
-    avenue(m,shade,id);
+    avenue(m,shade,id,roadSeparated(origin));
     place(m,origin);
     place(shade,origin);
     // Only the pavement follows the curve vertex by vertex. Place scenery as rigid objects.
