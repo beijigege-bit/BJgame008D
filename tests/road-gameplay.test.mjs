@@ -126,7 +126,7 @@ test('real box and duck impacts pause into separate once-per-kind stories, unlik
 test('partial last frame never bills a late fee, 30 orders at four gear tiers and two frame rates',()=>{
  for(let i=0;i<30;i++)for(const xp of [0,65,175,360])for(const dt of [1/30,1/60]){
   const {p,s}=offer(i,xp),r=new RideRun(p,xp);
-  assert.equal(r.projection,1);
+  assert.ok(Math.abs(r.projection-(r.timing.deadline-r.timing.baseCoast/(xp?1.10:1)))<1e-8);
   r.eventDone=r.eventStarted=true;r.distance=p.order.distance-.004*r.cruiseRate;
   r.lane=r.stopLane;r.x=(r.stopLane-1)*2.25;r.rideSeconds=r.timing.deadline-.004;r.time=.004;
   assert.equal(r.tick(dt),'complete');assert.ok(Math.abs(r.time)<1e-6);

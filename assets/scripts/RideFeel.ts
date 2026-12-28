@@ -1,11 +1,11 @@
-/** A/B pilot-only feel mechanics. No economy, route length, speed cap or timer
+/** Production feel mechanics, with an isolated preview A/B fallback. No economy, route length, speed cap or timer
  * rules live here. Used by the same native run and renderer, not a second sim. */
 import {limitRideX,limitTravelX,SIM_LANE} from './Street';
 export const FEEL={singleShift:.18,secondShift:.235,boostTau:.105,brakeTau:.075,impactRecover:.37,swipe:25,boostSwipe:29,followRatio:.40,followTau:.14};
 export function damp(value:number,target:number,dt:number,tau:number){
  return value+(target-value)*(1-Math.exp(-Math.max(0,dt)/tau));
 }
-export function isFeelPilot(index:number,mode:string){return mode==='normal'&&index>=0&&index<3}
+export function isFeelPilot(index:number,mode:string){return Number.isInteger(index)&&index>=0&&['normal','urgent','pair'].includes(mode)}
 /** Time-based lane transition: visible response in first frame, fast ease-out,
  * exact target by 180ms (235ms for two lanes), rebase on a rapid reversal. */
 export class LaneTransition{

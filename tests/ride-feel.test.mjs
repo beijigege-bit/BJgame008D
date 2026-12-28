@@ -10,9 +10,8 @@ const build=(index=0,mode='normal')=>new RideRun({order:{...C.orders[index%30],.
 function emptyRoute(r){r.obstacles=[];r.pickups=[];if(r.pilot)r.pilot.gates=[];r.eventStarted=r.eventDone=true}
 function reach(r,predicate,dt,max=2){let t=0;while(t<max&&!predicate()){r.tick(dt);t+=dt}return t}
 
-test('trial is limited to ordinary first three orders; exact 180ms steering and quicker boost release at three frame rates',()=>{
- for(const index of [0,1,2])assert.ok(build(index).feelTrial);
- assert.equal(build(3).feelTrial,false);assert.equal(build(0,'urgent').feelTrial,false);assert.equal(build(0,'pair').feelTrial,false);
+test('all routes use exact 180ms steering and quicker boost release at three frame rates',()=>{
+ for(let i=0;i<60;i++)for(const mode of ['normal','urgent','pair'])assert.ok(build(i,mode).feelTrial);
  assert.equal(isFeelPilot(-1,'normal'),false);
  for(const hz of [30,60,120]){
   const dt=1/hz,r=build(),old=build();old.legacyFeel=true;emptyRoute(r);emptyRoute(old);

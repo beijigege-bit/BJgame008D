@@ -365,7 +365,11 @@ function confirmHandoff(s,id,payload,now=Date.now()){
  const quality=Math.round(bound(payload.quality,1,100)),valid=new Set(plan.pickups.filter(x=>x.at<=p.firstStop).map(x=>x.id));
  const ids=Array.isArray(payload.experienceIds)?[...new Set(payload.experienceIds.filter(x=>valid.has(x)))]:[];
  const timing=plan.timing,used=bound(payload.rideSeconds,timing.fast*p.firstStop/p.order.distance,timing.deadline+timing.grace-1);
- a.checkpoint={distance:p.firstStop,quality,violations:Math.max(outcome?.violation?1:0,Math.floor(bound(payload.violations,0,5))),good:outcome?outcome.good:!!payload.good,...(outcome?{eventResultId:outcome.id,eventResultText:outcome.text}:{}),experienceIds:ids,rideSeconds:used,remaining:timing.deadline-used,timingVersion:5,roadEvents:roadRecords(payload.roadEvents)};
+ const passedGates=plan.pilot?.gates.filter(g=>g.at<=p.firstStop).length||0;
+ const safeGates=Math.floor(bound(payload.safeGates,0,passedGates));
+ const bestCombo=Math.floor(bound(payload.bestCombo,0,safeGates+2));
+ const combo=Math.floor(bound(payload.combo,0,bestCombo));
+ a.checkpoint={distance:p.firstStop,quality,violations:Math.max(outcome?.violation?1:0,Math.floor(bound(payload.violations,0,5))),good:outcome?outcome.good:!!payload.good,...(outcome?{eventResultId:outcome.id,eventResultText:outcome.text}:{}),experienceIds:ids,combo,bestCombo,safeGates,rideSeconds:used,remaining:timing.deadline-used,timingVersion:5,roadEvents:roadRecords(payload.roadEvents)};
  return {ok:true,checkpoint:a.checkpoint};
 }
 function refuse(s,id,now=Date.now()){
@@ -398,9 +402,73 @@ const PILOT_ROUTES=[
    [20.1,0,'double','water'],[22.5,2,'double','cart'],[25,1,'double','water'],[27.2,1,'slow','bump'],[29.4,0,'double','water'],[31.4,1,'double','barrier']],
   stars:[[[.8,1],[1.6,1],[2.4,1]],[[4.4,2],[5.2,1],[5.9,0]],[[20.75,0],[21.55,1],[23.15,2]],[[28,1],[29.85,0],[31.9,1]]]}
 ];
+/** 27 post-onboarding stage designs. Each gives a different sequence of safe
+ * lanes, brake beats and obstacle motifs on the same city assets. Two phrases
+ * leave a deliberate breathing space around the scripted event. Durations
+ * are sized from the existing V5 order timing; extra stages cycle after 30. */
+const STREET_STAGES=[
+ ['街巷初练','Rc Lx Mt Ms Rb Lt','Ld Rw Mb Lx Ms Rt'],
+ ['纸箱街口','Lx Rc Mb Ms Lt Rw','Rt Ld Mx Rb Ms Lw'],
+ ['校园早高峰','Rd Lb Mt Ms Rx Lw','Lw Rt Mb Rx Ms Ld'],
+ ['鸭鸭小路','Rd Lx Mb Rs Lt Mw','Ld Rx Mt Lb Ms Rw'],
+ ['施工小径','Lb Rt Ms Lx Rw Mt','Rt Lb Mx Rs Ld Mw'],
+ ['雨后清晨','Rw Lw Mt Ms Rx Lb','Lw Rd Mb Rx Ms Lt'],
+ ['园区回廊','Rc Lt Rb Ms Lx Mw','Ld Rb Lt Mw Rs Mx'],
+ ['纸箱运转','Lx Rt Mb Ms Rd Lw','Rx Lt Mw Lb Ms Rd'],
+ ['绿道绕行','Rd Lw Mx Ms Rb Lt','Lb Rw Md Lt Ms Rx'],
+ ['喷泉广场','Lc Rw Mb Ms Ld Rt','Rw Lx Mt Rd Ms Lb'],
+ ['写字楼前','Rb Lt Mx Ms Rw Ld','Lt Rb Mx Lw Ms Rd'],
+ ['转角小铺','Ld Rx Mt Ms Lw Rb','Rx Ld Mb Rt Ms Lw'],
+ ['早市快跑','Rx Ld Mb Ms Rt Lw','Lb Rd Mx Lt Ms Rw'],
+ ['避水穿梭','Lw Rb Mt Ms Rx Ld','Rw Lw Mx Rb Ms Lt'],
+ ['箱阵快递','Rx Lt Mx Ms Ld Rb','Lx Rt Mb Rx Ms Lw'],
+ ['校园午后','Ld Rb Mt Ms Lx Rw','Rd Lw Mb Rx Ms Lt'],
+ ['工地捷径','Rt Lb Mx Ms Rd Lw','Lb Rx Mt Ld Ms Rw'],
+ ['街区折返','Lc Rt Lx Ms Rw Mt','Rd Lb Rx Ms Lt Mw'],
+ ['市集前奏','Rd Lx Mt Ms Rb Lw','Lx Rw Mb Lt Ms Rd'],
+ ['社区绕行','Lb Rd Mw Ms Rx Lt','Rt Ld Mx Rw Ms Lb'],
+ ['广场连切','Rt Lx Mb Ms Rd Lw','Lw Rb Mt Rx Ms Ld'],
+ ['雨后小巷','Lw Rd Mb Ms Rx Lt','Rw Lw Mx Lt Ms Rb'],
+ ['住宅街区','Rd Lt Mx Ms Lb Rw','Ld Rx Mt Rb Ms Lw'],
+ ['门岗挑战','Lb Rx Mt Ms Rw Ld','Rt Lb Mx Rd Ms Lw'],
+ ['熟手连闪','Rx Lb Md Ms Rt Lw','Ld Rw Mb Lx Ms Rt'],
+ ['街角回转','Ld Rw Mt Ms Lx Rb','Rx Lt Mw Lb Ms Rd'],
+ ['城市传奇','Rt Lx Mb Ms Rd Lw','Lb Rx Mt Ld Ms Rw']
+];
+const laneToken={L:0,M:1,R:2},typeToken={c:'cone',d:'goose',x:'box',w:'water',b:'barrier',t:'cart',s:'bump'};
+function streetDesign(order,index){
+ const stage=3+((index-3)%STREET_STAGES.length+STREET_STAGES.length)%STREET_STAGES.length;
+ const [name,before,after]=STREET_STAGES[stage-3];
+ const coast=timingFor(order,index,0).coast,fast=coast*.81,event=fast*(.49+(stage%3)*.015),park=fast-3.25;
+ // Six-gate phrases are progressively filled as there is room. Keep at least
+ // 25 world units between gates even on the shortest job, and a real quiet
+ // approach before the story and parking. Deliberate lane changes, never a
+ // full-width fatal blockade. All brake beats are represented.
+ const phrase=(tokens,start,end,offset)=>{
+  const list=tokens.split(' '),n=Math.min(list.length,1+Math.floor((end-start)/1.75));
+  const selected=list.slice(0,Math.max(1,n));
+  if(!selected.some(t=>t[1]==='s')&&selected.length>2)selected[selected.length-1]='Ms';
+  const step=(end-start)/Math.max(1,selected.length-1);
+  return selected.map((token,i)=>{
+   const lane=laneToken[token[0]],type=typeToken[token[1]],kind=token[1]==='s'?'slow':token[1]==='c'||token[1]==='d'?'single':'double';
+   // Add small irregular timing changes only inside the available margin.
+   const jitter=i>0&&i<selected.length-1?Math.min(.14,Math.max(0,(step-1.75)*.25))*((i+offset)%2?1:-1):0;
+   return [start+step*i+jitter,lane,kind,type];
+  });
+ };
+ const pre=phrase(before,3.65,event-1.95,stage),post=phrase(after,event+1.95,park-1.05,stage+1);
+ // Four 3-star ribbons. The first is straight; the next three sit between
+ // gates and lead into the marked safe lane, never inside a collision row.
+ const row=(a,b,prefer)=>{
+  const begin=a[0]+.38,end=b[0]-.34,mid=(begin+end)/2,lane=prefer??b[1];
+  return [[begin,lane],[mid,lane],[end,lane]];
+ };
+ const stars=[[[.75,1],[1.48,1],[2.21,1]],row(pre[0],pre[1]),row(post[0],post[1]),row(post[post.length-2],post[post.length-1])];
+ return {name,fast,coast,event,park,gates:[...pre,...post],stars,stage:stage+1};
+}
 function pilotRoute(order,index){
  const mode=order.mode||'normal';
- if(mode==='normal'&&(!Number.isInteger(index)||index<0||index>=PILOT_ROUTES.length))return null;
+ if(mode==='normal'&&(!Number.isInteger(index)||index<0))return null;
  const base=PILOT_ROUTES[2];
  // Urgent is denser with a fair legal coast margin. Pair has an intermediate real handoff.
  let design=mode==='urgent'?{...base,name:'高价急单',fast:31,coast:38,event:15.7,park:28.2,
@@ -408,13 +476,13 @@ function pilotRoute(order,index){
   stars:[[[.8,1],[1.6,1],[2.4,1]],[[4.0,2],[4.8,1],[5.4,0]],[[18.7,0],[19.5,1],[21.1,1]],[[23.5,2],[24.3,1],[26.1,0]]]}:
  mode==='pair'?{name:'顺路拼单',fast:45,coast:56,event:16,park:42,
   gates:[[3.7,2,'single','cone'],[6.8,0,'double','box'],[9.6,1,'double','barrier'],[12,1,'slow','bump'],[14.1,2,'double','cart'],[19,0,'double','water'],[21.8,1,'double','barrier'],[24.6,2,'double','cart'],[27.4,1,'slow','bump'],[37,2,'double','water'],[39.2,1,'double','cone'],[41,0,'double','barrier']],
-  stars:[[[.8,1],[1.6,1],[2.4,1]],[[4.4,2],[5.2,1],[6,0]],[[19.8,0],[20.6,1],[23,1]],[[38,2],[38.6,1],[40,1]]]}:PILOT_ROUTES[index];
+  stars:[[[.8,1],[1.6,1],[2.4,1]],[[4.4,2],[5.2,1],[6,0]],[[19.8,0],[20.6,1],[23,1]],[[38,2],[38.6,1],[40,1]]]}:(PILOT_ROUTES[index]||streetDesign(order,index));
  if(mode==='urgent'){const k=28/31;design={...design,fast:28,coast:35,event:design.event*k,park:design.park*k,gates:design.gates.map(([t,...g])=>[t*k,...g]),stars:design.stars.map(row=>row.map(([t,lane])=>[t*k,lane]))}}
  const distance=order.distance,at=t=>distance*t/design.fast;
  const gates=design.gates.map(([t,lane,kind,type],i)=>({id:'gate-'+i,at:at(t),lane,kind,type}));
  const obstacles=[];
  for(const gate of gates){
-  const lanes=gate.kind==='slow'?[0,1,2]:gate.kind==='single'?[1]:[0,1,2].filter(lane=>lane!==gate.lane);
+  const lanes=gate.kind==='slow'?[0,1,2]:gate.kind==='single'?[gate.lane===1?0:1]:[0,1,2].filter(lane=>lane!==gate.lane);
   for(let i=0;i<lanes.length;i++){
    // Alternate the paired prop without moving the collision lane. Puddles and bumps
    // retain their coherent across-lane appearance.
@@ -425,7 +493,7 @@ function pilotRoute(order,index){
   }
  }
  const pickups=design.stars.flatMap((row,g)=>row.map(([t,lane],i)=>({id:'xp-'+g+'-'+i,at:at(t),lane})));
- return {obstacles,pickups,pilot:{stage:mode==='normal'?index+1:3,name:design.name,fast:design.fast,coast:design.coast,
+ return {obstacles,pickups,pilot:{stage:mode==='normal'?(design.stage||index+1):3,name:design.name,fast:design.fast,coast:design.coast,
   deadline:mode==='urgent'?Math.ceil(design.coast*1.18):mode==='pair'?Math.ceil(design.coast*1.17):Math.ceil(design.coast*1.25),eventAt:at(design.event),parkingAt:at(design.park),
   // Preserve the established visual peak speed (~14.4 world units/s) while keeping
   // the distance and pricing data intact. Each route uses one internally unified scale.
@@ -433,12 +501,12 @@ function pilotRoute(order,index){
 }
 /** V5: coasting is the nominal on-time route; safe boost recovers interruption time.
  * Numbers are game simulation seconds, not real geographic travel or road speeds. */
-function timingFor(order,index){
+function timingFor(order,index,gearLevel=0){
  const mode=order.mode||'normal';
- const coast=mode==='urgent'?35:mode==='pair'?56:index<3&&index>=0?[31,38,43][index]:Math.round(33+(order.distance-380)/17+Math.min(6,Math.max(0,index-3)/5));
+ const baseCoast=mode==='urgent'?35:mode==='pair'?56:index<3&&index>=0?[31,38,43][index]:Math.round(33+(order.distance-380)/17+Math.min(6,Math.max(0,index-3)/5));
  const gain=mode==='pair'?.40:.45;
- const deadline=Math.ceil(coast)+1;
- return {version:5,coast,fast:coast/(1+gain),gain,deadline,grace:mode==='pair'?24:20};
+ const deadline=Math.ceil(baseCoast)+1,speedFactor=gearLevel>0?1.10:1,coast=baseCoast/speedFactor;
+ return {version:5,coast,fast:coast/(1+gain),gain,deadline,grace:mode==='pair'?24:20,baseCoast,speedFactor};
 }
 function roadRecords(raw){
  if(!Array.isArray(raw))return [];
@@ -449,7 +517,7 @@ function roadRecords(raw){
 }
 /** One shared route definition for the 3D run and settlement validation. */
 function routePlan(order,index,gearLevel){
- const timing=timingFor(order,index),pilot=pilotRoute(order,index);if(pilot)return {...pilot,timing,pilot:{...pilot.pilot,deadline:timing.deadline}};
+ const timing=timingFor(order,index,gearLevel),pilot=pilotRoute(order,index);if(pilot)return {...pilot,timing,pilot:{...pilot.pilot,deadline:timing.deadline}};
  const obstacles=[],distance=order.distance,eventAt=distance*.57;
  const types=['cone','bump','water','goose','box'],count=9+Math.min(4,Math.floor((index-3)/6));
  for(let n=0;n<count;n++){
@@ -495,7 +563,7 @@ function settle(s,input,now=Date.now()){
  if(outcome)input={...input,good:outcome.good,tag:outcome.tag,violations:Math.max(outcome.violation?1:0,input.violations||0)};
  const g=GEAR[gearFor(s.xp)],o=p.order
  const quality=Math.max(0,Math.min(100,Math.round(input.quality)));
- const timing=timingFor(o,p.index),timed=input.timingVersion===5&&Number.isFinite(input.rideSeconds);
+ const timing=timingFor(o,p.index,gearFor(s.xp)),timed=input.timingVersion===5&&Number.isFinite(input.rideSeconds);
  const elapsed=timed?Math.max(p.checkpoint?.rideSeconds||0,Math.min(timing.deadline+timing.grace*2,Math.max(0,input.rideSeconds))):0;
  const completed=!!input.complete&&quality>0&&(p.mode==='normal'&&!timed||input.distance>=o.distance-1)&&(!timed||elapsed<timing.deadline+timing.grace);
  const pair=p.mode==='pair',firstDelivered=pair&&!!p.checkpoint;
@@ -528,12 +596,12 @@ function settle(s,input,now=Date.now()){
    r.safeDeliveredCount=violations===0?(firstDelivered&&firstQuality===100?1:0)+(completed&&quality===100?1:0):0;
   }
  }
- const pilot=p.mode==='normal'?pilotRoute(o,p.index)?.pilot:null;
+ const pilot=pilotRoute(o,p.index)?.pilot;
  if(pilot&&input.pilotStage===pilot.stage){
   const bound=(n,max)=>Number.isFinite(n)?Math.max(0,Math.min(max,Math.floor(n))):0;
-  r.pilotStage=pilot.stage;r.bestCombo=bound(input.bestCombo,pilot.gates.length+2);
-  r.safeGates=bound(input.safeGates,pilot.gates.length);r.gateCount=pilot.gates.length;
-  r.rideSeconds=Number.isFinite(input.rideSeconds)?Math.round(Math.max(0,Math.min(timing.deadline+timing.grace*2,input.rideSeconds))*10)/10:0;
+  r.pilotStage=pilot.stage;r.bestCombo=bound(Math.max(input.bestCombo||0,p.checkpoint?.bestCombo||0),pilot.gates.length+(pair?3:2));
+  r.safeGates=bound(Math.max(input.safeGates||0,p.checkpoint?.safeGates||0),pilot.gates.length);r.gateCount=pilot.gates.length;
+  if(!timed)r.rideSeconds=Number.isFinite(input.rideSeconds)?Math.round(Math.max(0,Math.min(timing.deadline+timing.grace*2,input.rideSeconds))*10)/10:0;
   r.eventSeconds=Number.isFinite(input.eventSeconds)?Math.round(Math.max(0,Math.min(600,input.eventSeconds))*10)/10:0;
  }
  s.ledger.push(r);s.xp+=xp;s.nextOrder++;d.cursor=(pair?orders.findIndex(v=>v.id===p.secondary.id)+1:d.assigned.orderIndex+1)%orders.length;d.assigned=null;

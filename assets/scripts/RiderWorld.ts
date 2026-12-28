@@ -24,6 +24,12 @@ const STREET_UNITS_PER_METRE = 0.72;
 const VISIBLE_AHEAD = 48;
 const STUDIO_LAYER=1<<10;
 const laneX=worldLaneX;
+// A tiny shared luminous-looking clay accent: no per-particle textures, lights or meshes.
+function xpRing(hex:number){const m=new ClayMesh(),p:[number,number,number][]=[];m.gloss=.68;
+    for(let i=0;i<=28;i++){const a=2*Math.PI*i/28;p.push([.54*Math.cos(a),0,.54*Math.sin(a)])}
+    m.tube(hex,p,.024,6);return m}
+function xpSpark(hex:number){const m=new ClayMesh();m.gloss=.7;
+    m.ball(hex,0,0,0,.14,.40,.12,8);m.ball(hex,0,0,0,.33,.115,.11,8);return m}
 
 export class RiderWorld {
     root:Node;
@@ -67,8 +73,8 @@ export class RiderWorld {
     private eventClock=0;
     private lastLean=0;
     private obstacleVisual=new Map<Obstacle,Node>();
-    private experienceNodes=new Map<ExperiencePickup,{node:Node,star:Node}>();
-    private experienceBursts:{pickup:ExperiencePickup,node:Node,stars:Node[],age:number}[]=[];
+    private experienceNodes=new Map<ExperiencePickup,{node:Node,star:Node,ring:Node,glints:Node[]}>();
+    private experienceBursts:{pickup:ExperiencePickup,node:Node,stars:Node[],ring:Node,flash:Node,age:number,chain:number}[]=[];
 
     constructor(parent:Node,clay:EffectAsset|null) {
         this.root=this.part('ClayCity3D',parent,Layers.Enum.DEFAULT);
@@ -419,17 +425,32 @@ export class RiderWorld {
         }
         for(const [pickup,v] of this.experienceNodes)if(v.node.active){
             const phase=t*4+pickup.at*.13;
-            v.star.setPosition(0,1.05+.10*Math.sin(phase),0);
-            v.star.setRotationFromEuler(0,t*155+pickup.at*4,7*Math.sin(phase));
-            const pulse=1+.045*Math.sin(phase);v.star.setScale(pulse,pulse,pulse);
+            v.star.setPosition(0,1.07+.12*Math.sin(phase),0);
+            // A broad face is visible throughout the spin, avoiding a nearly invisible edge-on pickup.
+            v.star.setRotationFromEuler(0,58*Math.sin(t*3+pickup.at*.17),8*Math.sin(phase));
+            const pulse=1.23+.10*Math.sin(phase);v.star.setScale(pulse,pulse,pulse);
+            const halo=1+.10*Math.sin(phase);v.ring.setScale(halo,1,halo);
+            v.glints.forEach((n,j)=>{const a=phase+j*Math.PI;
+                n.setPosition(.52*Math.cos(a),1.10+.30*Math.sin(a),.11);n.setRotationFromEuler(0,0,25*Math.sin(a));
+                const size=.35+.35*Math.pow(Math.max(0,Math.sin(a+.8)),2);n.setScale(size,size,size);
+            });
         }
         for(let i=this.experienceBursts.length-1;i>=0;i--){
-            const b=this.experienceBursts[i];b.age+=step;const k=Math.min(1,b.age/.43);
+            const b=this.experienceBursts[i];b.age+=step;const k=Math.min(1,b.age/.49);
             if(k>=1){b.node.destroy();this.experienceBursts.splice(i,1);continue}
             this.onLane(b.node,b.pickup.lane,b.pickup.at*this.worldScale,this.playerAt);
-            b.stars.forEach((n,j)=>{const a=j*Math.PI*2/5,spread=.09+.66*k;
-                n.setPosition(Math.cos(a)*spread,1.08+Math.sin(a)*spread+k*.32,0);
-                const size=.36*(1-k)*(.9+.1*Math.sin(k*8));n.setScale(size,size,size);n.setRotationFromEuler(0,j*23,k*160+j*26);
+            // Pickup burst follows the rider just long enough to remain legible during forward motion.
+            const follow=.82*Math.min(1,b.age/.15),p=b.node.position,q=this.rider.position;
+            b.node.setPosition(p.x+(q.x-p.x)*follow,0,p.z+(q.z-p.z)*follow);
+            const e=1-(1-k)**2,boost=b.chain===3?1.22:1;
+            const ripple=(.7+e*1.7)*boost;
+            b.ring.setPosition(0,.065,0);b.ring.setScale(ripple,Math.max(.02,1-k),ripple);
+            b.ring.active=k<.58;
+            const flashSize=1.52*boost*Math.max(0,1-k/.30);
+            b.flash.setPosition(0,1.20,0);b.flash.setScale(flashSize,flashSize,flashSize);b.flash.active=k<.30;
+            b.stars.forEach((n,j)=>{const a=j*Math.PI*2/b.stars.length,spread=(.20+.95*e)*boost;
+                n.setPosition(Math.cos(a)*spread,1.16+Math.sin(a)*spread*.60+k*.46,-.3*Math.sin(a*1.4)*e);
+                const size=(.76+.1*(j%2))*(1-k)**.65;n.setScale(size,size,size);n.setRotationFromEuler(0,j*23,k*135+j*26);
             });
         }
         this.showroomTurntable?.setRotationFromEuler(0,8*Math.sin(t*.55),0);
@@ -484,7 +505,11 @@ export class RiderWorld {
         this.obstacleVisual.clear();
         for(const o of this.experienceNodes.values())o.node.destroy();
         this.experienceNodes.clear();
-        for(const b of this.experienceBursts)b.node.destroy();
+        this.clearExperienceFeedback();
+    }
+
+    clearExperienceFeedback(){
+        for(const b of this.experienceBursts)if(b.node.isValid)b.node.destroy();
         this.experienceBursts=[];
     }
 
@@ -670,8 +695,11 @@ export class RiderWorld {
         for(const pickup of run.pickups){
             const node=this.part('Experience:'+pickup.id,this.root);
             const star=this.model(node,'ExperienceStar',experienceStar);
-            star.setPosition(0,1.05,0);this.model(node,'ExperienceShadow',experienceShadow,true);
-            this.experienceNodes.set(pickup,{node,star});
+            star.setPosition(0,1.07,0);star.setScale(1.23,1.23,1.23);
+            this.model(node,'ExperienceShadow',experienceShadow,true);
+            const ring=this.model(node,'ExperiencePickupRing',()=>xpRing(0x58dbbf));ring.setPosition(0,.035,0);
+            const glints=[this.model(node,'ExperienceGlint',()=>xpSpark(0xffeea7)),this.model(node,'ExperienceGlint')];
+            this.experienceNodes.set(pickup,{node,star,ring,glints});
         }
         for(const gate of run.pilot?.gates||[]){
             const lanes=gate.kind==='slow'?[0,1,2]:[gate.lane];
@@ -748,10 +776,18 @@ export class RiderWorld {
             if(v.node.active)this.onLane(v.node,pickup.lane,at,pos);
         }
         for(const pickup of run.pickedThisFrame){
-            const node=this.part('ExperienceBurst',this.root);this.onLane(node,pickup.lane,pickup.at*this.worldScale,pos);
+            // Hard bound protects low-end phones even if a long frame crosses several pickups.
+            if(this.experienceBursts.length>=4)this.experienceBursts.shift()!.node.destroy();
+            const chain=run.pickupChainFor(pickup),node=this.part('ExperienceBurst',this.root);
+            this.onLane(node,pickup.lane,pickup.at*this.worldScale,pos);
             const stars:Node[]=[];
-            for(let i=0;i<5;i++){const n=this.model(node,'ExperienceStar',experienceStar);n.setPosition(0,1.05,0);n.setScale(.36,.36,.36);stars.push(n)}
-            this.experienceBursts.push({pickup,node,stars,age:0});
+            for(let i=0;i<(chain===3?10:8);i++){
+                const n=this.model(node,i%2?'ExperienceSparkGold':'ExperienceSparkMint',()=>xpSpark(i%2?0xffe27d:0xa8ffdc));
+                n.setPosition(0,1.18,0);n.setScale(.75,.75,.75);stars.push(n)
+            }
+            const ring=this.model(node,'ExperienceBurstRing',()=>xpRing(0xffd95b));ring.setPosition(0,.065,0);
+            const flash=this.model(node,'ExperienceSparkGold');flash.setPosition(0,1.18,0);flash.setScale(1.52,1.52,1.52);
+            this.experienceBursts.push({pickup,node,stars,ring,flash,age:0,chain});
         }
         for(const mark of this.pilotMarkers){
             mark.node.active=!mark.gate.passed&&mark.at>=pos&&mark.at-pos<VISIBLE_AHEAD;

@@ -102,7 +102,7 @@ export class RideRun {
  mode:'normal'|'urgent'|'pair'='normal'; firstStop=0; firstDelivered=false; firstQuality=0; pairBase:any;pairSecond:any; bonus=0; private handoffWaiting=false; secondPicked=false; private pickupWaiting=false;
  private readonly cruiseRate:number;
  private readonly boostGain:number;
- timing:{version:number;coast:number;fast:number;gain:number;deadline:number;grace:number};
+ timing:{version:number;coast:number;fast:number;gain:number;deadline:number;grace:number;baseCoast:number;speedFactor:number};
  gearLevel:number;plotSeed:string;get plotKey(){return this.assignmentId+'|'+this.order.id+'|'+this.index+(this.plotSeed?'|'+this.plotSeed:'')}trip?:RoadTrip;roadEvents:RoadOutcome[]=[];roadThisFrame?:RoadOutcome;
  constructor(p:any,xp:number){
   this.order=p.order;this.event=p.event;this.index=p.index;this.assignmentId=p.assignmentId;this.plotSeed=p.plotSeed||'';this.mode=p.mode||'normal';this.firstStop=p.firstStop||0;this.pairBase=p.base;this.pairSecond=p.secondary;this.bonus=p.bonus||0;
@@ -118,7 +118,7 @@ export class RideRun {
   if(C.eventPhase(this.event)==='parked')this.eventAt=this.mode==='pair'?this.firstStop:this.order.distance;
   if(this.mode==='pair'&&p.checkpoint){
    const c=p.checkpoint;this.distance=c.distance;this.rideSeconds=c.rideSeconds;this.time=this.timing.deadline-this.rideSeconds;this.quality=c.quality;this.roadEvents=Array.isArray(c.roadEvents)?c.roadEvents.slice():[];
-   this.secondPicked=true;this.firstDelivered=true;this.firstQuality=c.quality;this.eventStarted=this.eventDone=true;this.good=c.good;this.violations=c.violations;this.eventResult=C.eventOutcomeById(this.event,c.eventResultId,d,this.plotKey)||undefined;this.tag=this.eventResult?.tag||'';
+   this.secondPicked=true;this.firstDelivered=true;this.firstQuality=c.quality;this.combo=c.combo||0;this.bestCombo=c.bestCombo||0;this.safeGates=c.safeGates||0;this.eventStarted=this.eventDone=true;this.good=c.good;this.violations=c.violations;this.eventResult=C.eventOutcomeById(this.event,c.eventResultId,d,this.plotKey)||undefined;this.tag=this.eventResult?.tag||'';
    this.lane=1;this.x=0;this.obstacles.forEach(o=>{if(o.at<=this.distance)o.hit=true});
    this.pilot?.gates.forEach(g=>{if(g.at<=this.distance)g.passed=true});
    const ids=new Set(c.experienceIds);this.pickups.forEach(p=>{if(p.at<=this.distance){p.passed=true;p.collected=ids.has(p.id)}});
@@ -174,7 +174,7 @@ export class RideRun {
   if(this.mode==='pair')return this.firstDelivered?'第二单配送':'两单顺路配送';
   if(this.mode==='urgent')return '高价急单';
   if(this.eventDone)return this.pilot.stage===3?'雨后挑战':'连续避障';
-  if(this.distance>=this.order.distance*.13)return this.pilot.stage===2?'施工绕行':'交错切道';
+  if(this.distance>=this.order.distance*.13)return this.pilot.stage>3?this.pilot.name:(this.pilot.stage===2?'施工绕行':'交错切道');
   return '热身出发';
  }
  get pilotHint(){
@@ -208,7 +208,7 @@ export class RideRun {
   this.impact=o;
   let loss=({water:10,bump:14,goose:7,cone:9,box:9,barrier:11,cart:12,motor:18}[o.type]||9)*this.order.fragility*(1-this.gear.steady)*(this.held?1.25:.65);
   // Harder pilot stages keep serious mistakes meaningful even after a sturdier bag unlocks.
-  if(this.pilot)loss=Math.max(loss,[5,7,9][this.pilot.stage-1]*(this.held?1.4:1));
+  if(this.pilot){const floor=this.pilot.stage<=3?[5,7,9][this.pilot.stage-1]:Math.min(9,6+Math.floor((this.pilot.stage-4)/7));loss=Math.max(loss,floor*(this.held?1.4:1));}
   const previous=this.quality;this.quality=Math.max(0,this.quality-loss);
   this.time-=2;this.rideSeconds+=2;
   this.message=o.type==='goose'?'紧急刹停，确认鸭子安全':'餐品晃动，松开加速';
@@ -272,7 +272,7 @@ export class RideRun {
     }else if(collided)this.hit(collided);else this.safe('safe',true,this.feelTrial&&Math.abs(actualX-simLaneX(g.lane))<=.30);
    }
   }
-  // Preserve all legacy routes from order four onward, including their collision rules.
+  // Standalone props (debug or old checkpoints) also use the real swept lane.
   for(const o of this.obstacles)if(!o.hit&&!o.gateId&&o.at<=this.distance){o.hit=true;if(o.at<priorDistance)continue;
    if(priorX+(this.x-priorX)*cross(o.at)< -SIM_LANE-.65)continue;
    const actualLane=(this.feelTrial||o.type==='box'||o.type==='goose')?limitLane(Math.round((priorX+(this.x-priorX)*cross(o.at))/SIM_LANE)+1):this.lane;
@@ -334,7 +334,7 @@ export class RideRun {
  }
  confirmPickup(){if(this.mode!=='pair'||!this.pickupWaiting)return false;this.secondPicked=true;this.pickupWaiting=false;return true}
  confirmHandoff(checkpoint:any){if(this.mode!=='pair'||!this.handoffWaiting||!checkpoint)return false;this.firstDelivered=true;this.firstQuality=checkpoint.quality;this.time=checkpoint.remaining;this.handoffWaiting=false;this.parkedAt=undefined;this.speed=15;return true}
- result(complete:boolean){return {id:this.assignmentId,assignmentId:this.assignmentId,orderId:this.order.id,eventId:this.eventDone?this.event.id:'',eventTitle:this.eventDone?this.event.title:'',eventResultId:this.eventResult?.id||'',quality:this.quality,complete,good:this.good,violations:this.violations,distance:this.distance,tag:this.tag,firstDelivered:this.firstDelivered,firstQuality:this.firstQuality,experienceIds:this.pickups.filter(p=>p.collected).map(p=>p.id),timingVersion:5,rideSeconds:this.rideSeconds,roadEvents:this.roadEvents.slice(),...(this.pilot?{pilotStage:this.pilot.stage,bestCombo:this.bestCombo,safeGates:this.safeGates,eventSeconds:this.eventSeconds}:{})}}
+ result(complete:boolean){return {id:this.assignmentId,assignmentId:this.assignmentId,orderId:this.order.id,eventId:this.eventDone?this.event.id:'',eventTitle:this.eventDone?this.event.title:'',eventResultId:this.eventResult?.id||'',quality:this.quality,complete,good:this.good,violations:this.violations,distance:this.distance,tag:this.tag,firstDelivered:this.firstDelivered,firstQuality:this.firstQuality,experienceIds:this.pickups.filter(p=>p.collected).map(p=>p.id),timingVersion:5,rideSeconds:this.rideSeconds,roadEvents:this.roadEvents.slice(),...(this.pilot?{pilotStage:this.pilot.stage,combo:this.combo,bestCombo:this.bestCombo,safeGates:this.safeGates,eventSeconds:this.eventSeconds}:{})}}
 }
 export class EventMini{
  value=.48;elapsed=0;stable=0;held=false;kind:string;constructor(kind:string){this.kind=kind}

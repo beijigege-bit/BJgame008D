@@ -5,16 +5,16 @@ const {RideRun}=await import('../assets/scripts/RideRun.ts');
 const {experienceStar}=await import('../assets/scripts/Street.ts');
 const {Ledger}=await import('../server/ledger.mjs');
 
-test('unmodified routes from order four onward have four safe trails with 12 experience stars',()=>{
- for(const order of C.orders)for(let idx=3;idx<18;idx++)for(let level=0;level<4;level++){
+test('all 27 redesigned routes have four safe trails with 12 experience stars',()=>{
+ for(const order of C.orders)for(let idx=3;idx<30;idx++)for(let level=0;level<4;level++){
   const p=C.routePlan(order,idx,level);
   assert.equal(p.pickups.length,12);assert.equal(new Set(p.pickups.map(x=>x.id)).size,12);
   for(const x of p.pickups){
-   assert.ok(x.lane>=0&&x.lane<3&&x.at>0&&x.at<=order.distance-68);
-   assert.ok(Math.abs(x.at-order.distance*.57)>=32);
-   assert.ok(p.obstacles.every(o=>o.lane!==x.lane||Math.abs(x.at-o.at)>=15));
+   assert.ok(x.lane>=0&&x.lane<3&&x.at>0&&x.at<p.pilot.parkingAt);
+   assert.ok(Math.abs(x.at-p.pilot.eventAt)*p.pilot.worldScale>=20);
+   assert.ok(p.obstacles.every(o=>o.lane!==x.lane||Math.abs(x.at-o.at)*p.pilot.worldScale>=4));
   }
-  for(let g=0;g<4;g++){const row=p.pickups.slice(g*3,g*3+3);assert.ok(row.every(v=>v.lane===row[0].lane));assert.equal(row[2].at-row[0].at,14)}
+  for(let g=0;g<4;g++){const row=p.pickups.slice(g*3,g*3+3);assert.ok(row.every(v=>v.lane===row[0].lane));assert.ok((row[2].at-row[0].at)*p.pilot.worldScale>=12);assert.ok(row[0].at<row[1].at&&row[1].at<row[2].at)}
  }
  assert.ok(C.routePlan(C.orders[0],0,0).pickups.slice(0,3).every(p=>p.lane===1));
 });

@@ -4,9 +4,10 @@ import C from './RiderCore';
 /** API endpoints are selected in RiderPlatform.CHANNEL_CONFIG. Empty = offline mode. */
 const KEY='rider-native-v1',PENDING_AD=KEY+'-pending-refresh-ad';
 export class RiderService{
- state:any;private token:string;private platform:RiderPlatform;private previewStage:number;
- constructor(platform:RiderPlatform=createPlatform(),previewStage=0){
-  this.platform=platform;this.previewStage=previewStage>=1&&previewStage<=3?previewStage:0;
+ state:any;private token:string;private platform:RiderPlatform;private previewStage:number;private previewGear:number;
+ constructor(platform:RiderPlatform=createPlatform(),previewStage=0,previewGear=-1){
+  this.platform=platform;this.previewStage=Number.isInteger(previewStage)&&previewStage>=1&&previewStage<=30?previewStage:0;
+  this.previewGear=Number.isInteger(previewGear)&&previewGear>=0&&previewGear<=3?previewGear:-1;
   this.state=this.previewStage?this.freshState():C.restore(platform.get(KEY));
   this.token=this.previewStage?'':platform.get(KEY+'-token');
  }
@@ -15,7 +16,8 @@ export class RiderService{
   const state=C.empty();
   if(this.previewStage){
    state.nextOrder=state.dispatch.cursor=this.previewStage-1;
-   if(this.previewStage===3)state.xp=65;
+   const level=this.previewGear>=0?this.previewGear:this.previewStage<3?0:this.previewStage<6?1:this.previewStage<11?2:3;
+   state.xp=C.GEAR[level].xp;
   }
   return state;
  }

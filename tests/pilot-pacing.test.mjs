@@ -37,7 +37,7 @@ function safeRun(order,index,xp,mode='mixed',assignmentId='pilot-'+index,plotSee
  return {run,result};
 }
 
-test('pilot only covers onboarding slots 0/1/2, with authored gate spacing, 12 unique stars, and a safe opening before parking',()=>{
+test('three onboarding designs remain intact and later slots have unique deterministic gate sequences',()=>{
  for(const o of C.orders)for(let i=0;i<3;i++)for(let g=0;g<4;g++){
   const plan=C.routePlan(o,i,g),p=plan.pilot;
   assert.equal(p.stage,i+1);assert.equal(p.gates.length,[7,10,12][i]);
@@ -58,7 +58,24 @@ test('pilot only covers onboarding slots 0/1/2, with authored gate spacing, 12 u
    assert.ok(plan.obstacles.every(x=>x.lane!==star.lane||Math.abs(star.at-x.at)*p.worldScale>=4));
   }
  }
- for(let i=3;i<35;i++){const route=C.routePlan(C.orders[i%30],i,0);assert.equal(route.pilot,undefined);assert.equal(route.pickups.length,12);assert.equal(route.obstacles.some(o=>o.gateId),false)}
+ const signatures=new Set();
+ for(let i=3;i<30;i++){
+  const route=C.routePlan(C.orders[i],i,0),p=route.pilot;
+  assert.equal(p.stage,i+1);assert.equal(route.pickups.length,12);assert.ok(p.gates.length>=8&&p.gates.length<=12);
+  assert.ok(p.gates.filter(g=>g.kind==='slow').length>=2);assert.ok(p.gates.some(g=>g.kind==='double'));
+  signatures.add(p.gates.map(g=>[g.kind,g.type,g.lane]).join('|'));
+  for(let j=0;j<p.gates.length;j++){
+   const g=p.gates[j],members=route.obstacles.filter(o=>o.gateId===g.id);
+   assert.ok(g.at<p.parkingAt);assert.ok(Math.abs(g.at-p.eventAt)*p.worldScale>25);
+   assert.equal(members.length,g.kind==='slow'?3:g.kind==='double'?2:1);
+   if(g.kind!=='slow')assert.ok(!members.some(o=>o.lane===g.lane));
+   if(j)assert.ok((g.at-p.gates[j-1].at)*p.worldScale>=24);
+  }
+ }
+ assert.equal(signatures.size,27);
+ for(let i=30;i<65;i++){
+  const p=C.routePlan(C.orders[i%30],i,0).pilot;assert.equal(p.stage,4+(i-3)%27);
+ }
 });
 
 test('every route uses calibrated coast time and a legal boost with the same HUD cap',()=>{

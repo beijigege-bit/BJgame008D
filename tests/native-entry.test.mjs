@@ -1002,3 +1002,49 @@ test('recorded calls play at nearby ducks and goose story without frame spam; ga
   a.toggle();r.onHide();a.play('order_in');assert.equal(cue('order_in').starts,1);r.onShow();
  }finally{if(!r.sounds.enabled)r.sounds.toggle();r.onDestroy()}
 });
+
+test('XP reward feedback is equally punchy on later routes; particles and sound are bounded and cleared on hide',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();r.onLoad();await flush();
+ try{
+  r.service.state=C.empty();r.service.state.nextOrder=8;r.lobby();r.dispatch();await r.acceptOrder();
+  const run=r.run;run.legacyFeel=true; // even A/B old physics must not remove the reward feedback
+  run.obstacles=[];run.trip.legs=[];run.trip.hazards=[];run.pilot=undefined;run.eventStarted=true;run.eventDone=true;
+  const cues=k=>r.sounds.sources.get(k),signals=[];r.platform.vibrate=kind=>signals.push(kind);
+  const first=run.pickups[0],pre=r.world.experienceNodes.get(first);
+  assert.equal(pre.glints.length,2);assert.ok(pre.ring.isValid);assert.ok(pre.star.scale.x>1.1);
+  for(const p of run.pickups.slice(0,3)){
+   run.distance=p.at-.01;run.lane=p.lane;run.x=(p.lane-1)*2.25;r.update(.02);
+  }
+  assert.equal(run.experience,3);assert.equal(r.xpHud.string,'EXP 3');
+  const burst=r.world.experienceBursts.at(-1);assert.equal(burst.chain,3);assert.equal(burst.stars.length,10);
+  assert.equal(r.xpBursts.length,3);assert.ok(r.xpChainBanner.node.isValid);
+  assert.equal(r.xpFlights.length,3);assert.ok(labelText(r.content).includes('整组收集！'));
+  assert.ok(signals.includes('light'));assert.equal(cues('xp_chain3').starts,1);
+  assert.equal(cues('xp_chain2').playing,false);assert.equal(cues('xp').playing,false);
+  for(const p of run.pickups.slice(3,6)){
+   run.distance=p.at-.01;run.lane=p.lane;run.x=(p.lane-1)*2.25;r.update(.02);
+  }
+  assert.equal(run.experience,6);assert.ok(r.xpFlights.length<=4&&r.xpBursts.length<=4&&r.world.experienceBursts.length<=4);
+  assert.equal(r.s.xp,0); // visuals never grant permanent XP
+  r.onHide();assert.equal(r.xpFlights.length,0);assert.equal(r.xpBursts.length,0);assert.equal(r.world.experienceBursts.length,0);assert.equal(r.xpChainBanner,undefined);
+  r.onShow();assert.equal(run.experience,6);assert.equal(r.xpHud.string,'EXP 6');assert.equal(cues('xp_chain3').playing,false);
+ }finally{r.onDestroy()}
+});
+
+test('Creator-only preview can jump straight to stage 30 and compare bicycle vs electric without touching the real saved game',async()=>{
+ const {select}=await import('cc/env'),{sys}=await import('cc'),{RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const previous=globalThis.location,key='rider-native-v1',saved=sys.localStorage.getItem(key),before=JSON.stringify(C.empty());sys.localStorage.setItem(key,before);
+ let ui;
+ try{
+  for(const gear of [0,1,2,3]){
+   globalThis.location={search:'?pilot=30&gear='+gear};select(false,false,true,true);
+   ui=new RiderEntry();ui.onLoad();await flush();
+   assert.equal(ui.pilotPreview,30);assert.equal(ui.service.pick().index,29);assert.equal(C.gearFor(ui.s.xp),gear);
+   ui.dispatch();await ui.acceptOrder();assert.equal(ui.run.pilot.stage,30);assert.equal(ui.run.timing.speedFactor,gear?1.1:1);
+   assert.ok(ui.run.feelTrial);assert.ok(ui.world.pilotMarkers.length>0);assert.equal(sys.localStorage.getItem(key),before);
+   ui.onDestroy();ui=undefined;
+  }
+  select(false,false,true,false);ui=new RiderEntry();ui.onLoad();await flush();assert.equal(ui.pilotPreview,0);assert.equal(ui.service.pick().index,0);
+ }finally{ui?.onDestroy();select(false,false,true);globalThis.location=previous;sys.localStorage.setItem(key,saved)}
+});

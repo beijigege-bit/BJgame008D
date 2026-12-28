@@ -6,9 +6,9 @@ const {default:C}=await import('../assets/scripts/RiderCore.ts');
 const {RideRun}=await import('../assets/scripts/RideRun.ts');
 const {CITY_ACTORS,actorPose}=await import('../assets/scripts/CityMotion.ts');
 const {SIM_LANE,LANE,MOTOR_WORLD_X,travelWorldX,roadSeparated}=await import('../assets/scripts/Street.ts');
-function make(index=0,at=30.2,legs=[]){
- const s=C.empty();s.nextOrder=index;s.dispatch.cursor=index;let p=C.pick(s);assert.ok(C.accept(s,p.assignmentId).ok);p=C.pick(s);
- const r=new RideRun(p,0);r.enableRoadTrip();r.trip.legs=legs;r.trip.hazards=[];r.obstacles=[];r.pickups=[];if(r.pilot)r.pilot.gates=[];
+function make(index=0,at=30.2,legs=[],xp=0){
+ const s=C.empty();s.xp=xp;s.nextOrder=index;s.dispatch.cursor=index;let p=C.pick(s);assert.ok(C.accept(s,p.assignmentId).ok);p=C.pick(s);
+ const r=new RideRun(p,xp);r.enableRoadTrip();r.trip.legs=legs;r.trip.hazards=[];r.obstacles=[];r.pickups=[];if(r.pilot)r.pilot.gates=[];
  r.eventAt=Infinity;r.distance=at/r.worldScale;r.lane=0;r.x=-SIM_LANE;return {r,s,p};
 }
 test('motor lane crossing uses curved-world adjacent lane; manual return works and violation is charged once per entry',()=>{
@@ -22,9 +22,9 @@ test('motor lane crossing uses curved-world adjacent lane; manual return works a
  }
 });
 test('automatic protected/district seam return is completed before geometry boundary at 30/60/120Hz and boosted maximum pace',()=>{
- for(const index of [0,3,29])for(const hz of [30,60,120])for(const seam of [66,54])for(const held of [false,true]){
+ for(const index of [0,3,29])for(const hz of [30,60,120])for(const seam of [66,54])for(const held of [false,true])for(const xp of [0,65,360]){
   const legs=seam===54?[{area:'estate',entry:54,exit:Infinity,done:true,opening:1,id:'test',place:'住宅'}]:[];
-  const {r}=make(index,30.05,legs);r.held=held;r.speed=held?25:15;
+  const {r}=make(index,30.05,legs,xp);r.held=held;r.speed=held?25:15;
   assert.equal(r.shift(-1),true,'open can enter before seam');
   let reached=false,returned=false,at=0,clock=2;
   for(let i=0;i<1000;i++){
