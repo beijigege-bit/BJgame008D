@@ -1543,3 +1543,39 @@ test('explicit GM order-ad simulation never invokes SDK, never changes real save
   r.service.endGM();assert.equal(r.service.state.ledger.length,0);assert.equal(r.service.state.xp,0);assert.equal(r.service.pick().assignmentId,original.assignmentId);assert.equal(storage.getItem('rider-native-v1'),saved);assert.equal(actualAds,0);
  }finally{r.onDestroy();select(false,false,true)}
 });
+
+test('theme gallery previews locked gear, equips available theme, holds it in lobby and native run, and restores classic',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();
+ const original=r.service.pick().assignmentId;
+ r.gear();action(r.modal,'主题装备');checkButtons(r.modal);
+ fire(all(r.modal).find(n=>n.name==='ThemeSelect:lion'));
+ assert.ok(labelText(r.modal).includes('需 360 EXP'));assert.equal(button(r.modal,'经验不足').listeners.up,undefined);
+ assert.equal(r.world.equipmentTheme,'classic');assert.ok(all(r.world.showcase).some(n=>n.name==='Vehicle0:lion'));
+ fire(all(r.modal).find(n=>n.name==='ThemeSelect:lemon'));
+ action(r.modal,'穿戴主题');await flush();assert.equal(r.s.equipmentTheme,'lemon');assert.equal(r.world.equipmentTheme,'lemon');
+ assert.ok(all(r.world.rider).some(n=>n.name==='VehicleBase0:lemon'));assert.ok(all(r.world.rider).some(n=>n.name==='SwingBag:lemon'));
+ action(r.modal,'返回大厅');assert.equal(r.page,'lobby');assert.equal(r.service.pick().assignmentId,original);
+ r.dispatch();await r.acceptOrder();assert.equal(r.page,'run');assert.equal(r.world.equipmentTheme,'lemon');assert.equal(r.s.xp,0);
+ r.lobby();r.gear();action(r.modal,'主题装备');fire(all(r.modal).find(n=>n.name==='ThemeSelect:classic'));
+ action(r.modal,'穿戴主题');await flush();assert.equal(r.world.equipmentTheme,'classic');assert.equal(r.s.equipmentTheme,'classic');
+ r.onDestroy();
+});
+
+test('native activated vehicle gallery uses chosen chassis and vehicle physics without reducing career privileges; later switch is queued during a delivery',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.s.xp=175;r.lobby();
+ r.gear(3);assert.equal(button(r.modal,'尚未激活').listeners.up,undefined);
+ r.gear(0);checkButtons(r.modal);action(r.modal,'使用这套装备');await flush();
+ assert.equal(C.equippedGear(r.s),0);assert.equal(C.gearFor(r.s.xp),2);
+ assert.equal(r.world.gear,0);assert.ok(all(r.world.rider).some(n=>n.name==='VehicleBase0'));
+ action(r.modal,'主题装备');fire(all(r.modal).find(n=>n.name==='ThemeSelect:night'));
+ action(r.modal,'穿戴主题');await flush();assert.equal(r.s.equipmentTheme,'night');action(r.modal,'返回大厅');
+ r.dispatch();await r.acceptOrder();assert.equal(r.run.vehicleLevel,0);assert.equal(r.run.gearLevel,2);
+ assert.equal(r.run.timing.speedFactor,1);assert.equal(r.run.gear.steady,C.GEAR[0].steady);assert.equal(r.run.gear.risk,C.GEAR[2].risk);
+ assert.ok(all(r.world.rider).some(n=>n.name==='VehicleBase0:night'));
+ r.lobby();r.gear(2);action(r.modal,'使用这套装备');await flush();
+ assert.equal(C.equippedGear(r.s),2);assert.equal(C.currentGear(r.s),0);assert.ok(labelText(r.modal).some(t=>t.includes('下一单生效')));
+ action(r.modal,'返回大厅');r.dispatch();await r.acceptOrder();assert.equal(r.run.vehicleLevel,0);assert.equal(r.s.xp,175);
+ r.onDestroy();
+});

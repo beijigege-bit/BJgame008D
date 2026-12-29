@@ -191,12 +191,12 @@ export class RideRun {
  private readonly cruiseRate:number;
  private readonly boostGain:number;
  timing:{version:number;coast:number;fast:number;gain:number;deadline:number;grace:number;baseCoast:number;speedFactor:number};
- gearLevel:number;plotSeed:string;get plotKey(){return this.assignmentId+'|'+this.order.id+'|'+this.index+(this.plotSeed?'|'+this.plotSeed:'')}trip?:RoadTrip;roadEvents:RoadOutcome[]=[];roadThisFrame?:RoadOutcome;
+ gearLevel:number;vehicleLevel:number;plotSeed:string;get plotKey(){return this.assignmentId+'|'+this.order.id+'|'+this.index+(this.plotSeed?'|'+this.plotSeed:'')}trip?:RoadTrip;roadEvents:RoadOutcome[]=[];roadThisFrame?:RoadOutcome;
  constructor(p:any,xp:number){
   this.order=p.order;this.event=p.event;this.index=p.index;this.assignmentId=p.assignmentId;this.plotSeed=p.plotSeed||'';this.mode=p.mode||'normal';this.firstStop=p.firstStop||0;this.pairBase=p.base;this.pairSecond=p.secondary;this.bonus=p.bonus||0;
-  const d=C.gearFor(xp);this.gearLevel=d;this.gear=C.GEAR[d];
+  const d=C.gearFor(xp),vehicle=C.rideGear(p,xp);this.gearLevel=d;this.vehicleLevel=vehicle;this.gear={...C.GEAR[d],steady:C.GEAR[vehicle].steady};
   this.eventAt=p.order.distance*.57;this.stopLane=(p.index+2)%3;
-  const plan=C.routePlan(p.order,p.index,d);this.timing=plan.timing;this.time=this.timing.deadline;this.cruiseRate=p.order.distance/this.timing.coast;this.boostGain=this.timing.gain;
+  const plan=C.routePlan(p.order,p.index,vehicle);this.timing=plan.timing;this.time=this.timing.deadline;this.cruiseRate=p.order.distance/this.timing.coast;this.boostGain=this.timing.gain;
   this.obstacles=plan.obstacles;
   this.pickups=plan.pickups.map((v:any)=>({...v,passed:false,collected:false}));
   if('pilot' in plan&&plan.pilot){
@@ -465,7 +465,7 @@ export class RideRun {
   if(!this.eventStarted||this.eventDone)return false;
   // Choice events preserve the exact option, not just correct/incorrect.
   const action=typeof decision==='number'?decision:this.event.kind==='choice'?(decision?this.event.correct:this.event.options.findIndex((_:string,i:number)=>i!==this.event.correct)):decision?0:1;
-  const outcome=C.plotOutcome(this.event,action,C.GEAR.indexOf(this.gear),this.plotKey);
+  const outcome=C.plotOutcome(this.event,action,this.gearLevel,this.plotKey);
   if(!outcome)return false;
   this.eventDone=true;this.eventResult=outcome;this.good=outcome.good;if(this.event.id==='E05')this.trip?.confirmStoryGate();
   if(outcome.quality<0)this.absorbFoodDamage(-outcome.quality);else{this.filmAbsorbed=this.lastFoodLoss=0;this.quality=Math.min(100,this.quality+outcome.quality);}

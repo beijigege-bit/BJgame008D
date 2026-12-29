@@ -84,6 +84,8 @@ export class RiderService{
   else if(action==='order-ad-begin')r=beginOrderAd(s,payload.kind,payload.targetId,'orderad-'+Date.now()+'-'+Math.random().toString(36).slice(2),t,payload.rescueType);
   else if(action==='order-ad-cancel')r=cancelOrderAd(s,payload.ticket);
   else if(action==='order-ad-complete')r=completeOrderAd(s,payload.ticket,t);
+  else if(action==='equipment-gear')r=C.equipGear(s,payload.gear);
+  else if(action==='equipment-theme')r=C.equipTheme(s,payload.theme);
   else if(action==='preferences')r=C.setPreferences(s,payload.preferences);
   else throw Error('不支持的派单操作');
   this.save();return r;

@@ -50,6 +50,8 @@ export class Ledger {
      this.db.prepare('UPDATE orders SET result=? WHERE player=? AND id=?').run(JSON.stringify(r),a.id,r.id);
     }
    }
+   else if(input.action==='equipment-gear')result=C.equipGear(s,input.gear);
+   else if(input.action==='equipment-theme')result=C.equipTheme(s,input.theme);
    else if(input.action==='preferences')result=C.setPreferences(s,input.preferences);
    else throw Error('invalid dispatch action');
    // Successful and denied operations are both idempotent across retries.

@@ -3,6 +3,7 @@ import type {RideRun,Obstacle,ExperiencePickup,PilotGate} from './RideRun';
 import {FEEL,damp} from './RideFeel';
 import {ClayMesh} from './ClayMesh';
 import * as courier from './Courier';
+import type {ThemeId} from './RiderThemes.ts';
 import {block,obstacle,parking,worldLaneX,travelWorldX,ridingLean,trafficFixture,trafficSignalLamp,trafficDoorLeaf,LANE,BLOCK,BLOCKS,route,trafficBody,trafficWheel,experienceStar,experienceShadow,pilotMarker,weatherWetTile,weatherLampTile,weatherLightPools,weatherHeadlamps,weatherRainGroup,weatherWindowTile,weatherBusLights} from './Street';
 import {CITY_ACTORS,actorPose} from './CityMotion';
 import type {StreetActor} from './CityMotion';
@@ -59,6 +60,7 @@ export class RiderWorld {
     private materials:Material[]=[];
     private meshes=new Map<string,Mesh>();
     private gear=-1;
+    private equipmentTheme:ThemeId='classic';
     private stopPad?:Node;
     private focus=new Vec3();
     private showcase?:Node;
@@ -217,33 +219,34 @@ export class RiderWorld {
         }
     }
 
-    setGear(level:number){
-        if(level===this.gear) return;
-        this.gear=level;
+    setGear(level:number,theme:ThemeId='classic'){
+        if(level===this.gear&&theme===this.equipmentTheme) return;
+        this.gear=level;this.equipmentTheme=theme;
+        const themed=theme!=='classic',suffix=themed?':'+theme:'';
         this.rider.destroyAllChildren();
         this.legs=[];
         this.wheels=[];
         const bike=level===0;
         this.cargo=undefined;this.soup=undefined;this.duck=undefined;
-        this.model(this.rider,'VehicleBase'+level,()=>courier.chassis(level,false));
+        this.model(this.rider,'VehicleBase'+level+suffix,()=>courier.chassis(level,false,theme));
         if(bike){
-            this.cargo=this.model(this.rider,'SwingBag',()=>{const m=courier.cargo(0);for(let i=0;i<m.positions.length;i+=3){m.positions[i+1]-=1;m.positions[i+2]-=.84}return m});
+            this.cargo=this.model(this.rider,'SwingBag'+suffix,()=>{const m=courier.cargo(0,theme);for(let i=0;i<m.positions.length;i+=3){m.positions[i+1]-=1;m.positions[i+2]-=.84}return m});
             this.cargo.setPosition(0,1,.84);
         }else{
-            this.model(this.rider,'Cargo'+level,()=>courier.cargo(level));
-            if(level===1){
+            this.model(this.rider,'Cargo'+level+suffix,()=>courier.cargo(level,theme));
+            if(level===1&&!themed){
                 this.soup=this.model(this.rider,'MovingSoup',courier.soup);this.soup.setPosition(0,1.32,.925);
                 this.model(this.rider,'Glass',courier.glass,true);
             }
         }
-        if(level===3){
+        if(level===3&&!themed){
             const mount=this.model(this.rider,'DuckMount',courier.propellerMount);
             mount.setPosition(.285,1.586,-.59);
             this.duck=this.model(mount,'DuckPropeller',courier.propeller);
             this.duck.setPosition(0,.106,-.23);
         }
-        this.torso=this.model(this.rider,'Hoodie',courier.jacket);
-        this.head=this.model(this.torso,level===3?'Panda':'Kitten',()=>courier.helmet(level===3));
+        this.torso=this.model(this.rider,'Hoodie'+suffix,()=>courier.jacket(theme));
+        this.head=this.model(this.torso,(level===3?'Panda':'Kitten')+suffix,()=>courier.helmet(level===3,theme));
         for(const side of [-1,1]){
             const wheel=this.model(this.rider,bike?'BicycleWheel':'MotorWheel',()=>courier.wheel(bike));
             wheel.setPosition(0,bike?.43:.33,side*(bike?.81:.913));
@@ -767,20 +770,33 @@ export class RiderWorld {
         return this.preview!;
     }
 
-    inspect(level:number) {
+    inspect(level:number,theme:ThemeId='classic') {
+        const themed=theme!=='classic',suffix=themed?':'+theme:'';
         const {group,camera}=this.openStudio('VehicleStudio');
         camera.fov=35;
         camera.node.setPosition(-3.79,2.05,-2.79);
         camera.node.lookAt(new Vec3(0,.59,0));
+        if(themed){camera.node.setPosition(-4.95,3.1,4.8);camera.node.lookAt(new Vec3(0,1.26,0));}
         const set=this.showroomTurntable=this.part('Turntable',group);
-        this.model(set,'Vehicle'+level,()=>courier.chassis(level));
-        if(level===1) this.model(set,'Glass',courier.glass,true);
+        this.model(set,'Vehicle'+level+suffix,()=>courier.chassis(level,true,theme));
+        if(level===1&&!themed) this.model(set,'Glass',courier.glass,true);
         for(const side of [-1,1]){
             const bike=level===0;
             const wheel=this.model(set,bike?'BicycleWheel':'MotorWheel',()=>courier.wheel(bike));
             wheel.setPosition(0,bike?.43:.33,side*(bike?.81:.913));
         }
-        if(level===3){const mount=this.model(set,'DuckMount',courier.propellerMount);mount.setPosition(.285,1.586,-.59);this.showroomDuck=this.model(set,'DuckPropeller',courier.propeller);this.showroomDuck.setPosition(.285,1.692,-.82)}
+        if(level===3&&!themed){const mount=this.model(set,'DuckMount',courier.propellerMount);mount.setPosition(.285,1.586,-.59);this.showroomDuck=this.model(set,'DuckPropeller',courier.propeller);this.showroomDuck.setPosition(.285,1.692,-.82)}
+        if(themed){
+            const torso=this.model(set,'Hoodie'+suffix,()=>courier.jacket(theme));
+            this.model(torso,(level===3?'Panda':'Kitten')+suffix,()=>courier.helmet(level===3,theme));
+            for(const side of [-1,1]){
+                const bike=level===0,a=side*(bike?.229:.312),y=bike?.592:.558,z=bike?-.012:-.261,hipY=1.158,hipZ=.086;
+                const tilt=Math.atan2(hipZ-z,hipY-y),knee=Math.acos(Math.min(1,Math.hypot(hipY-y,hipZ-z)/.85));
+                const thigh=this.model(set,'Denim',()=>courier.leg(true)),shin=this.model(set,'Cuff',()=>courier.leg(false)),boot=this.model(set,bike?'Pedal':'Shoe',()=>courier.sneaker(bike));
+                thigh.setPosition(a,hipY,hipZ);thigh.setRotationFromEuler((tilt+knee)*DEG,0,0);
+                shin.setPosition(a,hipY-.425*Math.cos(tilt+knee),hipZ-.425*Math.sin(tilt+knee));shin.setRotationFromEuler((tilt-knee)*DEG,0,0);boot.setPosition(a,y,z);
+            }
+        }
         this.model(set,'Plinth',()=>{
             const m=new ClayMesh();
             m.lathe(0xffeccb,[[-.16,0,0],[-.156,1.55,1.55],[-.115,1.64,1.64],[-.045,1.64,1.64],[0,1.56,1.56],[0,0,0]],56);
@@ -831,10 +847,10 @@ export class RiderWorld {
         this.eventMeshes=[];
     }
 
-    showLobby(level:number,assignment?:{index:number;assignmentId?:string;plotSeed?:string;order?:any}){
+    showLobby(level:number,assignment?:{index:number;assignmentId?:string;plotSeed?:string;order?:any},theme:ThemeId='classic'){
         this.hidePreview();
         this.clearObstacles();
-        this.setGear(level);
+        this.setGear(level,theme);
         this.clearTrip();this.trafficRun=undefined;this.riding=false;this.playerAt=0;this.worldScale=STREET_UNITS_PER_METRE;
         this.setClimate(assignment?climateFor(assignment):lobbyClimate);
         this.scroll(0);

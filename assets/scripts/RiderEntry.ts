@@ -5,6 +5,8 @@ import {districtName} from './RoadTrip';
 import {climateFor,themeAt} from './RiderClimate';
 import type {Climate,SceneTheme} from './RiderClimate';
 import C from './RiderCore';
+import {THEMES,activeTheme,themeSpec} from './RiderThemes.ts';
+import type {ThemeId} from './RiderThemes.ts';
 import {ClayUI} from './ClayUI';
 import type {Tone,Icon,Skin} from './ClayUI';
 import {RideRun,EventMini} from './RideRun';
@@ -392,7 +394,7 @@ export class RiderEntry extends Component {
  private businessPage(active:number){
   this.clear();
   this.businessTop=active===0?73:105;
-  this.world.showLobby(C.gearFor(this.s.xp));
+  this.world.showLobby(C.currentGear(this.s),undefined,activeTheme(this.s));
   this.world.hidePreview();
   // Fill the full visible canvas, including SHOW_ALL extensions. No baked UI or fake capsule.
   this.panel(this.content,-W,-H,W*3,H*3,'#f5f1e6',0);
@@ -455,7 +457,7 @@ export class RiderEntry extends Component {
   if(this.page==='settle')this.sounds.orderArrived(p.assignmentId,p.accepted);
   this.clear();this.page='lobby';
   const level=C.gearFor(this.s.xp),today=C.dayKey(this.service.now());
-  this.lastDay=today;this.world.showLobby(level,p);
+  this.lastDay=today;this.world.showLobby(C.currentGear(this.s),p,activeTheme(this.s));
   const {top,bottom:root}=this.controls();
   this.press(this.badge(34,63,204,58),()=>this.history(today));
   this.icon(top,'calendar',63,92,33);
@@ -773,7 +775,7 @@ export class RiderEntry extends Component {
   const modeColor=urgent?'#d97551':pair?'#579a98':'#dca82c',skin:Skin=urgent?'refCoral':pair?'refTeal':'refGold';
   if(urgent||pair){this.refCard(b,34,y,672,h,28,urgent?'refCoral':'refTeal');this.refCard(b,40,y+3,663,h-6,25)}
   else this.refCard(b,34,y,672,h,27);
-  const base=o.base||o.order,second=o.secondary,plan=C.routePlan(o.order,o.index,C.gearFor(this.s.xp));
+  const base=o.base||o.order,second=o.secondary,plan=C.routePlan(o.order,o.index,o.accepted?C.rideGear(o,this.s.xp):C.equippedGear(this.s));
   const deadline=plan.timing.deadline;
   const badge=long?deadline+'s 长途':pair?'2单顺路':urgent?deadline+'s 急单':deadline+'s';
   this.refBtn(b,badge,58,y+20,pair?129:135,43,pair?'refTeal':'refCoral',undefined,25,'#fffdf5');
@@ -813,7 +815,7 @@ export class RiderEntry extends Component {
  }
  private async acceptOrder(longChoice=false){await this.action(async()=>{if(this.page!=='dispatch')return;let p=this.service.pick();const mode=(['normal','urgent','pair'] as const)[this.dispatchTab];if(p.accepted&&p.mode!==mode||longChoice&&(p.accepted||mode!=='normal'))return;const wasAccepted=p.accepted;if(!p.accepted){const r=await this.service.command(longChoice?'accept-long':'accept',{assignmentId:p.assignmentId,mode});if(!r.ok){this.notice(r.message);return}}
   if(this.page!=='dispatch'){if(this.page==='lobby')this.lobby();return}
-  p=this.service.pick();if(!p.accepted)return;this.run=new RideRun(p,this.s.xp);if(this.pilotPreview&&PREVIEW&&HTML5&&/(?:[?&])feel=old(?:&|$)/.test((globalThis as any).location?.search||''))this.run.legacyFeel=true;this.attempt=p.assignmentId+'-'+Date.now();this.world.start(this.run);this.showRun();this.sounds.play(wasAccepted?'bell':'order_accept');if(this.videoEnabled)this.recorder.begin(this.attempt,this.s.recording)})}
+  p=this.service.pick();if(!p.accepted)return;this.run=new RideRun(p,this.s.xp);if(this.pilotPreview&&PREVIEW&&HTML5&&/(?:[?&])feel=old(?:&|$)/.test((globalThis as any).location?.search||''))this.run.legacyFeel=true;this.attempt=p.assignmentId+'-'+Date.now();this.world.setGear(this.run.vehicleLevel,activeTheme(this.s));this.world.start(this.run);this.showRun();this.sounds.play(wasAccepted?'bell':'order_accept');if(this.videoEnabled)this.recorder.begin(this.attempt,this.s.recording)})}
  private badge(x:number,y:number,w:number,h:number){
   return this.surface(this.top!,'cream',x,y,w,h);
  }
@@ -1437,7 +1439,7 @@ export class RiderEntry extends Component {
    this.text(p,val,x+80,y+39,206,44,32,color,true,Label.HorizontalAlign.LEFT);
   });
   const driverComp=Math.max(0,Number(r.driverCompensation)||0);
-  const summary=driverComp?'对方模拟赔偿 +'+driverComp+(r.eventCompensation?' · 奇遇赔付 −'+r.eventCompensation:''):r.eventCompensation?'奇遇模拟赔付 −'+r.eventCompensation:r.eventBonus?'奇遇模拟奖励 +'+r.eventBonus:r.lateSeconds?'超时 '+r.lateSeconds+' 秒 · 已扣 '+r.latePenalty:r.mode==='pair'?'拼单完成 '+r.deliveredCount+'/2 · 合单奖 +'+r.modeBonus:r.mode==='urgent'?'安全急单补贴 +'+r.modeBonus:unlocked?'装备升级 · '+C.GEAR[C.gearFor(this.s.xp)].name:r.tag||'安全送达比什么都重要';
+  const summary=driverComp?'对方模拟赔偿 +'+driverComp+(r.eventCompensation?' · 奇遇赔付 −'+r.eventCompensation:''):r.eventCompensation?'奇遇模拟赔付 −'+r.eventCompensation:r.eventBonus?'奇遇模拟奖励 +'+r.eventBonus:r.lateSeconds?'超时 '+r.lateSeconds+' 秒 · 已扣 '+r.latePenalty:r.mode==='pair'?'拼单完成 '+r.deliveredCount+'/2 · 合单奖 +'+r.modeBonus:r.mode==='urgent'?'安全急单补贴 +'+r.modeBonus:unlocked?'装备解锁 · '+C.GEAR[C.gearFor(this.s.xp)].name:r.tag||'安全送达比什么都重要';
   const extras=[r.weatherBonus>0?'恶劣天气补贴 +'+r.weatherBonus:'',r.dailyRewardBonus>0?'冲单达标奖 +'+r.dailyRewardBonus:''].filter(Boolean).join(' · ');
   this.infoPill(p,summary,75,795,590,extras?35:58,unlocked?'#d3ebc8':'#f4dfbb',unlocked?'#397f57':'#89613e',extras?22:27);
   if(extras)this.infoPill(p,extras+' · 已入账',75,834,590,34,'#d3ebc8','#397f57',21);
@@ -1487,7 +1489,7 @@ export class RiderEntry extends Component {
    const raised=C.gearFor(this.s.xp)>oldLevel;
    if(this.page==='settle')this.receipt(updated,unlocked||raised,true);if(raised)this.sounds.play('upgrade');
    if(['company-fine','settlement-bonus'].includes(result.kind)&&this.rankAllowed()&&this.platform.friendRankOptedIn)void this.platform.syncFriendIncome(C.stats(this.s).income);
-   this.notice(this.orderAdMessage(result)+(raised?' · 装备升级':''));
+   this.notice(this.orderAdMessage(result)+(raised?' · 新装备解锁':''));
   })
  }
  private deductionDetails(r:any,back:()=>void,index=0,estimate=false){
@@ -1615,16 +1617,18 @@ export class RiderEntry extends Component {
   this.text(p,'条件只影响下一单 · 凌晨5点刷新拒接次数',75,986,590,60,24,'#907153',true);
   this.clayButton(p,'完成设置',91,1080,558,91,'gold',()=>this.returnFromUtility(),'check',35);
  }
- private gear(selected=C.gearFor(this.s.xp)){
+ private gear(selected=C.equippedGear(this.s)){
   if(this.page!=='gear')this.utilityOrigin=this.page==='dispatch'?'dispatch':'lobby';
   this.page='gear';this.shade();
-  const root=this.modal,level=C.gearFor(this.s.xp),g=C.GEAR[selected],next=C.GEAR[level+1];
+  const root=this.modal,level=C.gearFor(this.s.xp),g=C.GEAR[selected],next=C.GEAR[level+1],equipped=C.equippedGear(this.s),locked=selected>level,fixed=this.s.equippedGear===selected,queued=C.currentGear(this.s)!==equipped;
   this.shell(root,58,256,624,938,'outer',48);
   this.candy(root,'mintBlock',186,177,368,143);
   this.raised(root,'装备成长 · Lv.'+(selected+1),200,193,340,45,31,'#256c40','#fff4ad');
   this.raised(root,g.name,195,235,350,65,46,'#256c40','#ffe98b');
   this.icon(root,'star',173,251,58);this.icon(root,'star',565,209,38);
   this.closeCard(276);
+  this.refBtn(root,'职业成长',112,296,224,48,'refTeal',undefined,24,'#fffdf5');
+  this.refBtn(root,'主题装备',365,296,224,48,'refCream',()=>this.themedGear(),24);
   // Share frame matches exactly the exported 5:4 region. It contains real
   // studio output, not an icon stand-in or an image of the whole phone screen.
   const frame=this.refCard(root,100,347,540,432,30,'refHoney');frame.name='EquipmentShareFrame';
@@ -1638,7 +1642,7 @@ export class RiderEntry extends Component {
   if(selected>0)this.box(root,'‹',40,527,58,62,()=>this.gear(selected-1));
   if(selected<C.GEAR.length-1)this.box(root,'›',642,527,58,62,()=>this.gear(selected+1));
   this.icon(root,'star',143,693,34);this.icon(root,'star',597,697,29);
-  this.refBtn(root,selected>level?'未解锁 · '+g.xp+' EXP':selected===level?'当前装备':'已解锁',236,666,268,48,selected>level?'refCream':'refTeal',undefined,24,selected>level?'#9c7953':'#fffdf5');
+  this.refBtn(root,selected>level?'未解锁 · '+g.xp+' EXP':selected===equipped?(queued?'下单使用':'当前装备'):'已解锁',236,666,268,48,selected>level?'refCream':'refTeal',undefined,24,selected>level?'#9c7953':'#fffdf5');
   this.refText(root,g.model+' · '+g.bag,132,721,476,37,25,'#765435',true,Label.HorizontalAlign.CENTER);
   const xp=this.s.xp,target=next?.xp;
   this.surface(root,'track',109,794,522,56);
@@ -1647,29 +1651,81 @@ export class RiderEntry extends Component {
   this.softShadow(this.text(root,target?'经验 '+xp+' / '+target+' · 下一级 '+next.name:'经验 '+xp+' · 已满级',116,798,508,46,24,INK,true),'#ffffffbf',2,1);
   for(let i=0;i<2;i++){
    const x=106+272*i,c=i?'#ea8655':'#43b473';
-   this.panel(root,x,868,251,158,c,30,'');
-   this.surface(root,'tile',x+8,875,235,142,27);
-   this.icon(root,i?'coin':'parcel',x+126,904,47);
-   this.text(root,i?'扣减倍率':'餐损减免',x+9,928,233,37,25,INK,true);
-   this.text(root,i?g.risk+'×':Math.round(g.steady*100)+'%',x+8,967,235,48,38,c,true);
+   this.panel(root,x,860,251,108,c,27,'');
+   this.surface(root,'tile',x+7,866,237,96,24);
+   this.icon(root,i?'coin':'parcel',x+43,900,44);
+   this.text(root,i?'职业扣减倍率':'餐损减免',x+77,872,165,35,22,INK,true);
+   this.text(root,i?C.GEAR[level].risk+'×':Math.round(g.steady*100)+'%',x+77,906,165,46,32,c,true);
   }
+  const chooseLabel=locked?'尚未激活':selected===equipped?(fixed?(queued?'下单使用':'当前已装备'):'固定使用'):'使用这套装备';
+  this.clayButton(root,chooseLabel,100,982,540,76,locked||fixed?'stone':'mint',!locked&&!fixed?()=>void this.action(async()=>{
+   const result=await this.service.command('equipment-gear',{gear:selected});
+   if(!result.ok){this.notice(result.message);return}
+   this.world.setGear(C.currentGear(this.s),activeTheme(this.s));
+   if(this.page==='gear')this.gear(selected);
+   this.notice(result.nextOrder?'已选择 · 完成本单后生效':'已装备 · '+g.model);
+  }):undefined,'check',31);
   if(this.platform.canEquipmentShare){
-   this.clayButton(root,'分享装备',99,1045,263,95,'blue',()=>this.shareEquipment(selected),'message',29);
-   this.clayButton(root,this.utilityOrigin==='dispatch'?'返回接单':'返回大厅',378,1045,263,95,'mint',()=>this.returnFromUtility(),'check',29);
+   this.clayButton(root,'分享装备',99,1074,263,75,'blue',()=>this.shareEquipment(selected),'message',29);
+   this.clayButton(root,this.utilityOrigin==='dispatch'?'返回接单':'返回大厅',378,1074,263,75,'gold',()=>this.returnFromUtility(),'check',28);
   }else if(this.platform.canShareCard&&this.platform.channel==='douyin'){
-   this.clayButton(root,'分享游戏',99,1045,263,95,'blue',()=>this.shareCard('我的骑手装备：'+g.name),'message',29);
-   this.clayButton(root,this.utilityOrigin==='dispatch'?'返回接单':'返回大厅',378,1045,263,95,'mint',()=>this.returnFromUtility(),'check',29);
-  }else{
-   this.candy(root,'mint',167,1051,406,98,()=>this.returnFromUtility());
-   this.raised(root,this.utilityOrigin==='dispatch'?'返回接单':'返回大厅',175,1065,390,65,35);
-  }
-  this.text(root,next?'经验达标后自动升级换装':'已解锁全部装备',128,1152,484,32,20,'#85644c');
+   this.clayButton(root,'分享游戏',99,1074,263,75,'blue',()=>this.shareCard('我的骑手装备：'+g.name),'message',29);
+   this.clayButton(root,this.utilityOrigin==='dispatch'?'返回接单':'返回大厅',378,1074,263,75,'gold',()=>this.returnFromUtility(),'check',28);
+  }else this.clayButton(root,this.utilityOrigin==='dispatch'?'返回接单':'返回大厅',100,1074,540,75,'gold',()=>this.returnFromUtility(),'check',30);
+  this.text(root,queued?'配送中：新装备将在下一单生效':'经验激活装备 · 已激活可自由切换',92,1153,556,34,20,'#85644c');
+
  }
- private shareEquipment(level:number){
+
+ private themedGear(selected:ThemeId=activeTheme(this.s)){
+  if(this.page!=='gear')this.utilityOrigin=this.page==='dispatch'?'dispatch':'lobby';
+  this.page='gear';this.shade();
+  const root=this.modal,level=C.equippedGear(this.s),g=C.GEAR[level],theme=themeSpec(selected),active=activeTheme(this.s),unlocked=this.s.xp>=theme.xp;
+  const idx=THEMES.indexOf(theme);
+  this.shell(root,58,256,624,938,'outer',48);
+  this.candy(root,'mintBlock',186,177,368,143);
+  this.raised(root,'主题装备 · 图鉴',200,193,340,45,31,'#256c40','#fff4ad');
+  this.raised(root,theme.name,195,235,350,65,46,'#256c40','#ffe98b');
+  this.icon(root,'star',173,251,58);this.icon(root,'star',565,209,38);
+  this.closeCard(276);
+  this.refBtn(root,'职业成长',112,296,224,48,'refCream',()=>this.gear(),24);
+  this.refBtn(root,'主题装备',365,296,224,48,'refTeal',undefined,24,'#fffdf5');
+  const frame=this.refCard(root,100,347,540,432,30,'refHoney');frame.name='EquipmentShareFrame';
+  this.panel(root,114,361,512,402,'#fff3d9',29,'#fff8e8');
+  this.icon(root,'spark',148,398,35);this.icon(root,'spark',592,395,29);
+  this.refText(root,GAME_TITLE+' · 主题收藏',178,370,384,41,26,'#a06e37',true,Label.HorizontalAlign.CENTER);
+  this.refText(root,theme.name+' · Lv.'+(level+1),176,410,388,43,35,'#604123',true,Label.HorizontalAlign.CENTER);
+  const preview=this.nodeAt(root,'ThemeStudio',370,558,473,273);
+  this.studioSprite(preview,this.world.inspect(level,selected),473,273);
+  if(idx>0)this.box(root,'‹',40,527,58,62,()=>this.themedGear(THEMES[idx-1].id));
+  if(idx<THEMES.length-1)this.box(root,'›',642,527,58,62,()=>this.themedGear(THEMES[idx+1].id));
+  this.refBtn(root,selected===active?'当前穿戴':unlocked?'已解锁':'需 '+theme.xp+' EXP',236,666,268,48,unlocked?'refTeal':'refCream',undefined,24,unlocked?'#fffdf5':'#9c7953');
+  this.refText(root,theme.mark,132,721,476,37,25,'#765435',true,Label.HorizontalAlign.CENTER);
+  // Five individual theme selectors with their own enamel color swatches and unlock state.
+  THEMES.forEach((t,i)=>{
+   const x=90+i*114,selectedNow=t.id===selected,open=this.s.xp>=t.xp;
+   const tile=this.refCard(root,x,798,104,115,23,selectedNow?'refHoney':'refCream');
+   tile.name='ThemeSelect:'+t.id;this.press(tile,()=>this.themedGear(t.id));
+   this.panel(root,x+25,809,54,38,'#'+t.primary.toString(16).padStart(6,'0'),16,'#fff8e8');
+   this.refText(root,t.short,x+2,850,100,30,25,'#654426',true,Label.HorizontalAlign.CENTER);
+   this.refText(root,t.id===active?'穿戴中':open?'已拥有':t.xp+' EXP',x+1,882,102,24,18,open?GREEN:'#9a7857',true,Label.HorizontalAlign.CENTER);
+  });
+  this.refText(root,'主题仅改变外观 · 保留 '+g.model+' 的属性',95,928,550,43,24,'#765537',true,Label.HorizontalAlign.CENTER);
+  this.clayButton(root,selected===active?'已穿戴':unlocked?'穿戴主题':'经验不足',104,981,532,83,selected===active||!unlocked?'stone':'mint',unlocked&&selected!==active?()=>void this.action(async()=>{
+   const result=await this.service.command('equipment-theme',{theme:selected});
+   if(!result.ok){this.notice(result.message);return}
+   this.world.setGear(C.currentGear(this.s),activeTheme(this.s));
+   if(this.page==='gear')this.themedGear(selected);
+   this.notice('已穿戴 · '+theme.name);
+  }):undefined,'check',34);
+  if(this.platform.canEquipmentShare)this.clayButton(root,'分享主题',104,1081,258,75,'blue',()=>this.shareEquipment(level,selected),'message',28);
+  else if(this.platform.canShareCard&&this.platform.channel==='douyin')this.clayButton(root,'分享主题',104,1081,258,75,'blue',()=>this.shareCard('我的主题装备：'+theme.name),'message',28);
+  this.clayButton(root,this.utilityOrigin==='dispatch'?'返回接单':'返回大厅',this.platform.canEquipmentShare||(this.platform.canShareCard&&this.platform.channel==='douyin')?378:104,1081,this.platform.canEquipmentShare||(this.platform.canShareCard&&this.platform.channel==='douyin')?258:532,75,'gold',()=>this.returnFromUtility(),'check',27);
+ }
+ private shareEquipment(level:number,theme?:ThemeId){
   const g=C.GEAR[level],runtime=globalThis as any;
   // The adapter exposes the actual screen canvas; fall back to Creator's canvas.
   const source=[runtime.GameGlobal?.canvas,runtime.canvas,(game as any).canvas].find(c=>typeof c?.toTempFilePathSync==='function');
-  if(!this.platform.shareEquipment(source,EQUIPMENT_CROP,'我的装备 · '+g.name))this.notice('当前设备未能生成装备截图，请稍后重试');
+  if(!this.platform.shareEquipment(source,EQUIPMENT_CROP,'我的装备 · '+(theme?themeSpec(theme).name:g.name)))this.notice('当前设备未能生成装备截图，请稍后重试');
  }
  private reportBusy=false;
  private async shareReport(report:ReportArt){
