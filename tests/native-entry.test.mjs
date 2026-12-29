@@ -812,7 +812,7 @@ test('independent road actors and choices reach native UI, collision feedback an
   const opt=run.trip.pending.incident.choices[0];action(r.modal,opt.label);assert.equal(run.time,time-run.roadEvents.at(-1).seconds);assert.ok(labelText(r.modal).some(t=>t===run.roadEvents.at(-1).plotTitle));action(r.modal,'继续送餐');assert.equal(r.page,'run');assert.equal(run.roadEvents.length,1);
   run=await open(2);h=run.trip.hazards[0];assert.equal(h.kind,'football');assert.ok(r.world.guests.some(v=>v.hazard===h&&v.kind==='football'));assert.ok(r.world.guests.some(v=>v.hazard===h&&v.kind==='child'));
   skip(run,h.at-12);r.world.update(run);r.world.animate(.05,run);assert.ok(r.world.guests.filter(v=>v.hazard===h).every(v=>v.root.active));
-  skip(run,h.at,25,true);r.update(.03);assert.equal(r.page,'run');assert.equal(run.violations,1);assert.ok(all(r.content).some(n=>n.name==='RoadFlash'));assert.equal(run.roadEvents[0].seconds,7);
+  skip(run,h.at,25,true);r.update(.03);assert.equal(r.page,'run');assert.equal(run.violations,1);assert.ok(all(r.content).some(n=>n.name==='RoadFlash'));assert.equal(run.roadEvents[0].seconds,7);assert.ok(all(r.content).some(n=>n.plotArtKey==='PlotRoadFlash:1'));
   // The late timer is not clamped to zero even though delivery remains playable.
   run.time=-3.2;r.refreshHUD();assert.equal(r.clock.string,'+4s');
  }finally{r.onDestroy()}
@@ -889,7 +889,7 @@ test('native drag crosses into the adjacent motor lane only on open streets and 
   // reading time frozen and a single acknowledgment which does not steer.
   run.motorImpactFor=0;run.distance=105/run.worldScale;run.lane=-1;run.x=-2*SIM_LANE;run.motorExposure=5;run.liveSeconds+=12;run.roadEvents=[];
   ui.update(.02);assert.equal(ui.page,'gate');assert.ok(labelText(ui.modal).includes('交警临检'));
-  assert.ok(all(ui.modal).some(n=>n.name==='TrafficPoliceWarning'));assert.ok(!all(ui.modal).some(n=>n.name==='EventIllustration'));
+  assert.ok(all(ui.modal).some(n=>n.name==='TrafficPoliceWarning'&&n.plotArtKey==='PlotTraffic:5'));assert.ok(!all(ui.modal).some(n=>n.name==='EventIllustration'));
   const time=run.time;ui.update(.1);assert.equal(run.time,time);
   action(ui.modal,'接受处理 · 安全回道');assert.equal(ui.page,'run');assert.equal(run.lane,-1);
 
@@ -1271,7 +1271,7 @@ test('actual continuous boosted ride plays five ascending pickup cues exactly on
  }finally{r.onDestroy()}
 });
 
-test('native actual traffic scenes display world fixtures and independent interaction diagrams before safe choice',async()=>{
+test('native actual traffic scenes display world fixtures and different 2D setup and result images',async()=>{
  const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
  const {trafficIncidents}=await import('../assets/scripts/RoadIncidents.ts');
  const r=new RiderEntry();r.onLoad();await flush();
@@ -1285,8 +1285,12 @@ test('native actual traffic scenes display world fixtures and independent intera
    r.world.update(run);r.world.animate(.02,run);assert.ok(scene.root.active);if(kind==='signal'){assert.ok(scene.red.active);assert.equal(scene.green.active,false)}
    const priorTime=run.time;r.update(.03);assert.equal(r.page,'gate');assert.equal(run.trip.pending.type,kind);
    assert.ok(all(r.modal).some(n=>n.name==='TrafficIncidentIllustration'));assert.ok(!all(r.modal).some(n=>n.name==='EventIllustration'));
+   const picture=()=>all(r.modal).find(n=>n.name==='TrafficIncidentIllustration');
+   const first=picture();assert.equal(first.plotArtKey,'PlotTraffic:'+index);
+   const {Sprite}=await import('cc');assert.ok(first.getComponent(Sprite).spriteFrame.texture);
    const paused=run.time;r.update(.1);assert.equal(run.time,paused);
    action(r.modal,trafficIncidents[kind].choices[0].label);assert.equal(run.roadEvents.at(-1).kind,kind);assert.equal(run.violations,0);assert.ok(run.time<priorTime);assert.ok(t.done);
+   assert.notEqual(picture().plotArtKey,first.plotArtKey);assert.ok(picture().getComponent(Sprite).spriteFrame.texture);
    r.update(.02);if(kind==='signal'){assert.equal(scene.red.active,false);assert.ok(scene.green.active)}
    action(r.modal,'继续送餐');assert.equal(r.page,'run');
   }
@@ -1371,7 +1375,7 @@ test('native rendered bus remains solid under actual sustained acceleration, the
   f.at=run.distance*run.worldScale-f.length-.15;b.at=run.distance*run.worldScale+36;r.world.elapsed=0;
   const violations=run.violations;
   for(let i=0;i<70&&r.page==='run';i++)r.update(1/120);
-  assert.equal(r.page,'gate');assert.equal(run.trip.pending?.type,'driver');assert.ok(labelText(r.modal).includes('后车快成了风'));assert.ok(all(r.modal).some(n=>n.name==='TrafficIncidentIllustration'));assert.equal(run.violations,violations);
+  assert.equal(r.page,'gate');assert.equal(run.trip.pending?.type,'driver');assert.ok(all(r.modal).some(n=>n.plotArtKey==='PlotTraffic:4'));assert.ok(labelText(r.modal).includes('后车快成了风'));assert.ok(all(r.modal).some(n=>n.name==='TrafficIncidentIllustration'));assert.equal(run.violations,violations);
   const time=run.time;r.update(.1);assert.equal(time,run.time);action(r.modal,run.trip.pending.incident.choices[0].label);assert.equal(run.roadEvents.at(-1).kind,'driver');assert.equal(run.roadEvents.at(-1).violation,false);action(r.modal,'继续送餐');assert.equal(r.page,'run');
  }finally{r.onDestroy()}
 });
@@ -1592,4 +1596,23 @@ test('dispatch gives a usable situational recommendation and trait cards explain
  action(r.modal,'穿戴主题');await flush();action(r.modal,'返回接单');assert.equal(r.page,'dispatch');await r.acceptOrder();
  assert.equal(r.run.equipmentTheme,'ocean');assert.equal(r.run.profile.wet,true);assert.equal(r.run.profile.themeActive,true);
  r.onDestroy();
+});
+
+test('late art loads populate only live event cards, retry cleanly and cache frames',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{resources,Sprite}=await import('cc');
+ const r=new RiderEntry();r.onLoad();await flush();
+ const orig=resources.load,jobs=[];
+ resources.load=(path,type,cb)=>path==='events/PlotTraffic/texture'?jobs.push(cb):orig(path,type,cb);
+ try{
+  function mount(){
+   r.shade();r.eventStage({id:'TRAFFIC_turn'},77,302,586);
+   return all(r.modal).find(n=>n.name==='TrafficIncidentIllustration').getComponent(Sprite);
+  }
+  mount();jobs.shift()(Error('unavailable'));
+  const stale=mount(),live=mount();assert.equal(jobs.length,1);
+  const t={width:1446,height:840};jobs.shift()(null,t);
+  assert.ok(!stale.spriteFrame);assert.equal(live.spriteFrame.texture,t);
+  const rect=live.spriteFrame.rect;assert.equal(rect.x,965);assert.equal(rect.y,1);assert.equal(rect.width,480);
+  const again=mount();assert.equal(again.spriteFrame,live.spriteFrame);assert.equal(jobs.length,0);
+ }finally{resources.load=orig;r.onDestroy()}
 });

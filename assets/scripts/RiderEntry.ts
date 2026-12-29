@@ -1,6 +1,7 @@
 import {_decorator,EffectAsset,Camera,Canvas,Color,Component,EventTouch,EventKeyboard,Game,game,Graphics,Input,input,KeyCode,Label,Layers,Mask,Node,ResolutionPolicy,ScrollView,Sprite,SpriteFrame,Texture2D,Rect,Size,resources,UITransform,Vec2,screen,view} from 'cc';
 import {PREVIEW,HTML5} from 'cc/env';
 import type {RenderTexture} from 'cc';
+import {eventArt,roadFlashArt} from './RiderEventArt';
 import {districtName} from './RoadTrip';
 import {climateFor,themeAt} from './RiderClimate';
 import type {Climate,SceneTheme} from './RiderClimate';
@@ -192,7 +193,7 @@ export class RiderEntry extends Component {
   this.anchorControls();
   return {top:this.top,bottom:this.bottom};
  }
- onDestroy(){view.off('canvas-resize',this.reframe,this);input.off(Input.EventType.TOUCH_START,this.touchStart,this);input.off(Input.EventType.TOUCH_MOVE,this.touchMove,this);input.off(Input.EventType.TOUCH_END,this.touchEnd,this);input.off(Input.EventType.TOUCH_CANCEL,this.touchEnd,this);input.off(Input.EventType.KEY_DOWN,this.keyDown,this);input.off(Input.EventType.KEY_UP,this.keyUp,this);game.off(Game.EVENT_HIDE,this.onHide,this);game.off(Game.EVENT_SHOW,this.onShow,this);this.sounds.dispose();this.recorder.dispose();this.releaseRankCanvas();this.platform.dispose();this.studioFrame?.destroy();this.bootAttempt++;for(const f of this.bootFrames)f.destroy();this.bootFrames=[];for(const f of this.plotFrames.values())f.destroy();this.plotFrames.clear();this.plotTextures.clear();this.ui.destroy();this.world.destroy()}
+ onDestroy(){view.off('canvas-resize',this.reframe,this);input.off(Input.EventType.TOUCH_START,this.touchStart,this);input.off(Input.EventType.TOUCH_MOVE,this.touchMove,this);input.off(Input.EventType.TOUCH_END,this.touchEnd,this);input.off(Input.EventType.TOUCH_CANCEL,this.touchEnd,this);input.off(Input.EventType.KEY_DOWN,this.keyDown,this);input.off(Input.EventType.KEY_UP,this.keyUp,this);game.off(Game.EVENT_HIDE,this.onHide,this);game.off(Game.EVENT_SHOW,this.onShow,this);this.sounds.dispose();this.recorder.dispose();this.releaseRankCanvas();this.platform.dispose();this.studioFrame?.destroy();this.bootAttempt++;for(const f of this.bootFrames)f.destroy();this.bootFrames=[];for(const f of this.plotFrames.values())f.destroy();this.plotFrames.clear();this.plotTextures.clear();this.pendingArt.clear();this.ui.destroy();this.world.destroy()}
  private onHide(){this.hidden=true;this.clearXPFeedback();this.sounds.hide();this.resetInput();if(this.mini)this.mini.held=false;this.recorder.hide()}
  private onShow(){this.hidden=false;this.sounds.show();this.recorder.show();if(this.platform.keepAwake)void this.platform.setKeepAwake(true,false);this.anchorControls();if(this.page==='lobby')this.lobby();else if(this.page==='dispatch')this.dispatch();else if(this.page==='rank')this.showRank(this.rankTab);else if(this.page==='daily-reward')this.dailyDeliveryRewards()}
  private resetInput(){
@@ -994,19 +995,22 @@ export class RiderEntry extends Component {
   }
   if(road){
    this.clearPilotFeedback();
-   const n=this.nodeAt(this.content,'RoadFlash',370,426,408,86);
-   this.ui.skin(n,road.violation?'coral':'mint',408,86);
+   const art=roadFlashArt(road.kind,road.violation),w=art?544:408;
+   const n=this.nodeAt(this.content,'RoadFlash',370,426,w,86);
+   this.ui.skin(n,road.violation?'coral':'mint',w,86);
    const label=(road.kind==='police'?'交警临检 · 模拟扣罚':(road.violation?(road.kind==='football'?'追球碰撞':'紧急避让'):'安全礼让')+'  −'+road.seconds+'秒'+(road.loss?' · 餐损−'+road.loss+'%':''))+(road.cash<0?' · −'+Math.abs(road.cash):road.violation?' · 违规扣减':'');
-   this.softShadow(this.localLabel(n,label,0,0,388,68,28,'#fffdf3'));
-   this.pilotBanner={node:n,age:0};if(!road.violation)this.sounds.play('clear');if(run.feelTrial&&(road.violation||road.loss))this.platform.vibrate('medium');this.recorder.mark(this.attempt);
+   if(art)this.flashPicture(n,art,w);
+   this.softShadow(this.localLabel(n,label,art?67:0,0,388,68,28,'#fffdf3'));
+   this.pilotBanner={node:n,age:0,duration:art?1.18:.78};if(!road.violation)this.sounds.play('clear');if(run.feelTrial&&(road.violation||road.loss))this.platform.vibrate('medium');this.recorder.mark(this.attempt);
   }else if(f&&(f.milestone||f.kind==='impact'||run.feelTrial)){
    this.clearPilotFeedback();
    const impact=f.kind==='impact',small=run.feelTrial&&!impact&&!f.milestone;
-   const w=motorImpact?420:run.feelTrial?(impact?390:small?250:310):310,h=small?62:82;
+   const w=motorImpact?554:run.feelTrial?(impact?390:small?250:310):310,h=small?62:82;
    const n=this.nodeAt(this.content,'PilotFlash',370,426,w,h);
    this.ui.skin(n,impact?'coral':'mint',w,h);
    const text=impact?(run.impact?.type==='motor'?'机动车碰撞 −2秒 · 餐损−'+f.loss+'%':run.feelTrial?'撞击！ −'+(f.seconds||2)+'秒 · 餐损−'+f.loss+'%':'餐品 −'+f.loss+'% · 连击中断'):f.milestone?f.combo+' 连击！':f.kind==='slow'?'平稳慢行 ×'+f.combo:(f.precision?'漂亮切道 ×':'稳稳通过 ×')+f.combo;
-   this.softShadow(this.localLabel(n,text,0,0,w-20,h-16,impact?28:small?27:43,'#fffdf3'));
+   if(motorImpact)this.flashPicture(n,roadFlashArt('motor',true)!,w);
+   this.softShadow(this.localLabel(n,text,motorImpact?67:0,0,motorImpact?398:w-20,h-16,impact?28:small?27:43,'#fffdf3'));
    this.pilotBanner={node:n,age:0,duration:small?.46:impact&&run.feelTrial?.94:.78};
    if(f.milestone){this.sounds.play('clear');if(run.feelTrial)this.platform.vibrate('light')}
    if(impact&&(run.feelTrial||motorImpact))this.platform.vibrate(run.impact?.type==='bump'?'heavy':'medium');
@@ -1021,6 +1025,10 @@ export class RiderEntry extends Component {
  private showRun(){
   this.clear();this.filmHud=undefined;this.world.hidePreview();this.page='run';
   this.sounds.startRide(this.run!);
+  // No extra startup dependency. Warm short-lived banners before the first impact.
+  this.loadArt('PlotRoadFlash');
+  if(this.run!.trip?.legs.some(l=>l.incident))this.loadArt('PlotGate');
+  if(this.run!.trip?.trafficScenes.length)this.loadArt('PlotTraffic');
   for(let i=0;i<(this.run!.feelTrial?20:14);i++){
    const x=(i%2?1:-1)*W/2,y=50+((i*311)%810);
    const line=this.image(this.content,'slipstream',W/2,H/2,3+i%3,88+(i*47)%97);
@@ -1158,12 +1166,7 @@ export class RiderEntry extends Component {
   this.sounds.play('miss');this.platform.vibrate('medium');this.recorder.mark(this.attempt);
   this.shell(p,38,264,664,880);this.titleCard('交警临检','coral',220,522,45);
   this.infoPill(p,run.rideViolations.wrongWay>0?'违法逆行 · 占用机动车道':'违法占用机动车道',95,303,550,61,'#ffefcd','#b34d34',31);
-  // Independent warning card; no existing funny event illustration is reused.
-  this.shell(p,84,395,572,220,'well',36);
-  const n=this.nodeAt(p,'TrafficPoliceWarning',370,505,190,168),g=n.addComponent(Graphics);
-  g.fillColor=this.color('#fff2c5');g.strokeColor=this.color('#c74a37');g.lineWidth=12;
-  g.moveTo(0,71);g.lineTo(-75,-64);g.lineTo(75,-64);g.close();g.fill();g.stroke();
-  g.fillColor=this.color('#a83a2d');g.roundRect(-8,-26,16,53,6);g.fill();g.circle(0,-43,8);g.fill();
+  this.eventStage({id:'TRAFFIC_police'},159,378,422);
   this.shell(p,84,640,572,128,'well',28);this.text(p,answer.text,105,651,530,106,30,INK,true);
   this.plotDelta(p,answer,785,undefined,'临检模拟扣款');
   this.clayButton(p,'接受处理 · 安全回道',85,949,570,100,'gold',()=>{
@@ -1176,7 +1179,7 @@ export class RiderEntry extends Component {
   const run=this.run,trip=run?.trip,enc=trip?.pending,e=enc?.incident;
   if(!run||!trip||!enc||!e)return;
   this.page='gate';run.held=false;run.speed=0;this.shade();const p=this.modal;this.sounds.play('event');if(enc.type==='duck')this.sounds.animal('duck_quack');
-  const isGate=enc.type==='gate',isCollision=enc.type==='box'||enc.type==='duck',id=enc.type==='driver'?'TRAFFIC_driver':enc.traffic?'TRAFFIC_'+enc.type:enc.type==='box'?'COLLISION_BOX':enc.type==='duck'?'COLLISION_DUCK':enc.type==='elder'?'ELDER':'E05',remain=()=>run.overtime?'已超时 '+run.overtime+' 秒':'剩余 '+Math.ceil(run.time)+' 秒';
+  const isGate=enc.type==='gate',isCollision=enc.type==='box'||enc.type==='duck',id=isGate?'GATE_'+e.kind:enc.type==='driver'?'TRAFFIC_driver':enc.traffic?'TRAFFIC_'+enc.type:enc.type==='box'?'COLLISION_BOX':enc.type==='duck'?'COLLISION_DUCK':enc.type==='elder'?'ELDER':'E05',remain=()=>run.overtime?'已超时 '+run.overtime+' 秒':'剩余 '+Math.ceil(run.time)+' 秒';
   this.shell(p,38,173,664,1048);this.titleCard(e.title,'gold',124,500,39);
   this.infoPill(p,(isGate?enc.place+' · 门岗临停':isCollision?(run.feelTrial?'碰撞 −2秒 · 餐损−'+(run.feedback?.loss||0)+'%':'碰撞奇遇 · 靠边停稳'):'道路突发 · 停车礼让')+' · '+remain(),90,230,560,54,'#ffefcd',INK,25);
   this.eventStage({id},77,302,586);
@@ -1187,7 +1190,7 @@ export class RiderEntry extends Component {
    this.recorder.mark(this.attempt);this.shade();this.sounds.play(answer.cash<0||answer.loss||answer.violation?'miss':'clear');
    this.shell(p,39,180,662,1007);this.titleCard(answer.cash<0?'惨遭反转！':answer.cash>0?'意外惊喜！':'竟然这样！',answer.cash<0||answer.violation?'coral':'mint',132,508,39);
    this.text(p,answer.plotTitle||e.title,70,248,600,65,42,INK,true);
-   this.eventStage({id},77,325,586,true,answer);
+   this.eventStage({id},77,325,586,true,answer,i);
    this.shell(p,72,684,596,155,'well',30);this.text(p,answer.text,89,690,562,142,29,INK,true);
    this.plotDelta(p,answer,855,before,(enc.type==='turn'||enc.type==='driver')&&Number(answer.cash)>0?'对方模拟赔付':undefined);
    this.clayButton(p,run.expired||run.quality<=0?'查看结果':'继续送餐',85,1002,570,104,'gold',()=>{
@@ -1232,48 +1235,48 @@ export class RiderEntry extends Component {
   node.getComponent(UITransform)!.setContentSize(w,h);
  }
 
- private eventStage(e:any,x:number,y:number,w:number,reveal=false,outcome?:any){
-  const h=w*278/480;this.shell(this.modal,x-7,y-7,w+14,h+14,'well',34);this.panel(this.modal,x,y,w,h,'#f7e4c8',29,'#fffdf0');
-  const n=this.nodeAt(this.modal,'EventIllustration',x+w/2,y+h/2,w,h);
-  if(String(e.id).startsWith('TRAFFIC_')){
-   // Dedicated diagram for a new traffic incident. Never show an unrelated
-   // comic from an existing atlas; the roadway itself is modeled in 3D.
-   n.name='TrafficIncidentIllustration';const g=n.addComponent(Graphics);
-   g.fillColor=this.color('#7b888c');g.roundRect(-245,-100,490,200,25);g.fill();
-   g.fillColor=this.color('#72a8a2');g.roundRect(50,-100,195,200,20);g.fill();
-   g.fillColor=this.color('#fff5de');for(let i=-220;i<=200;i+=42){g.roundRect(i,-20,25,46,4);g.fill()}
-   const kind=String(e.id).slice(8);
-   if(kind==='signal'){
-    g.fillColor=this.color('#34464e');g.roundRect(-120,-80,62,166,20);g.fill();
-    for(let i=0;i<3;i++){g.fillColor=this.color(i===(reveal?2:0)?reveal?'#61cf8b':'#f15b48':'#53656b');g.circle(-89,55-i*53,20);g.fill()}
-   }else if(kind==='zebra'){
-    g.fillColor=this.color('#f6cd9b');g.circle(97,47,19);g.fill();g.fillColor=this.color('#f6ab57');g.roundRect(74,-14,46,55,15);g.fill();
-    g.fillColor=this.color('#293d48');g.roundRect(78,-68,15,58,7);g.roundRect(105,-68,15,58,7);g.fill();
-   }else{
-    g.fillColor=this.color('#d99158');g.roundRect(-176,-67,120,150,26);g.fill();
-    g.fillColor=this.color('#57788e');g.roundRect(-156,21,80,42,12);g.fill();
-    g.fillColor=this.color('#f8e2b9');g.roundRect(-172,-62,113,13,5);g.fill();
-    if(kind==='door'){g.fillColor=this.color('#d99158');g.roundRect(-58,-8,84,25,8);g.fill();}
-    else {g.strokeColor=this.color('#fff2c2');g.lineWidth=12;g.moveTo(-20,48);g.lineTo(82,48);g.lineTo(82,-47);g.lineTo(59,-22);g.moveTo(82,-47);g.lineTo(106,-22);g.stroke()}
-   }
-   if(reveal){this.plotPunch={node:n,age:0,x:n.position.x,y:n.position.y,bad:!outcome?.safeChoice};n.setScale(.84,.84,1)}
-   return;
-  }
+ private pendingArt=new Map<string,Array<(t:Texture2D)=>void>>();
+ private loadArt(atlas:string,use?:(t:Texture2D)=>void){
+  const cached=this.plotTextures.get(atlas);
+  if(cached){use?.(cached);return}
+  const pending=this.pendingArt.get(atlas);
+  if(pending){if(use)pending.push(use);return}
+  this.pendingArt.set(atlas,use?[use]:[]);
+  resources.load('events/'+atlas+'/texture',Texture2D,(err,tex)=>{
+   const jobs=this.pendingArt.get(atlas);
+   this.pendingArt.delete(atlas);
+   if(!jobs||!this.node.isValid||err||!tex)return;
+   this.plotTextures.set(atlas,tex);
+   for(const job of jobs)job(tex);
+  });
+ }
+ private bindArt(n:Node,art:ReturnType<typeof eventArt>,w:number,h:number){
+  const {atlas,tile}=art,key=atlas+':'+tile;
+  (n as any).plotArtKey=key;
   const sp=n.addComponent(Sprite);sp.sizeMode=Sprite.SizeMode.CUSTOM;
-  const id=String(e.id),num=Number(id.slice(1)),road=id==='ELDER'?15:id==='COLLISION_BOX'?16:id==='COLLISION_DUCK'?17:4;
-  const setup=/^E\d\d$/.test(id)?Math.max(0,Math.min(14,num-1)):road;
-  let atlas=setup<9?'PlotSetupA':'PlotSetupB',tile=setup%9;
-  if(reveal&&outcome){
-   const v=outcome.visual||'quick';atlas='PlotReveal';tile=v==='elderClaim'?4:v==='elderRun'?5:v==='claim'?3:v==='spill'?2:v==='delay'?(id==='COLLISION_DUCK'?7:1):v==='tip'?8:id==='COLLISION_BOX'?6:id==='COLLISION_DUCK'?7:v==='twist'?8:0;
-  }
-  const key=atlas+':'+tile;n.name='EventIllustration';(n as any).plotArtKey=key;
-  if(reveal){this.plotPunch={node:n,age:0,x:n.position.x,y:n.position.y,bad:(outcome?.cash||0)<0||outcome?.violation||outcome?.loss>0||outcome?.quality<0};n.setScale(.84,.84,1)}
-  const use=(tex:Texture2D)=>{
-   if(!n.isValid)return;
-   let f=this.plotFrames.get(key);if(!f){f=new SpriteFrame();f.texture=tex;f.rect=new Rect((tile%3)*482+1,Math.floor(tile/3)*280+1,480,278);f.originalSize=new Size(480,278);this.plotFrames.set(key,f)}
+  this.loadArt(atlas,tex=>{
+   if(!n.isValid||!n.parent?.isValid)return;
+   let f=this.plotFrames.get(key);
+   if(!f){
+    f=new SpriteFrame();f.texture=tex;
+    f.rect=new Rect((tile%3)*482+1,Math.floor(tile/3)*280+1,480,278);
+    f.originalSize=new Size(480,278);this.plotFrames.set(key,f);
+   }
    sp.spriteFrame=f;n.getComponent(UITransform)!.setContentSize(w,h);
-  };
-  const tex=this.plotTextures.get(atlas);if(tex)use(tex);else resources.load('events/'+atlas+'/texture',Texture2D,(err,t)=>{if(!err&&t&&n.isValid){this.plotTextures.set(atlas,t);use(t)}});
+  });
+ }
+ private flashPicture(p:Node,art:ReturnType<typeof eventArt>,w:number){
+  const n=this.nodeAt(p,'RoadFlashPicture',W/2-w/2+82,H/2,120,69.5);
+  this.bindArt(n,art,120,69.5);
+ }
+ private eventStage(e:any,x:number,y:number,w:number,reveal=false,outcome?:any,choice=0){
+  const h=w*278/480;this.shell(this.modal,x-7,y-7,w+14,h+14,'well',34);this.panel(this.modal,x,y,w,h,'#f7e4c8',29,'#fffdf0');
+  const id=String(e.id),art=eventArt(id,reveal?outcome:undefined,choice);
+  const name=id==='TRAFFIC_police'?'TrafficPoliceWarning':id.startsWith('TRAFFIC_')?'TrafficIncidentIllustration':'EventIllustration';
+  const n=this.nodeAt(this.modal,name,x+w/2,y+h/2,w,h);
+  this.bindArt(n,art,w,h);
+  if(!reveal&&art.atlas==='PlotTraffic'&&id!=='TRAFFIC_police'&&id!=='TRAFFIC_turn')this.loadArt('PlotTrafficEnd');
+  if(reveal){this.plotPunch={node:n,age:0,x:n.position.x,y:n.position.y,bad:(outcome?.cash||0)<0||outcome?.violation||outcome?.loss>0||outcome?.quality<0};n.setScale(.84,.84,1)}
  }
  private plotDelta(p:Node,outcome:any,y:number,before?:{id:string,amount:number}[],cashLabel?:string){
   const cash=Number(outcome.cash)||0,rawLoss=outcome.loss!==undefined?-outcome.loss:Number(outcome.quality)||0,protectedLoss=rawLoss<0&&!!this.run?.filmAbsorbed,loss=protectedLoss?-Math.round(this.run!.lastFoodLoss*10)/10:rawLoss,secs=Number(outcome.seconds)||0;
