@@ -10,11 +10,11 @@ export function isFeelPilot(index:number,mode:string){return Number.isInteger(in
  * exact target by 180ms (235ms for two lanes), rebase on a rapid reversal. */
 export class LaneTransition{
  private from=0;private to=0;private last=0;private time=0;private duration=0;private primed=false;
- step(x:number,target:number,dt:number,motor=false){
+ step(x:number,target:number,dt:number,motor=false,durationFactor=1){
   const clamp=motor?limitTravelX:limitRideX;target=clamp(target);x=clamp(x);
   if(!this.primed||Math.abs(x-this.last)>1e-6||this.to!==target){
    this.primed=true;this.from=x;this.to=target;this.time=0;
-   this.duration=Math.abs(target-x)>SIM_LANE+1e-6?FEEL.secondShift:FEEL.singleShift;
+   this.duration=(Math.abs(target-x)>SIM_LANE+1e-6?FEEL.secondShift:FEEL.singleShift)*durationFactor;
   }
   this.time=Math.min(this.duration,this.time+Math.max(0,dt));
   const t=this.duration?Math.min(1,this.time/this.duration):1;

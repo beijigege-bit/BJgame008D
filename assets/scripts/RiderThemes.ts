@@ -1,4 +1,4 @@
-/** Account cosmetics. Theme choice never modifies the vehicle class, XP or settlement. */
+/** Theme cosmetics and the associated situational equipment traits. Unlocks never modify career rank. */
 export const THEMES=[
  {id:'classic',name:'经典骑手',short:'经典',xp:0,primary:0xffb729,shade:0xe1921e,trim:0xfff3cf,accent:0x466585,mark:'原版职业装备'},
  {id:'lemon',name:'柠檬汽水',short:'柠檬',xp:0,primary:0xf4d94b,shade:0xc4ad2c,trim:0xfff7d4,accent:0x73a843,mark:'果片徽章 · 清爽外卖包'},

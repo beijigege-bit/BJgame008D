@@ -1544,7 +1544,7 @@ test('explicit GM order-ad simulation never invokes SDK, never changes real save
  }finally{r.onDestroy();select(false,false,true)}
 });
 
-test('theme gallery previews locked gear, equips available theme, holds it in lobby and native run, and restores classic',async()=>{
+test('theme gallery previews locked gear, equips available theme, holds it in lobby and native run, and queues restoration of classic',async()=>{
  const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
  const r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.lobby();
  const original=r.service.pick().assignmentId;
@@ -1558,7 +1558,8 @@ test('theme gallery previews locked gear, equips available theme, holds it in lo
  action(r.modal,'返回大厅');assert.equal(r.page,'lobby');assert.equal(r.service.pick().assignmentId,original);
  r.dispatch();await r.acceptOrder();assert.equal(r.page,'run');assert.equal(r.world.equipmentTheme,'lemon');assert.equal(r.s.xp,0);
  r.lobby();r.gear();action(r.modal,'主题装备');fire(all(r.modal).find(n=>n.name==='ThemeSelect:classic'));
- action(r.modal,'穿戴主题');await flush();assert.equal(r.world.equipmentTheme,'classic');assert.equal(r.s.equipmentTheme,'classic');
+ action(r.modal,'穿戴主题');await flush();assert.equal(r.world.equipmentTheme,'lemon');assert.equal(r.s.equipmentTheme,'classic');assert.equal(C.currentTheme(r.s),'lemon');assert.ok(labelText(r.modal).includes('下单使用'));
+ const p=r.service.pick();C.settle(r.s,{id:p.assignmentId,assignmentId:p.assignmentId,orderId:p.order.id,complete:false,good:false,quality:0,violations:0,distance:0});r.lobby();assert.equal(r.world.equipmentTheme,'classic');
  r.onDestroy();
 });
 
@@ -1577,5 +1578,18 @@ test('native activated vehicle gallery uses chosen chassis and vehicle physics w
  r.lobby();r.gear(2);action(r.modal,'使用这套装备');await flush();
  assert.equal(C.equippedGear(r.s),2);assert.equal(C.currentGear(r.s),0);assert.ok(labelText(r.modal).some(t=>t.includes('下一单生效')));
  action(r.modal,'返回大厅');r.dispatch();await r.acceptOrder();assert.equal(r.run.vehicleLevel,0);assert.equal(r.s.xp,175);
+ r.onDestroy();
+});
+
+test('dispatch gives a usable situational recommendation and trait cards explain tradeoffs; chosen theme is held for the active order',async()=>{
+ const {RiderEntry}=await import('../assets/scripts/RiderEntry.ts'),{default:C}=await import('../assets/scripts/RiderCore.ts');
+ const r=new RiderEntry();r.onLoad();await flush();r.service.state=C.empty();r.s.xp=175;r.s.nextOrder=r.s.dispatch.cursor=2;r.lobby();r.dispatch();
+ const banner=all(r.content).find(n=>n.name==='GearAdvice');assert.ok(banner?.listeners.up?.length);
+ assert.ok(labelText(r.content).some(s=>s.includes('海盐航线')&&s.includes('去换装')));
+ fire(banner);assert.equal(r.page,'gear');assert.ok(labelText(r.modal).some(s=>s.includes('双层防震')));
+ action(r.modal,'主题装备');fire(all(r.modal).find(n=>n.name==='ThemeSelect:ocean'));
+ assert.ok(labelText(r.modal).some(s=>s.includes('海盐防水')&&s.includes('当前订单适配')));
+ action(r.modal,'穿戴主题');await flush();action(r.modal,'返回接单');assert.equal(r.page,'dispatch');await r.acceptOrder();
+ assert.equal(r.run.equipmentTheme,'ocean');assert.equal(r.run.profile.wet,true);assert.equal(r.run.profile.themeActive,true);
  r.onDestroy();
 });

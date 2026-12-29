@@ -7,6 +7,7 @@ import type {Climate,SceneTheme} from './RiderClimate';
 import C from './RiderCore';
 import {THEMES,activeTheme,themeSpec} from './RiderThemes.ts';
 import type {ThemeId} from './RiderThemes.ts';
+import {VEHICLE_TRAITS,THEME_TRAITS,recommendEquipment,themeApplicable} from './RiderEquipmentTraits';
 import {ClayUI} from './ClayUI';
 import type {Tone,Icon,Skin} from './ClayUI';
 import {RideRun,EventMini} from './RideRun';
@@ -394,7 +395,7 @@ export class RiderEntry extends Component {
  private businessPage(active:number){
   this.clear();
   this.businessTop=active===0?73:105;
-  this.world.showLobby(C.currentGear(this.s),undefined,activeTheme(this.s));
+  this.world.showLobby(C.currentGear(this.s),undefined,C.currentTheme(this.s));
   this.world.hidePreview();
   // Fill the full visible canvas, including SHOW_ALL extensions. No baked UI or fake capsule.
   this.panel(this.content,-W,-H,W*3,H*3,'#f5f1e6',0);
@@ -457,7 +458,7 @@ export class RiderEntry extends Component {
   if(this.page==='settle')this.sounds.orderArrived(p.assignmentId,p.accepted);
   this.clear();this.page='lobby';
   const level=C.gearFor(this.s.xp),today=C.dayKey(this.service.now());
-  this.lastDay=today;this.world.showLobby(C.currentGear(this.s),p,activeTheme(this.s));
+  this.lastDay=today;this.world.showLobby(C.currentGear(this.s),p,C.currentTheme(this.s));
   const {top,bottom:root}=this.controls();
   this.press(this.badge(34,63,204,58),()=>this.history(today));
   this.icon(top,'calendar',63,92,33);
@@ -654,11 +655,15 @@ export class RiderEntry extends Component {
   }
   this.panel(b,0,241,740,872,'#faf7ed',0);
   if(selected===0)this.surface(b,'refGoldPill',63,235,160,13);
-  this.panel(b,35,265,670,58,selected===1?'#fce3d5':'#dcebea',16);
-  this.icon(b,selected===1?'fire':'spark',85,294,36);
+  const gearAdvice=this.panel(b,35,265,670,64,selected===1?'#fce3d5':'#dcebea',16);gearAdvice.name='GearAdvice';this.press(gearAdvice,()=>this.gear());
+  this.icon(b,selected===1?'fire':'spark',72,294,34);
   const forecast=climateFor(offer?.order?offer:active),climateText=forecast.sceneName+' · '+forecast.weatherName+' · '+forecast.periodName+(forecast.weatherBonus?' · 天气补贴 +'+forecast.weatherBonus+(selected===2?'/单':''):'');
   const banner=this.service.gmTesting?'GM测试 · 不计入正式记录':this.pilotPreview?'跑酷试验 · 不计入正式记录':climateText+(selected===0?' · 自动派单':'');
-  this.refText(b,banner,110,270,567,49,27,selected===1?'#a45136':'#376b6d',true,Label.HorizontalAlign.CENTER);
+  this.refText(b,banner,102,266,585,30,23,selected===1?'#a45136':'#376b6d',true,Label.HorizontalAlign.CENTER);
+  const adviceOrder=offer?.order?offer:active,deadline=C.timingFor(adviceOrder.order,adviceOrder.index,C.currentGear(this.s)).deadline;
+  const rec=recommendEquipment(level,adviceOrder,forecast,deadline);
+  const advice=active.accepted?'本单装备已锁定 · 可设置下一单 ›':'推荐 '+C.GEAR[rec.vehicle].model+' ＋ '+themeSpec(rec.theme).name+' · 去换装 ›';
+  this.refText(b,advice,100,297,588,30,22,'#52775e',true,Label.HorizontalAlign.CENTER);
   const isPair=mode==='pair',firstY=344,firstH=isPair?434:374,secondY=firstY+firstH+20,secondH=1111-secondY;
   if(offer&&'order' in offer&&offer.order)this.offerCard(b,offer,firstY,firstH,true,info);
   else{
@@ -808,6 +813,10 @@ export class RiderEntry extends Component {
   const note=long?(cardWeather?cardWeather+' · 原订单保留':'长途试单 · '+base.distance+'m · 原订单保留'):pair?'顺路度 '+o.routeFit+'% · '+deadline+'秒 · 合单奖 +'+o.bonus:urgent?'餐品≥90% · 零违规':'备注：'+base.note;
   if(urgent){this.refText(b,note,70,metaY+1,280,43,25,'#895337',true);this.refText(b,'备注：'+base.note,351,metaY+1,316,43,23,'#76532f',false)}else this.refText(b,note,70,metaY+1,596,43,26,pair?'#386b6c':'#76532f',true);
   const btnY=y+h-(pair&&!current?78:86),accepted=this.service.pick().accepted&&o.mode===this.service.pick().mode;
+  if(longChoice&&live&&cardClimate&&btnY-metaY>=72){
+   const rec=recommendEquipment(C.gearFor(this.s.xp),o,cardClimate,deadline);
+   this.refText(b,'长途推荐 · '+C.GEAR[rec.vehicle].model+' ＋ '+themeSpec(rec.theme).name,65,metaY+48,608,27,20,'#547862',true,Label.HorizontalAlign.CENTER);
+  }
   const btnText=o.suspended?'原订单 · 完成长途后恢复':longChoice?(live?'接长途单出发':o.reason):!current?'下一单 · 待系统派发':!live?o.reason:accepted?(o.checkpoint?'继续第二单':'继续本单'):pair?'接单出发 · 2单':urgent?'接急单出发':long?'接长途单出发':'接单出发';
   const canRefuse=current&&live&&!accepted&&refusal.limit>0;
   this.refBtn(b,btnText,58,btnY,canRefuse?445:620,66,live?skin:'stone',live?()=>void this.acceptOrder(longChoice):undefined,live?33:26,live?(pair||urgent?'#fffdf4':'#583916'):'#8a7965');
@@ -815,7 +824,7 @@ export class RiderEntry extends Component {
  }
  private async acceptOrder(longChoice=false){await this.action(async()=>{if(this.page!=='dispatch')return;let p=this.service.pick();const mode=(['normal','urgent','pair'] as const)[this.dispatchTab];if(p.accepted&&p.mode!==mode||longChoice&&(p.accepted||mode!=='normal'))return;const wasAccepted=p.accepted;if(!p.accepted){const r=await this.service.command(longChoice?'accept-long':'accept',{assignmentId:p.assignmentId,mode});if(!r.ok){this.notice(r.message);return}}
   if(this.page!=='dispatch'){if(this.page==='lobby')this.lobby();return}
-  p=this.service.pick();if(!p.accepted)return;this.run=new RideRun(p,this.s.xp);if(this.pilotPreview&&PREVIEW&&HTML5&&/(?:[?&])feel=old(?:&|$)/.test((globalThis as any).location?.search||''))this.run.legacyFeel=true;this.attempt=p.assignmentId+'-'+Date.now();this.world.setGear(this.run.vehicleLevel,activeTheme(this.s));this.world.start(this.run);this.showRun();this.sounds.play(wasAccepted?'bell':'order_accept');if(this.videoEnabled)this.recorder.begin(this.attempt,this.s.recording)})}
+  p=this.service.pick();if(!p.accepted)return;this.run=new RideRun(p,this.s.xp);if(this.pilotPreview&&PREVIEW&&HTML5&&/(?:[?&])feel=old(?:&|$)/.test((globalThis as any).location?.search||''))this.run.legacyFeel=true;this.attempt=p.assignmentId+'-'+Date.now();this.world.setGear(this.run.vehicleLevel,this.run.equipmentTheme);this.world.start(this.run);this.showRun();this.sounds.play(wasAccepted?'bell':'order_accept');if(this.videoEnabled)this.recorder.begin(this.attempt,this.s.recording)})}
  private badge(x:number,y:number,w:number,h:number){
   return this.surface(this.top!,'cream',x,y,w,h);
  }
@@ -1117,7 +1126,7 @@ export class RiderEntry extends Component {
   this.bar.setContentSize(width/this.bar.node.scale.x,this.bar.height);
   if(this.tip&&r.pilot)this.tip.string=r.pilotHint;
   else if(this.tip){
-   const ahead=r.obstacles.find(o=>!o.hit&&o.lane===r.lane&&o.at>r.distance&&(o.at-r.distance)*r.worldScale<42);
+   const ahead=r.obstacles.find(o=>!o.hit&&o.lane===r.lane&&o.at>r.distance&&(o.at-r.distance)*r.worldScale<r.warningRange);
    this.tip.string=r.distance>=r.parkingAt?(r.lane===r.stopLane?'松手减速 · 绿区停靠':r.lane<r.stopLane?'向右切道 · 绿区停靠':'向左切道 · 绿区停靠'):ahead?(ahead.type==='bump'?'前方减速带 · 松手慢行':'前方有障碍 · 滑动切道'):r.message||(r.distance<38?'收集经验星 · 送达后入账':'左右滑动切道 · 松手稳餐');
   }
   const at=r.distance*r.worldScale,trip=r.trip,leg=trip?.section(at),gate=trip?.approach(at);
@@ -1126,7 +1135,7 @@ export class RiderEntry extends Component {
    this.climateLabel.string=names[t]+' · '+c.weatherName+' · '+c.periodName+(c.weatherBonus?' · 天气补贴 +'+c.weatherBonus+(r.mode==='pair'?'/单':''):'');
   }
   if(this.phaseLabel&&!r.nearingFirstStop&&r.distance<r.parkingAt)this.phaseLabel.string=leg?districtName[leg.area]:trip?.separated(at)?'隔离道路':'开放道路';
-  const hazard=trip?.hazardHint(at);
+  const hazard=trip?.hazardHint(at,r.hazardRange);
   if(this.tip){
    // A dynamic danger warning always takes priority over time-recovery prompts.
    const imminent=r.obstacles.some(o=>!o.hit&&(r.pilot||o.lane===r.lane)&&(o.at-r.distance)*r.worldScale<26);
@@ -1649,19 +1658,17 @@ export class RiderEntry extends Component {
   const width=508*Math.min(1,target?xp/target:1);
   if(width>0)this.surface(root,'greenBar',116,800,width,44);
   this.softShadow(this.text(root,target?'经验 '+xp+' / '+target+' · 下一级 '+next.name:'经验 '+xp+' · 已满级',116,798,508,46,24,INK,true),'#ffffffbf',2,1);
-  for(let i=0;i<2;i++){
-   const x=106+272*i,c=i?'#ea8655':'#43b473';
-   this.panel(root,x,860,251,108,c,27,'');
-   this.surface(root,'tile',x+7,866,237,96,24);
-   this.icon(root,i?'coin':'parcel',x+43,900,44);
-   this.text(root,i?'职业扣减倍率':'餐损减免',x+77,872,165,35,22,INK,true);
-   this.text(root,i?C.GEAR[level].risk+'×':Math.round(g.steady*100)+'%',x+77,906,165,46,32,c,true);
-  }
+  const trait=VEHICLE_TRAITS[selected];
+  this.refCard(root,100,858,540,112,24,'refCream');
+  this.icon(root,'spark',134,885,38);
+  this.refText(root,trait.name+' · '+trait.fit,159,865,460,34,27,'#327b63',true);
+  this.refText(root,trait.detail,114,900,512,30,22,'#684526',true);
+  this.refText(root,trait.limit,114,933,512,29,20,'#976d50');
   const chooseLabel=locked?'尚未激活':selected===equipped?(fixed?(queued?'下单使用':'当前已装备'):'固定使用'):'使用这套装备';
   this.clayButton(root,chooseLabel,100,982,540,76,locked||fixed?'stone':'mint',!locked&&!fixed?()=>void this.action(async()=>{
    const result=await this.service.command('equipment-gear',{gear:selected});
    if(!result.ok){this.notice(result.message);return}
-   this.world.setGear(C.currentGear(this.s),activeTheme(this.s));
+   this.world.setGear(C.currentGear(this.s),C.currentTheme(this.s));
    if(this.page==='gear')this.gear(selected);
    this.notice(result.nextOrder?'已选择 · 完成本单后生效':'已装备 · '+g.model);
   }):undefined,'check',31);
@@ -1680,7 +1687,7 @@ export class RiderEntry extends Component {
   if(this.page!=='gear')this.utilityOrigin=this.page==='dispatch'?'dispatch':'lobby';
   this.page='gear';this.shade();
   const root=this.modal,level=C.equippedGear(this.s),g=C.GEAR[level],theme=themeSpec(selected),active=activeTheme(this.s),unlocked=this.s.xp>=theme.xp;
-  const idx=THEMES.indexOf(theme);
+  const idx=THEMES.indexOf(theme),trait=THEME_TRAITS[selected],queued=C.currentTheme(this.s)!==active;
   this.shell(root,58,256,624,938,'outer',48);
   this.candy(root,'mintBlock',186,177,368,143);
   this.raised(root,'主题装备 · 图鉴',200,193,340,45,31,'#256c40','#fff4ad');
@@ -1698,7 +1705,7 @@ export class RiderEntry extends Component {
   this.studioSprite(preview,this.world.inspect(level,selected),473,273);
   if(idx>0)this.box(root,'‹',40,527,58,62,()=>this.themedGear(THEMES[idx-1].id));
   if(idx<THEMES.length-1)this.box(root,'›',642,527,58,62,()=>this.themedGear(THEMES[idx+1].id));
-  this.refBtn(root,selected===active?'当前穿戴':unlocked?'已解锁':'需 '+theme.xp+' EXP',236,666,268,48,unlocked?'refTeal':'refCream',undefined,24,unlocked?'#fffdf5':'#9c7953');
+  this.refBtn(root,selected===active?(queued?'下单使用':'当前穿戴'):unlocked?'已解锁':'需 '+theme.xp+' EXP',236,666,268,48,unlocked?'refTeal':'refCream',undefined,24,unlocked?'#fffdf5':'#9c7953');
   this.refText(root,theme.mark,132,721,476,37,25,'#765435',true,Label.HorizontalAlign.CENTER);
   // Five individual theme selectors with their own enamel color swatches and unlock state.
   THEMES.forEach((t,i)=>{
@@ -1707,15 +1714,18 @@ export class RiderEntry extends Component {
    tile.name='ThemeSelect:'+t.id;this.press(tile,()=>this.themedGear(t.id));
    this.panel(root,x+25,809,54,38,'#'+t.primary.toString(16).padStart(6,'0'),16,'#fff8e8');
    this.refText(root,t.short,x+2,850,100,30,25,'#654426',true,Label.HorizontalAlign.CENTER);
-   this.refText(root,t.id===active?'穿戴中':open?'已拥有':t.xp+' EXP',x+1,882,102,24,18,open?GREEN:'#9a7857',true,Label.HorizontalAlign.CENTER);
+   this.refText(root,t.id===active?(queued?'下单使用':'穿戴中'):open?'已拥有':t.xp+' EXP',x+1,882,102,24,18,open?GREEN:'#9a7857',true,Label.HorizontalAlign.CENTER);
   });
-  this.refText(root,'主题仅改变外观 · 保留 '+g.model+' 的属性',95,928,550,43,24,'#765537',true,Label.HorizontalAlign.CENTER);
-  this.clayButton(root,selected===active?'已穿戴':unlocked?'穿戴主题':'经验不足',104,981,532,83,selected===active||!unlocked?'stone':'mint',unlocked&&selected!==active?()=>void this.action(async()=>{
+  const activeOrder=this.service.pick(),modeOffer=this.utilityOrigin==='dispatch'&&!activeOrder.accepted?C.modeOffer(this.s,(['normal','urgent','pair'] as const)[this.dispatchTab],this.service.now()):null;
+  const order=modeOffer?.order?modeOffer:activeOrder,deadline=C.timingFor(order.order,order.index,level).deadline,applicable=themeApplicable(selected,order,climateFor(order),deadline);
+  this.refText(root,trait.name+' · '+(applicable?'当前订单适配':'适用 '+trait.condition),95,917,550,30,24,applicable?'#378d79':'#765537',true,Label.HorizontalAlign.CENTER);
+  this.refText(root,trait.detail,95,947,550,30,20,'#765537',true,Label.HorizontalAlign.CENTER);
+  this.clayButton(root,selected===active?(queued?'下单使用':'已穿戴'):unlocked?'穿戴主题':'经验不足',104,981,532,83,selected===active||!unlocked?'stone':'mint',unlocked&&selected!==active?()=>void this.action(async()=>{
    const result=await this.service.command('equipment-theme',{theme:selected});
    if(!result.ok){this.notice(result.message);return}
-   this.world.setGear(C.currentGear(this.s),activeTheme(this.s));
+   this.world.setGear(C.currentGear(this.s),C.currentTheme(this.s));
    if(this.page==='gear')this.themedGear(selected);
-   this.notice('已穿戴 · '+theme.name);
+   this.notice(result.nextOrder?'已选择 · 完成本单后生效':'已穿戴 · '+theme.name);
   }):undefined,'check',34);
   if(this.platform.canEquipmentShare)this.clayButton(root,'分享主题',104,1081,258,75,'blue',()=>this.shareEquipment(level,selected),'message',28);
   else if(this.platform.canShareCard&&this.platform.channel==='douyin')this.clayButton(root,'分享主题',104,1081,258,75,'blue',()=>this.shareCard('我的主题装备：'+theme.name),'message',28);

@@ -67,4 +67,4 @@ Cocos Creator 3.8.8 / TypeScript / 740×1334 竖屏。首版原生项目源码�
 - 恢复四个自愿激励广告位：防洒膜（下一次餐损减半）、公司代缴模拟配送扣款、失败补救（15秒或65%餐品）、安全完单基础酬劳与基础XP加成；不免除交通违规，不复制日奖励、天气补贴或订单数。正式广告位需配置，GM隔离测试可显式模拟。详见[自愿广告位恢复](doc/Order_Rewarded_Ads_V2.md)。
 - [旧版首三单试验记录](doc/First3_Parkour_V4.md)仅供比较，历史参数见[配送平衡表](doc/Rider_Balance_v6.md)，新规则见[全30单推广](doc/Rider_Rollout_30_V7.md)和[经验五连 V4](doc/XP_Feedback_V4_Five_Star.md)。
 
-- [职业装备自由选择、主题装备收藏与四款实际模型预览](doc/Rider_Equipment_Themes.md)（大厅 → 装备成长 → 主题装备；经验解锁、自由穿戴，数值独立）
+- [职业装备自由选择、主题装备收藏与四款实际模型预览](doc/Rider_Equipment_Themes.md)（大厅 → 装备成长 → 主题装备；经验解锁、自由穿戴、按订单适配的车辆与主题专属特性）

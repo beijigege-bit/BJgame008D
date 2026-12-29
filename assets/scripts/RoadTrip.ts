@@ -173,12 +173,13 @@ export class RoadTrip {
  separated(at:number){return roadSeparated(at)&&!this.mergeTile(at)}
  section(at:number){return this.legs.find(l=>at>=l.entry&&at<l.exit)}
  approach(at:number){return this.legs.find(l=>!l.done&&l.area!=='country'&&l.entry>at&&l.entry-at<32)}
- approachingHazard(at:number){return this.hazards.find(h=>!h.done&&h.at>=at&&h.at-at<24)}
- hazardHint(at:number){
-  const h=this.approachingHazard(at);if(!h)return '';
-  if(h.kind==='elder')return '奶奶过街 · 松手礼让';
-  if(h.kind==='football')return '足球飞出！松手减速';
-  return '醉汉摇晃 · 避开'+['左侧','中间','右侧'][h.lane];
+ approachingHazard(at:number,range=24){return this.hazards.find(h=>!h.done&&h.at>=at&&h.at-at<range)}
+ hazardHint(at:number,range=24){
+  const h=this.approachingHazard(at,range);if(!h)return '';
+  const prefix=h.at-at>=24?'星夜预警 · ':'';
+  if(h.kind==='elder')return prefix+'奶奶过街 · 松手礼让';
+  if(h.kind==='football')return prefix+'足球飞出！松手减速';
+  return prefix+'醉汉摇晃 · 避开'+['左侧','中间','右侧'][h.lane];
  }
  /** Only choices stop the clock while reading. Road actors are checked by RideRun,
   * not by the renderer, and cannot charge the same point twice. */

@@ -1,4 +1,8 @@
 import C from './RiderCore';
+import {climateFor} from './RiderClimate';
+import {equipmentProfile,shockRelief} from './RiderEquipmentTraits';
+import type {EquipmentProfile} from './RiderEquipmentTraits';
+import type {ThemeId} from './RiderThemes';
 import {RESCUE_SECONDS,RESCUE_QUALITY} from './RiderOrderAds';
 import type {RescueKind} from './RiderOrderAds';
 import {SIM_LANE,MOTOR_LANE,MOTOR_WORLD_X,WRONG_LANE,WRONG_WORLD_X,limitLane,limitRideX,limitTravelX,simLaneX,travelSimX,travelWorldX,travelSimFromWorld,roadSeparated} from './Street';
@@ -191,12 +195,12 @@ export class RideRun {
  private readonly cruiseRate:number;
  private readonly boostGain:number;
  timing:{version:number;coast:number;fast:number;gain:number;deadline:number;grace:number;baseCoast:number;speedFactor:number};
- gearLevel:number;vehicleLevel:number;plotSeed:string;get plotKey(){return this.assignmentId+'|'+this.order.id+'|'+this.index+(this.plotSeed?'|'+this.plotSeed:'')}trip?:RoadTrip;roadEvents:RoadOutcome[]=[];roadThisFrame?:RoadOutcome;
+ gearLevel:number;vehicleLevel:number;equipmentTheme:ThemeId;profile:EquipmentProfile;plotSeed:string;get plotKey(){return this.assignmentId+'|'+this.order.id+'|'+this.index+(this.plotSeed?'|'+this.plotSeed:'')}trip?:RoadTrip;roadEvents:RoadOutcome[]=[];roadThisFrame?:RoadOutcome;
  constructor(p:any,xp:number){
   this.order=p.order;this.event=p.event;this.index=p.index;this.assignmentId=p.assignmentId;this.plotSeed=p.plotSeed||'';this.mode=p.mode||'normal';this.firstStop=p.firstStop||0;this.pairBase=p.base;this.pairSecond=p.secondary;this.bonus=p.bonus||0;
-  const d=C.gearFor(xp),vehicle=C.rideGear(p,xp);this.gearLevel=d;this.vehicleLevel=vehicle;this.gear={...C.GEAR[d],steady:C.GEAR[vehicle].steady};
+  const d=C.gearFor(xp),vehicle=C.rideGear(p,xp);this.gearLevel=d;this.vehicleLevel=vehicle;this.equipmentTheme=C.rideTheme(p,xp);
   this.eventAt=p.order.distance*.57;this.stopLane=(p.index+2)%3;
-  const plan=C.routePlan(p.order,p.index,vehicle);this.timing=plan.timing;this.time=this.timing.deadline;this.cruiseRate=p.order.distance/this.timing.coast;this.boostGain=this.timing.gain;
+  const plan=C.routePlan(p.order,p.index,vehicle);this.timing=plan.timing;this.profile=equipmentProfile(vehicle,this.equipmentTheme,p,climateFor(p),this.timing.deadline);this.gear={...C.GEAR[d],steady:this.profile.steady};this.time=this.timing.deadline;this.cruiseRate=p.order.distance/this.timing.coast;this.boostGain=this.timing.gain;
   this.obstacles=plan.obstacles;
   this.pickups=plan.pickups.map((v:any)=>({...v,passed:false,collected:false}));
   if('pilot' in plan&&plan.pilot){
@@ -269,6 +273,8 @@ export class RideRun {
   if(this.distance>=this.order.distance*.13)return this.pilot.stage>3?this.pilot.name:(this.pilot.stage===2?'施工绕行':'交错切道');
   return '热身出发';
  }
+ get warningRange(){return this.profile.earlyWarning?64:42}
+ get hazardRange(){return this.profile.earlyWarning?44:24}
  get pilotHint(){
   if(this.parkedAt)return this.trip?.hasDeferred?'已停稳 · 等待处理先前奇遇':'已停稳 · 准备交付';
   if(!this.pilot)return '';
@@ -276,10 +282,11 @@ export class RideRun {
   if(this.nearingFirstStop)return this.lane===1?'第一站 · 松手停靠':'第一站 · 切至中间绿区';
   if(this.distance>=this.parkingAt)return this.lane===this.stopLane?'松手减速 · 绿区停靠':(this.lane<this.stopLane?'向右':'向左')+'切道 · 绿区停车';
   const g=this.nextGate;
-  if(g&&(g.at-this.distance)*this.worldScale<42){
-   if(g.kind==='slow')return '减速带 · 松手慢行';
+  if(g&&(g.at-this.distance)*this.worldScale<this.warningRange){
+   const prefix=this.profile.earlyWarning&&(g.at-this.distance)*this.worldScale>=42?'星夜预警 · ':'';
+   if(g.kind==='slow')return prefix+'减速带 · 松手慢行';
    const dir=this.lane===g.lane?'保持车道':this.lane<g.lane?'向右切道':'向左切道';
-   return (g.type==='barrier'||g.type==='cart'?'施工绕行':g.type==='water'?'避开积水':'前方障碍')+' · '+dir;
+   return prefix+(g.type==='barrier'||g.type==='cart'?'施工绕行':g.type==='water'?'避开积水':'前方障碍')+' · '+dir;
   }
   if(this.messageFor>0)return this.message;
   return this.distance<this.order.distance*.13?'跟随经验星 · 滑动切道':'跟随绿色指引，保持餐品平稳';
@@ -302,12 +309,13 @@ export class RideRun {
   let loss=({water:10,bump:14,goose:7,cone:9,box:9,barrier:11,cart:12,motor:18}[o.type]||9)*this.order.fragility*(1-this.gear.steady)*(this.held?1.25:.65);
   // Harder pilot stages keep serious mistakes meaningful even after a sturdier bag unlocks.
   if(this.pilot){const floor=this.pilot.stage<=3?[5,7,9][this.pilot.stage-1]:Math.min(9,6+Math.floor((this.pilot.stage-4)/7));loss=Math.max(loss,floor*(this.held?1.4:1));}
+  const relief=shockRelief(this.profile,o.type,this.held,this.distance/this.order.distance);loss*=relief.factor;
   const previous=this.quality;this.absorbFoodDamage(loss);
   this.time-=2;this.rideSeconds+=2;
   this.message=o.type==='goose'?'紧急刹停，确认鸭子安全':'餐品晃动，松开加速';
   if(this.trip?.collision(this,o)){this.held=false;this.speed=0;}
   this.combo=0;this.stumble=this.feelTrial?FEEL.impactRecover:.5;this.speed=Math.min(15,this.speed);this.messageFor=1.2;
-  this.message+=' · 耗时 2s';
+  this.message+=' · 耗时 2s';if(relief.label)this.message=relief.label+' · 餐损减免 '+Math.round((1-relief.factor)*100)+'% · 耗时 2s';
   if(this.pilot||o.type==='motor'){
    this.feedback={kind:'impact',combo:0,loss:Math.max(1,Math.round(previous-this.quality)),milestone:false,seconds:2};
   }
@@ -350,7 +358,7 @@ export class RideRun {
   if(!this.messageFor&&!this.pilot)this.message='';
   const target=this.stumble>0?12:this.held?25:15;
   this.stumble=Math.max(0,this.stumble-dt);
-  if(this.feelTrial)this.speed=damp(this.speed,target,dt,target>this.speed?FEEL.boostTau:FEEL.brakeTau);
+  if(this.feelTrial)this.speed=damp(this.speed,target,dt,target>this.speed?FEEL.boostTau*this.profile.boost:FEEL.brakeTau*this.profile.brake);
   else this.speed+=(target-this.speed)*Math.min(1,dt*5);
   // The 15–25 gauge interpolates between the route's cruising and boosted paces.
   const rate=this.cruiseRate*(1+this.boostGain*(this.speed-15)/10);
@@ -362,7 +370,7 @@ export class RideRun {
   const moving=Math.min(dt,Math.max(0,stop-this.distance)/rate);
   const desiredDistance=Math.min(stop,this.distance+rate*moving);
   const motorTransition=this.motorExposed||this.lane<=MOTOR_LANE||priorX< -SIM_LANE-1e-6;
-  const targetX=this.feelTrial||motorTransition?this.laneTransition.step(this.x,travelSimX(this.lane),dt,motorTransition):this.x+(simLaneX(this.lane)-this.x)*Math.min(1,dt*10);
+  const targetX=this.feelTrial||motorTransition?this.laneTransition.step(this.x,travelSimX(this.lane),dt,motorTransition,motorTransition?1:this.profile.shift):this.x+(simLaneX(this.lane)-this.x)*Math.min(1,dt*10);
   let blocked=false;
   if(this.trip){
    const step=this.trafficPhysics.step(priorDistance*this.worldScale,desiredDistance*this.worldScale,travelWorldX(priorX),travelWorldX(targetX),dt,trafficTime,(a,at)=>this.trafficVisible(a,at),(x,at)=>this.dividerClear(x,at));
